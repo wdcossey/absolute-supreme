@@ -7,6 +7,7 @@
 
 #include "cmdline.hpp"
 #include "config.hpp"
+#include "controller.hpp"
 #include "dialog_skip.hpp"
 #include "dinput_filter.hpp"
 #include "engine_log.hpp"
@@ -112,6 +113,8 @@ void start() {
   supreme::dialog::install({g_config.skipConfigDialog, options.showConfigDialog, &onGameMain});
   supreme::files::install(dir, options.files, g_config.musicFixPaths);
   supreme::widescreen::install({widescreenAspect(dir), g_config.widenOverlays});
+  supreme::controller::install({g_config.controllerEnabled, g_config.padJump, g_config.padTrick, g_config.padBoost,
+                                g_config.padMenu, g_config.padDpad, g_config.padMenus});
 
   if (g_config.deviceFilter != supreme::DeviceFilter::All) {
     supreme::dinput::install(g_config.deviceFilter);

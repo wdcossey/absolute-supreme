@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <cstdlib>
+
 namespace supreme {
 namespace {
 
@@ -52,6 +54,14 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
 
   config.widescreen = ini.get("Display", "Widescreen", "auto");
   config.widenOverlays = _stricmp(ini.get("Display", "Overlays", "keep").c_str(), "stretch") != 0;
+
+  config.controllerEnabled = ini.getBool("Controller", "Enabled", true);
+  config.padJump = atoi(ini.get("Controller", "Jump", "2").c_str());
+  config.padTrick = atoi(ini.get("Controller", "Trick", "3").c_str());
+  config.padBoost = atoi(ini.get("Controller", "Boost", "1").c_str());
+  config.padMenu = atoi(ini.get("Controller", "Menu", "10").c_str());
+  config.padDpad = ini.getBool("Controller", "DPad", true);
+  config.padMenus = ini.getBool("Controller", "Menus", true);
 
   const std::string filter = ini.get("DirectInput", "DeviceFilter", "joysticks");
   if (_stricmp(filter.c_str(), "all") == 0) {

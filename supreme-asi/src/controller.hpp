@@ -1,0 +1,22 @@
+#pragma once
+
+namespace supreme::controller {
+
+// Buttons are numbered as Windows shows them (1-based; DualSense: 1 = Square,
+// 2 = Cross, 3 = Circle, 4 = Triangle, 5/6 = L1/R1, 7/8 = L2/R2, 9 = Create,
+// 10 = Options). 0 = unused.
+struct Options {
+  bool enabled = true;
+  int jump = 2;          // Jump / break trick (keyboard Shift)
+  int trick = 3;         // Trick (keyboard Alt); the original used the jump button
+  int boost = 1;         // Sharpen / boost (keyboard Ctrl)
+  int menu = 10;         // Pause / back (Esc)
+  bool dpad = true;      // D-pad steers and leans like the stick
+  bool menus = true;     // pad drives the menus: stick/D-pad = arrows, jump = Enter, trick = Esc
+};
+
+// Replaces Supreme.exe's joystick reader (Structure::Joystick_Input::Update) with a
+// wrapper; call once from DllMain (Supreme.exe is mapped by then).
+void install(const Options& options);
+
+}  // namespace supreme::controller

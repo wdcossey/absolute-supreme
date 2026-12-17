@@ -14,6 +14,9 @@ struct Config {
   DeviceFilter deviceFilter = DeviceFilter::Joysticks;
   std::string widescreen = "auto";  // auto (from the game resolution), off, or W:H such as 21:9
   bool widenOverlays = true;        // HUD / loading images keep their proportions
+  bool controllerEnabled = true;    // our pad reader (separate trick button, D-pad, menus)
+  int padJump = 2, padTrick = 3, padBoost = 1, padMenu = 10;
+  bool padDpad = true, padMenus = true;
 };
 
 // `overrides` maps "section.key" (lower case) to a value and wins over the .ini file.
