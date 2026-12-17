@@ -14,6 +14,7 @@ struct Options {
   int menu = 10;         // Pause / back (Esc)
   bool dpad = true;      // D-pad steers and leans like the stick
   bool menus = true;     // pad drives the menus: stick/D-pad = arrows, jump = Enter, trick = Esc
+  bool race = false;     // EXPERIMENTAL: remap the pad in races (trick button, boost, D-pad, Options = pause)
 };
 
 // Replaces Supreme.exe's joystick reader (Structure::Joystick_Input::Update) with a

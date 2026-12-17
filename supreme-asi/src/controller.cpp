@@ -93,7 +93,11 @@ Pad readPad() {
 
 // --- the race-time reader -------------------------------------------------------------
 void __fastcall updateHook(void* self) {
-  g_lastRaceTick = GetTickCount();
+  g_lastRaceTick = GetTickCount();  // the menus' key emulation stays quiet while a race is running
+  if (!g_options.race) {
+    g_original(self);  // original two-button reader
+    return;
+  }
   char* fields = static_cast<char*>(self);
   auto* table = *reinterpret_cast<DeviceTable**>(fields + 0x1c);
 
@@ -118,6 +122,7 @@ void __fastcall updateHook(void* self) {
   const bool jumpDown = fields[0x06] != 0;
   const bool trickDown = isDown(slot(*table, g_options.trick));
   fields[0x07] = (trickDown || (g_options.jumpTricks && jumpDown)) ? 1 : 0;
+
 
   if (!g_options.dpad) return;
   const Pad pad = readPad();
@@ -191,12 +196,14 @@ DWORD WINAPI menuThread(void*) {
     if (gameHasFocus()) pad = readPad();
     auto button = [&](int number) { return pad.ok && number >= 1 && number <= 32 && (pad.buttons >> (number - 1)) & 1; };
 
-    // Options -> Esc everywhere (pause in a race, back in the menus).
-    menu.update(button(g_options.menu), false, now);
     if (!g_options.menus || inRace) {
+      // No presses while racing (unless the race remap is on, where Options pauses).
+      if (g_options.race && inRace) menu.update(button(g_options.menu), false, now);
       up.held = down.held = left.held = right.held = enter.held = back.held = true;  // no presses on return
+      if (!g_options.race) menu.held = true;
       continue;
     }
+    menu.update(button(g_options.menu), false, now);
     JOYINFOEX axes = {static_cast<DWORD>(sizeof(axes)), JOY_RETURNX | JOY_RETURNY};
     int sx = 0, sy = 0;
     if (pad.ok && joyGetPosEx(g_joyId, &axes) == JOYERR_NOERROR) {
@@ -233,9 +240,9 @@ void install(const Options& options) {
   VirtualProtect(vtable + 1, sizeof(uintptr_t), oldProtect, &oldProtect);
 
   if (HANDLE thread = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(thread);
-  SLOG("controller: jump=%d (tricks=%d) trick=%d boost=%d menu=%d dpad=%d menus=%d", options.jump, options.jumpTricks,
-       options.trick, options.boost,
-       options.menu, options.dpad, options.menus);
+  SLOG("controller: menus=%d (jump=%d back=%d menu=%d), race remap=%d (trick=%d jumpTricks=%d boost=%d dpad=%d)",
+       options.menus, options.jump, options.trick, options.menu, options.race, options.trick, options.jumpTricks,
+       options.boost, options.dpad);
 }
 
 }  // namespace supreme::controller

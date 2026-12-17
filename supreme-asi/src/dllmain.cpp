@@ -115,7 +115,7 @@ void start() {
   supreme::widescreen::install({widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus});
   supreme::controller::install({g_config.controllerEnabled, g_config.padJump, g_config.padTrick, g_config.padJumpTricks,
                                 g_config.padBoost,
-                                g_config.padMenu, g_config.padDpad, g_config.padMenus});
+                                g_config.padMenu, g_config.padDpad, g_config.padMenus, g_config.padRace});
 
   if (g_config.deviceFilter != supreme::DeviceFilter::All) {
     supreme::dinput::install(g_config.deviceFilter);

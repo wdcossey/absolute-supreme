@@ -64,6 +64,7 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.padMenu = atoi(ini.get("Controller", "Menu", "10").c_str());
   config.padDpad = ini.getBool("Controller", "DPad", true);
   config.padMenus = ini.getBool("Controller", "Menus", true);
+  config.padRace = ini.getBool("Controller", "Race", false);
 
   const std::string filter = ini.get("DirectInput", "DeviceFilter", "joysticks");
   if (_stricmp(filter.c_str(), "all") == 0) {
