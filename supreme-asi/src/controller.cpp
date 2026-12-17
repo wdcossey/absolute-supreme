@@ -196,14 +196,12 @@ DWORD WINAPI menuThread(void*) {
     if (gameHasFocus()) pad = readPad();
     auto button = [&](int number) { return pad.ok && number >= 1 && number <= 32 && (pad.buttons >> (number - 1)) & 1; };
 
+    // Options -> Esc everywhere: pause in a race, back in the menus.
+    menu.update(button(g_options.menu), false, now);
     if (!g_options.menus || inRace) {
-      // No presses while racing (unless the race remap is on, where Options pauses).
-      if (g_options.race && inRace) menu.update(button(g_options.menu), false, now);
       up.held = down.held = left.held = right.held = enter.held = back.held = true;  // no presses on return
-      if (!g_options.race) menu.held = true;
       continue;
     }
-    menu.update(button(g_options.menu), false, now);
     JOYINFOEX axes = {static_cast<DWORD>(sizeof(axes)), JOY_RETURNX | JOY_RETURNY};
     int sx = 0, sy = 0;
     if (pad.ok && joyGetPosEx(g_joyId, &axes) == JOYERR_NOERROR) {
