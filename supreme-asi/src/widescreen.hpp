@@ -4,8 +4,9 @@ namespace supreme::widescreen {
 
 struct Options {
   double aspect = 0.0;       // output width / height; <= 4:3 disables the fix
-  bool widenOverlays = true; // HUD / loading images: true keeps their proportions (centred),
-                             // false stretches them across the screen as the original did
+  bool widenOverlays = true; // race HUD: true keeps its proportions, false stretches it as the original did
+  bool widenMenus = false;   // menus and loading images are flat 4:3 artwork with nothing drawn beside it,
+                             // so widening leaves uncleared bands at the sides; stretched by default
 };
 
 // Hor+ widescreen: every Housemarque scene is set up with a 4:3 view plane

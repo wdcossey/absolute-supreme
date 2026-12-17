@@ -54,6 +54,7 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
 
   config.widescreen = ini.get("Display", "Widescreen", "auto");
   config.widenOverlays = _stricmp(ini.get("Display", "Overlays", "keep").c_str(), "stretch") != 0;
+  config.widenMenus = _stricmp(ini.get("Display", "Menus", "stretch").c_str(), "keep") == 0;
 
   config.controllerEnabled = ini.getBool("Controller", "Enabled", true);
   config.padJump = atoi(ini.get("Controller", "Jump", "2").c_str());

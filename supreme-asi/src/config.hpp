@@ -13,7 +13,8 @@ struct Config {
   bool musicFixPaths = true;
   DeviceFilter deviceFilter = DeviceFilter::Joysticks;
   std::string widescreen = "auto";  // auto (from the game resolution), off, or W:H such as 21:9
-  bool widenOverlays = true;        // HUD / loading images keep their proportions
+  bool widenOverlays = true;        // race HUD keeps its proportions
+  bool widenMenus = false;          // menus / loading images (flat 4:3 art) are stretched
   bool controllerEnabled = true;    // our pad reader (separate trick button, D-pad, menus)
   int padJump = 2, padTrick = 3, padBoost = 1, padMenu = 10;
   bool padDpad = true, padMenus = true;

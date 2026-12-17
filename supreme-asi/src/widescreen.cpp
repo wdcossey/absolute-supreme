@@ -29,7 +29,8 @@ Options g_options;
 double g_scale = 1.0;
 std::map<void*, std::string> g_sceneNames;  // scenes made by Supreme_Game.dll; the menu's are unnamed
 
-bool isOverlay(const std::string& name) { return name == "overlay_scene" || name == "image_scene"; }
+bool isOverlay(const std::string& name) { return name == "overlay_scene"; }
+bool isFlatImage(const std::string& name) { return name == "menu" || name == "image_scene"; }
 
 void* __fastcall sceneCtorHook(void* scene, void* edx, const char* name, void* engine) {
   void* result = g_sceneCtor(scene, edx, name, engine);
@@ -43,7 +44,9 @@ void __fastcall setPlaneHook(void* scene, void* edx, float minU, float minV, flo
   const float width = maxU - minU;
   const float height = maxV - minV;
   const bool designedFor4x3 = height > 0 && std::fabs(width / height - kDesignAspect) < 0.01;
-  const bool widen = designedFor4x3 && (g_options.widenOverlays || !isOverlay(name));
+  bool widen = designedFor4x3;
+  if (isOverlay(name)) widen = widen && g_options.widenOverlays;
+  if (isFlatImage(name)) widen = widen && g_options.widenMenus;
 
   if (widen) {
     const float centre = (minU + maxU) * 0.5f;
@@ -82,8 +85,8 @@ void install(const Options& options) {
       g_sceneCtor = reinterpret_cast<SceneCtorFn>(original);
     }
   }
-  SLOG("widescreen: aspect %.4f (x%.4f horizontally), %d module(s) hooked, overlays %s", options.aspect, g_scale,
-       hooked, options.widenOverlays ? "keep proportions" : "stretched");
+  SLOG("widescreen: aspect %.4f (x%.4f horizontally), %d module(s) hooked, HUD %s, menus %s", options.aspect,
+       g_scale, hooked, options.widenOverlays ? "keep" : "stretch", options.widenMenus ? "keep" : "stretch");
 }
 
 }  // namespace supreme::widescreen
