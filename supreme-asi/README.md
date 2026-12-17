@@ -23,6 +23,11 @@ folder (and `Supreme.ini` if it is not there yet).
 
 ## Install
 
-1. Put dxwrapper in the game folder: its `stub.dll` renamed to `ddraw.dll`, `dxwrapper.dll`, `dxwrapper.ini`.
+1. Put dxwrapper in the game folder: `dxwrapper.dll`, `dxwrapper.ini`, and its `stub.dll` copied **twice**,
+   as `dinput.dll` and `ddraw.dll`.
+   - `dinput.dll` matters: `HMG_Cetsup_DI.dll` imports DINPUT.dll statically, so this stub loads at process
+     start and dxwrapper loads `Supreme.asi` before the game initialises DirectInput. The game only loads
+     `ddraw.dll` later, with its renderer, which is too late for the input fix.
+   - `ddraw.dll` routes rendering through dxwrapper (DirectX 7 -> Direct3D 9).
 2. In `dxwrapper.ini` set `Dd7to9 = 1` and `LoadPlugins = 1`.
 3. Copy `Supreme.asi` and `Supreme.ini` next to `Supreme.exe`.
