@@ -17,6 +17,7 @@ add_library(Supreme SHARED
   src/config.cpp
   src/iat.cpp
   src/dinput_filter.cpp
+  src/dialog_skip.cpp
 )
 set_target_properties(Supreme PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "Supreme")
 target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500)

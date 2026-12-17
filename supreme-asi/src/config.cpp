@@ -9,6 +9,7 @@ Config loadConfig(const std::wstring& iniPath) {
   const wchar_t* ini = iniPath.c_str();
 
   config.enableLog = GetPrivateProfileIntW(L"General", L"EnableLog", 1, ini) != 0;
+  config.skipConfigDialog = GetPrivateProfileIntW(L"General", L"SkipConfigDialog", 1, ini) != 0;
 
   wchar_t filter[32] = {};
   GetPrivateProfileStringW(L"DirectInput", L"DeviceFilter", L"joysticks", filter, 32, ini);

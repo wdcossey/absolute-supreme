@@ -7,6 +7,7 @@ loaded as an ASI plugin by [dxwrapper](https://github.com/elishacloud/dxwrapper)
 
 | Feature | Setting | Notes |
 |---|---|---|
+| Skip startup dialog | `[General] SkipConfigDialog` | Hooks `_spawnl`; hold Shift at start-up to show `Display_Config.exe`. No game files replaced. |
 | DirectInput device filter | `[DirectInput] DeviceFilter` | Fixes the start-up crash on PCs with many HID devices. Keeps gamepads working. |
 
 ## Build
