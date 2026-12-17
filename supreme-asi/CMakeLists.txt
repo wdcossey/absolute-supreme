@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.25)
+project(SupremeAsi LANGUAGES CXX)
+
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+  message(FATAL_ERROR "Supreme Snowboarding is a 32-bit game: configure with -A Win32")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+set(SUPREME_GAME_DIR "" CACHE PATH "Optional: copy Supreme.asi and a default Supreme.ini here after each build")
+
+add_library(Supreme SHARED
+  src/dllmain.cpp
+  src/log.cpp
+  src/config.cpp
+  src/iat.cpp
+  src/dinput_filter.cpp
+)
+set_target_properties(Supreme PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "Supreme")
+target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500)
+target_link_libraries(Supreme PRIVATE dxguid)
+target_compile_options(Supreme PRIVATE /W4 /permissive- /utf-8)
+
+if(SUPREME_GAME_DIR)
+  add_custom_command(TARGET Supreme POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Supreme> "${SUPREME_GAME_DIR}/Supreme.asi"
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/Supreme.ini -DDST=${SUPREME_GAME_DIR}/Supreme.ini
+            -P ${CMAKE_SOURCE_DIR}/cmake/copy_if_missing.cmake
+    COMMENT "Deploying Supreme.asi to ${SUPREME_GAME_DIR}")
+endif()
