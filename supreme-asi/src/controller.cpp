@@ -198,9 +198,19 @@ DWORD WINAPI menuThread(void*) {
 
     // Options -> Esc everywhere: pause in a race, back in the menus.
     menu.update(button(g_options.menu), false, now);
+    static bool loggedRace = false;
+    if (inRace != loggedRace) {
+      SLOG("controller: race %s", inRace ? "detected" : "ended");
+      loggedRace = inRace;
+    }
     // Race camera keys (the game's own F1 / F2), only while racing.
-    cameraF1.update(inRace && button(g_options.cameraF1), false, now);
-    cameraF2.update(inRace && button(g_options.cameraF2), false, now);
+    const bool f1 = button(g_options.cameraF1), f2 = button(g_options.cameraF2);
+    static bool prevF1 = false, prevF2 = false;
+    if ((f1 && !prevF1) || (f2 && !prevF2)) SLOG("controller: camera button %s (in race: %d)", f1 ? "F1" : "F2", inRace);
+    prevF1 = f1;
+    prevF2 = f2;
+    cameraF1.update(inRace && f1, false, now);
+    cameraF2.update(inRace && f2, false, now);
     if (!g_options.menus || inRace) {
       up.held = down.held = left.held = right.held = enter.held = back.held = true;  // no presses on return
       continue;
