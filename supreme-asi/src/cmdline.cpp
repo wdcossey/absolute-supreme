@@ -53,6 +53,16 @@ bool isNumber(const std::string& s) {
   return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
 }
 
+// The game only opens modes the monitor lists; anything else silently becomes 640x480.
+bool displayModeAvailable(unsigned width, unsigned height) {
+  DEVMODEW mode = {};
+  mode.dmSize = sizeof(mode);
+  for (DWORD i = 0; EnumDisplaySettingsW(nullptr, i, &mode); ++i) {
+    if (mode.dmPelsWidth == width && mode.dmPelsHeight == height && mode.dmBitsPerPel == 32) return true;
+  }
+  return false;
+}
+
 struct Flag {
   const char* name;
   bool takesValue;
@@ -71,9 +81,14 @@ const std::vector<Flag>& flags() {
       {"--res", true, "--res WxH              Game resolution, e.g. --res 1920x1080 (dxwrapper scales it to your screen)",
        [](LaunchOptions& o, const std::string& v) {
          const auto x = lower(v).find('x');
-         if (x == std::string::npos || !isNumber(v.substr(0, x)) || !isNumber(v.substr(x + 1))) return false;
+         if (x == std::string::npos || x > 5 || v.size() - x - 1 > 5 || !isNumber(v.substr(0, x)) ||
+             !isNumber(v.substr(x + 1)))
+           return false;
          set(o, kRdConfig, "width", v.substr(0, x));
          set(o, kRdConfig, "height", v.substr(x + 1));
+         if (!displayModeAvailable(std::stoul(v.substr(0, x)), std::stoul(v.substr(x + 1)))) {
+           o.warnings.push_back("--res " + v + " is not a mode your display offers; the game will fall back to 640x480");
+         }
          return true;
        }},
       {"--renderer", true, "--renderer NAME        DirectX7, DirectX6, OpenGL, Glide3x or Software2",
