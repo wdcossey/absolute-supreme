@@ -50,7 +50,8 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.enableLog = ini.getBool("General", "EnableLog", true);
   config.engineLog = ini.getBool("General", "EngineLog", false);
   config.skipConfigDialog = ini.getBool("General", "SkipConfigDialog", true);
-  config.musicFixPaths = ini.getBool("Music", "FixPaths", true);
+  // [CD] Redirect; [Music] FixPaths is the older name of the same switch.
+  config.musicFixPaths = ini.getBool("CD", "Redirect", ini.getBool("Music", "FixPaths", true));
 
   config.widescreen = ini.get("Display", "Widescreen", "auto");
   config.widenOverlays = _stricmp(ini.get("Display", "Overlays", "keep").c_str(), "stretch") != 0;

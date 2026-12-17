@@ -4,6 +4,7 @@
 #include <psapi.h>
 
 #include <algorithm>
+#include <cstring>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -60,27 +61,35 @@ RelativePath matchOverride(const char* fileName) {
   return g_overrides.count(rel) ? rel : RelativePath{};
 }
 
-// Race music: Main_Menu.dll tries fopen("<drive>:\\" + path) for every drive letter until one
-// opens. If the probed file does not exist but the game has the track in its own
-// Data\\MUSIC folder, return that path so the very first probe succeeds.
-std::string matchMusicProbe(const char* fileName) {
+// Files that live on the CD: Main_Menu.dll looks for them with fopen("<drive>:\\" + path) on every
+// drive letter until one opens -- the race music (data/music/*.adp, or the paths the 2003
+// "Supreme Music Fix" wrote) and the rider animations (data/anims/snow.hms; without it the game
+// falls back to the placeholder data/anims/error.hms). If the probed file does not exist but the
+// game folder has the same file, return that path so the very first probe succeeds and no disc
+// is needed.
+std::string matchCdProbe(const char* fileName) {
   if (!g_musicRedirect || !fileName) return {};
   std::string path = lower(fileName);
   std::replace(path.begin(), path.end(), '/', '\\');
-  const auto at = path.rfind("\\data\\music\\");
-  if (at == std::string::npos) return {};
-  const std::string track = path.substr(at + 12);
-  if (track.empty() || track.find('\\') != std::string::npos || track.size() < 5 ||
-      track.compare(track.size() - 4, 4, ".adp") != 0) {
-    return {};
+  struct Kind { const char* folder; const char* extension; };
+  static const Kind kinds[] = {{"\\data\\music\\", ".adp"}, {"\\data\\anims\\", ".hms"}};
+  for (const Kind& kind : kinds) {
+    const auto at = path.rfind(kind.folder);
+    if (at == std::string::npos) continue;
+    const std::string name = path.substr(at + strlen(kind.folder));
+    if (name.empty() || name.find('\\') != std::string::npos || name.size() < 5 ||
+        name.compare(name.size() - 4, 4, kind.extension) != 0) {
+      continue;
+    }
+    if (path.rfind(g_gameDir, 0) == 0) return {};                            // already the real file
+    if (GetFileAttributesA(fileName) != INVALID_FILE_ATTRIBUTES) return {};  // a real disc / file wins
+    const std::string target = g_gameDir + std::string(kind.folder + 1) + name;
+    if (GetFileAttributesA(target.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
+    std::lock_guard lock(g_mutex);
+    if (g_musicLogged.insert(path).second) SLOG("cd %s -> %s", fileName, target.c_str());
+    return target;
   }
-  if (path.rfind(g_gameDir, 0) == 0) return {};                               // already the real file
-  if (GetFileAttributesA(fileName) != INVALID_FILE_ATTRIBUTES) return {};     // a real file elsewhere wins
-  const std::string target = g_gameDir + "data\\music\\" + track;
-  if (GetFileAttributesA(target.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
-  std::lock_guard lock(g_mutex);
-  if (g_musicLogged.insert(path).second) SLOG("music %s -> %s", fileName, target.c_str());
-  return target;
+  return {};
 }
 
 std::string tempPathFor(const RelativePath& rel) {
@@ -112,7 +121,7 @@ std::string redirect(const RelativePath& rel, DWORD access) {
 
 HANDLE WINAPI hookedCreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition,
                                 DWORD flags, HANDLE templ) {
-  if (const std::string music = matchMusicProbe(name); !music.empty()) {
+  if (const std::string music = matchCdProbe(name); !music.empty()) {
     return g_realCreateFileA(music.c_str(), access, share, sa, disposition, flags, templ);
   }
   const RelativePath rel = matchOverride(name);
@@ -127,7 +136,7 @@ HANDLE WINAPI hookedCreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECUR
                                 DWORD disposition, DWORD flags, HANDLE templ) {
   if (name) {
     const std::string narrowName = narrow(name);
-    if (const std::string music = matchMusicProbe(narrowName.c_str()); !music.empty()) {
+    if (const std::string music = matchCdProbe(narrowName.c_str()); !music.empty()) {
       return g_realCreateFileA(music.c_str(), access, share, sa, disposition, flags, templ);
     }
     const RelativePath rel = matchOverride(narrowName.c_str());
@@ -243,7 +252,7 @@ void install(const std::wstring& gameDir, const std::map<RelativePath, FileOverr
     SLOG("override %s (%s)", rel.c_str(), o.replaceWhole ? "whole file" : "keys");
   }
   SLOG("File redirect: %d imports patched, copies in %s%s", patched, g_tempDir.c_str(),
-       musicRedirect ? ", race music redirect on" : "");
+       musicRedirect ? ", CD files served from the game folder" : "");
 }
 
 }  // namespace supreme::files
