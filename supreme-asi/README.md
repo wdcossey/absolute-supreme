@@ -8,8 +8,30 @@ loaded as an ASI plugin by [dxwrapper](https://github.com/elishacloud/dxwrapper)
 | Feature | Setting | Notes |
 |---|---|---|
 | Skip startup dialog | `[General] SkipConfigDialog` | Hooks `_spawnl`; hold Shift at start-up to show `Display_Config.exe`. No game files replaced. |
+| Command-line settings | `--res`, `--lang`, `--intro`, ... (`--help`) | Per-launch overrides; config files on disk are never changed. |
+| Engine log | `[General] EngineLog` / `--engine-log` | Turns on Housemarque's own debug log (`HMGEHLOG.TXT`). |
 | DirectInput device filter | `[DirectInput] DeviceFilter` | Fixes the start-up crash on PCs with many HID devices. Keeps gamepads working. |
 
+## Command line
+
+Settings can be overridden per launch; nothing on disk is changed. Run `Supreme.exe --help` for the full list.
+
+```
+Supreme.exe --res 1920x1080 --render-distance 600
+Supreme.exe --lang German --intro off --engine-log
+Supreme.exe --file Data/Detail_Config.txt:player_shadow=0 --set DirectInput.DeviceFilter=all
+Supreme.exe --config        (show the original Startup Options dialog)
+```
+
+How it works: the overridden config files (`rd_config.txt`, `Data/Detail_Config.txt`, ...) are opened through
+a `CreateFileA/W` hook that serves a merged copy from `%TEMP%\SupremeAsi\<pid>\`. Writes the game makes to
+those files (it rewrites `Data/Sound_Config.txt` on every launch) go to the copy too.
+
+The game's own developer flag `-p` (start straight in a practice race, menus disabled) is the only thing
+`Supreme.exe` itself parses; it must come first on the command line. Our flags use `--` so they never clash.
+
+Windowed / borderless: the game's DirectX 7 renderer always takes exclusive fullscreen, so this is done by
+dxwrapper (`EnableWindowMode`, `FullscreenWindowMode` in `dxwrapper.ini`), not by a command-line flag.
 ## Build
 
 Requires Visual Studio 2022/2026 with the C++ workload and CMake 3.25+.

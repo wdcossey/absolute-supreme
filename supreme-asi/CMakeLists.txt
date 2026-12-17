@@ -18,10 +18,13 @@ add_library(Supreme SHARED
   src/iat.cpp
   src/dinput_filter.cpp
   src/dialog_skip.cpp
+  src/cmdline.cpp
+  src/file_redirect.cpp
+  src/engine_log.cpp
 )
 set_target_properties(Supreme PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "Supreme")
 target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500)
-target_link_libraries(Supreme PRIVATE dxguid)
+target_link_libraries(Supreme PRIVATE dxguid shell32 psapi)
 target_compile_options(Supreme PRIVATE /W4 /permissive- /utf-8)
 
 if(SUPREME_GAME_DIR)

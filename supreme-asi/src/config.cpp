@@ -3,19 +3,56 @@
 #include <windows.h>
 
 namespace supreme {
+namespace {
 
-Config loadConfig(const std::wstring& iniPath) {
+std::wstring widen(const char* ascii) {
+  std::wstring out;
+  for (; *ascii; ++ascii) out.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*ascii)));
+  return out;
+}
+
+class IniReader {
+ public:
+  IniReader(const std::wstring& path, const std::map<std::string, std::string>& overrides)
+      : path_(path), overrides_(overrides) {}
+
+  std::string get(const char* section, const char* key, const char* fallback) const {
+    std::string id = std::string(section) + "." + key;
+    for (auto& c : id) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    if (const auto it = overrides_.find(id); it != overrides_.end()) return it->second;
+
+    wchar_t value[256] = {};
+    GetPrivateProfileStringW(widen(section).c_str(), widen(key).c_str(), widen(fallback).c_str(), value, 256,
+                             path_.c_str());
+    char narrowValue[256] = {};
+    WideCharToMultiByte(CP_ACP, 0, value, -1, narrowValue, sizeof(narrowValue), nullptr, nullptr);
+    return narrowValue;
+  }
+
+  bool getBool(const char* section, const char* key, bool fallback) const {
+    const std::string v = get(section, key, fallback ? "1" : "0");
+    return !(v == "0" || _stricmp(v.c_str(), "false") == 0 || _stricmp(v.c_str(), "off") == 0 ||
+             _stricmp(v.c_str(), "no") == 0);
+  }
+
+ private:
+  std::wstring path_;
+  const std::map<std::string, std::string>& overrides_;
+};
+
+}  // namespace
+
+Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::string>& overrides) {
+  const IniReader ini(iniPath, overrides);
   Config config;
-  const wchar_t* ini = iniPath.c_str();
+  config.enableLog = ini.getBool("General", "EnableLog", true);
+  config.engineLog = ini.getBool("General", "EngineLog", false);
+  config.skipConfigDialog = ini.getBool("General", "SkipConfigDialog", true);
 
-  config.enableLog = GetPrivateProfileIntW(L"General", L"EnableLog", 1, ini) != 0;
-  config.skipConfigDialog = GetPrivateProfileIntW(L"General", L"SkipConfigDialog", 1, ini) != 0;
-
-  wchar_t filter[32] = {};
-  GetPrivateProfileStringW(L"DirectInput", L"DeviceFilter", L"joysticks", filter, 32, ini);
-  if (_wcsicmp(filter, L"all") == 0) {
+  const std::string filter = ini.get("DirectInput", "DeviceFilter", "joysticks");
+  if (_stricmp(filter.c_str(), "all") == 0) {
     config.deviceFilter = DeviceFilter::All;
-  } else if (_wcsicmp(filter, L"system") == 0) {
+  } else if (_stricmp(filter.c_str(), "system") == 0) {
     config.deviceFilter = DeviceFilter::System;
   } else {
     config.deviceFilter = DeviceFilter::Joysticks;

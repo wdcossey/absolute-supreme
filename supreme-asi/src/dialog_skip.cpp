@@ -13,6 +13,9 @@
 namespace supreme::dialog {
 namespace {
 
+Options g_options;
+bool g_gameMainSeen = false;
+
 bool isDisplayConfig(const char* path) {
   if (!path) return false;
   const char* name = strrchr(path, '\\');
@@ -24,11 +27,16 @@ bool shiftHeld() { return (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0; }
 
 intptr_t __cdecl hookedSpawnl(int mode, const char* command, const char* arg0, ...) {
   if (isDisplayConfig(command)) {
-    if (!shiftHeld()) {
-      SLOG("Display_Config.exe skipped (hold Shift at start-up to show it)");
+    if (!g_gameMainSeen) {
+      g_gameMainSeen = true;
+      if (g_options.onGameMain) g_options.onGameMain();
+    }
+    const bool show = g_options.forceShow || !g_options.skip || shiftHeld();
+    if (!show) {
+      SLOG("Display_Config.exe skipped (hold Shift at start-up, or use --config, to show it)");
       return 0;
     }
-    SLOG("Shift held: showing Display_Config.exe");
+    SLOG("Showing Display_Config.exe");
   }
 
   std::vector<const char*> argv{arg0};
@@ -47,10 +55,11 @@ intptr_t __cdecl hookedSpawnl(int mode, const char* command, const char* arg0, .
 
 }  // namespace
 
-bool install() {
+bool install(const Options& options) {
+  g_options = options;
   void* previous = patchImport(GetModuleHandleW(nullptr), "MSVCRT.dll", "_spawnl",
                                reinterpret_cast<void*>(&hookedSpawnl));
-  SLOG("Config dialog skip: %s", previous ? "installed" : "MSVCRT!_spawnl import not found");
+  SLOG("Startup hook (_spawnl): %s", previous ? "installed" : "MSVCRT!_spawnl import not found");
   return previous != nullptr;
 }
 
