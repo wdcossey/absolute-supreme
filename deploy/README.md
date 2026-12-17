@@ -1,0 +1,27 @@
+# Deploying to a game folder
+
+Files that end up next to `Supreme.exe` (nothing of the game's own is replaced):
+
+| File | From | Purpose |
+|---|---|---|
+| `dinput.dll` | dxwrapper `bin/Release/stub.dll` | Loads dxwrapper (and with it `Supreme.asi`) at process start, before the game initialises DirectInput. |
+| `ddraw.dll` | dxwrapper `bin/Release/stub.dll` | Routes the game's DirectX 7 rendering through dxwrapper. |
+| `dxwrapper.dll` | dxwrapper `bin/Release/dxwrapper.dll` | DirectX 7 -> Direct3D 9 conversion, ASI plugin loader. |
+| `dxwrapper.ini` | `deploy/dxwrapper.ini` | dxwrapper settings (see below). |
+| `Supreme.asi` | `supreme-asi/build/Release/Supreme.asi` | Our fixes. |
+| `Supreme.ini` | `supreme-asi/Supreme.ini` | Settings for `Supreme.asi`. |
+
+`deploy.ps1 -GameDir <path>` copies all of these; existing `.ini` files are kept unless `-Force` is given.
+
+## dxwrapper.ini: what differs from dxwrapper's defaults
+
+| Setting | Value | Why |
+|---|---|---|
+| `[Compatibility] Dd7to9` | `1` | Convert DirectDraw/Direct3D 7 to Direct3D 9. |
+| `[Dd7to9] DdrawUseNativeResolution` | `1` | Render at the desktop resolution; the game's mode changes don't switch the monitor's mode. |
+| `[d3d9] EnableVSync` | `1` | Vsync. |
+| `[Plugins] LoadPlugins` | `1` | Load `Supreme.asi` from the game folder. |
+| `[General] ExcludeProcess` | `Display_Config.exe` | The original Startup Options dialog takes exclusive fullscreen on its own window while probing devices; under dxwrapper that becomes a full-screen D3D9 window. Excluded, it runs on native DirectDraw. Its `card_id` values still match the game (they are the engine's own device ids; hardware T&L = 3 both ways). |
+
+Windowed / borderless play would be `[d3d9] EnableWindowMode` / `FullscreenWindowMode` (the game's DirectX 7
+renderer always requests exclusive fullscreen, so it can't be done from the game's own config).
