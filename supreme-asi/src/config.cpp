@@ -63,6 +63,8 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.padJumpTricks = ini.getBool("Controller", "JumpTricks", true);
   config.padBoost = atoi(ini.get("Controller", "Boost", "1").c_str());
   config.padMenu = atoi(ini.get("Controller", "Menu", "10").c_str());
+  config.padCameraF1 = atoi(ini.get("Controller", "CameraF1", "5").c_str());
+  config.padCameraF2 = atoi(ini.get("Controller", "CameraF2", "6").c_str());
   config.padDpad = ini.getBool("Controller", "DPad", true);
   config.padMenus = ini.getBool("Controller", "Menus", true);
   config.padRace = ini.getBool("Controller", "Race", false);

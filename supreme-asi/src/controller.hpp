@@ -12,6 +12,8 @@ struct Options {
   bool jumpTricks = true; // the jump button also tricks, as on the original pad
   int boost = 1;         // Sharpen / boost (keyboard Ctrl)
   int menu = 10;         // Pause / back (Esc)
+  int cameraF1 = 5;      // race camera keys (F1 / F2), sent only while racing; 0 = off
+  int cameraF2 = 6;
   bool dpad = true;      // D-pad steers and leans like the stick
   bool menus = true;     // pad drives the menus: stick/D-pad = arrows, jump = Enter, trick = Esc
   bool race = false;     // EXPERIMENTAL: remap the pad in races (trick button, boost, D-pad, Options = pause)

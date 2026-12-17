@@ -187,7 +187,7 @@ struct KeyRepeat {
 
 DWORD WINAPI menuThread(void*) {
   KeyRepeat up{VK_UP}, down{VK_DOWN}, left{VK_LEFT}, right{VK_RIGHT}, enter{VK_RETURN}, back{VK_ESCAPE},
-      menu{VK_ESCAPE};
+      menu{VK_ESCAPE}, cameraF1{VK_F1}, cameraF2{VK_F2};
   for (;;) {
     Sleep(16);
     const DWORD now = GetTickCount();
@@ -198,6 +198,9 @@ DWORD WINAPI menuThread(void*) {
 
     // Options -> Esc everywhere: pause in a race, back in the menus.
     menu.update(button(g_options.menu), false, now);
+    // Race camera keys (the game's own F1 / F2), only while racing.
+    cameraF1.update(inRace && button(g_options.cameraF1), false, now);
+    cameraF2.update(inRace && button(g_options.cameraF2), false, now);
     if (!g_options.menus || inRace) {
       up.held = down.held = left.held = right.held = enter.held = back.held = true;  // no presses on return
       continue;
@@ -238,8 +241,8 @@ void install(const Options& options) {
   VirtualProtect(vtable + 1, sizeof(uintptr_t), oldProtect, &oldProtect);
 
   if (HANDLE thread = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(thread);
-  SLOG("controller: menus=%d (jump=%d back=%d menu=%d), race remap=%d (trick=%d jumpTricks=%d boost=%d dpad=%d)",
-       options.menus, options.jump, options.trick, options.menu, options.race, options.trick, options.jumpTricks,
+  SLOG("controller: cameras F1=%d F2=%d; menus=%d (jump=%d back=%d menu=%d), race remap=%d (trick=%d jumpTricks=%d boost=%d dpad=%d)",
+       options.cameraF1, options.cameraF2, options.menus, options.jump, options.trick, options.menu, options.race, options.trick, options.jumpTricks,
        options.boost, options.dpad);
 }
 
