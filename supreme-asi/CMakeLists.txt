@@ -21,6 +21,7 @@ add_library(Supreme SHARED
   src/cmdline.cpp
   src/file_redirect.cpp
   src/instant_play.cpp
+  src/widescreen.cpp
   src/engine_log.cpp
 )
 set_target_properties(Supreme PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "Supreme")

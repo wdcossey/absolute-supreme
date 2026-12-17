@@ -50,6 +50,9 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.skipConfigDialog = ini.getBool("General", "SkipConfigDialog", true);
   config.musicFixPaths = ini.getBool("Music", "FixPaths", true);
 
+  config.widescreen = ini.get("Display", "Widescreen", "auto");
+  config.widenOverlays = _stricmp(ini.get("Display", "Overlays", "keep").c_str(), "stretch") != 0;
+
   const std::string filter = ini.get("DirectInput", "DeviceFilter", "joysticks");
   if (_stricmp(filter.c_str(), "all") == 0) {
     config.deviceFilter = DeviceFilter::All;

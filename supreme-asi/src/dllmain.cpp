@@ -1,5 +1,8 @@
 #include <windows.h>
 
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include "cmdline.hpp"
@@ -10,6 +13,7 @@
 #include "file_redirect.hpp"
 #include "instant_play.hpp"
 #include "log.hpp"
+#include "widescreen.hpp"
 
 namespace {
 
@@ -24,6 +28,48 @@ std::wstring exePath() {
 
 std::wstring directoryOf(const std::wstring& path) { return path.substr(0, path.find_last_of(L"\\/") + 1); }
 std::wstring fileNameOf(const std::wstring& path) { return path.substr(path.find_last_of(L"\\/") + 1); }
+
+// Reads `key = value;` from one of the game's text configs, letting a launch override win.
+std::string gameConfigValue(const std::wstring& dir, const char* file, const char* key) {
+  if (const auto f = g_options.files.find(file); f != g_options.files.end()) {
+    if (const auto k = f->second.keys.find(key); k != f->second.keys.end()) return k->second;
+  }
+  std::wstring path = dir;
+  for (const char* c = file; *c; ++c) path.push_back(*c == '/' ? L'\\' : static_cast<wchar_t>(*c));
+  FILE* in = nullptr;
+  if (_wfopen_s(&in, path.c_str(), L"r") != 0 || !in) return {};
+  std::string value;
+  char line[256];
+  const size_t keyLength = strlen(key);
+  while (fgets(line, sizeof(line), in)) {
+    const char* p = line;
+    while (*p == ' ' || *p == '\t') ++p;
+    if (_strnicmp(p, key, keyLength) != 0) continue;
+    p += keyLength;
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p != '=') continue;
+    ++p;
+    while (*p == ' ' || *p == '\t' || *p == '"') ++p;
+    while (*p && *p != ';' && *p != '"' && *p != '\r' && *p != '\n') value.push_back(*p++);
+    while (!value.empty() && value.back() == ' ') value.pop_back();
+    break;
+  }
+  fclose(in);
+  return value;
+}
+
+double widescreenAspect(const std::wstring& dir) {
+  const std::string& setting = g_config.widescreen;
+  if (_stricmp(setting.c_str(), "off") == 0) return 0.0;
+  if (const auto colon = setting.find(':'); colon != std::string::npos) {
+    const double w = atof(setting.substr(0, colon).c_str());
+    const double h = atof(setting.substr(colon + 1).c_str());
+    return h > 0 ? w / h : 0.0;
+  }
+  const double w = atof(gameConfigValue(dir, "rd_config.txt", "width").c_str());
+  const double h = atof(gameConfigValue(dir, "rd_config.txt", "height").c_str());
+  return h > 0 ? w / h : 0.0;
+}
 
 // Runs once Supreme.exe's WinMain is executing (all DLLs initialised): safe for
 // message boxes and for calling into the Housemarque DLLs.
@@ -65,6 +111,7 @@ void start() {
 
   supreme::dialog::install({g_config.skipConfigDialog, options.showConfigDialog, &onGameMain});
   supreme::files::install(dir, options.files, g_config.musicFixPaths);
+  supreme::widescreen::install({widescreenAspect(dir), g_config.widenOverlays});
 
   if (g_config.deviceFilter != supreme::DeviceFilter::All) {
     supreme::dinput::install(g_config.deviceFilter);
