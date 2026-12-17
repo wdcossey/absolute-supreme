@@ -20,6 +20,8 @@ Files that end up next to `Supreme.exe` (nothing of the game's own is replaced):
 | `[Compatibility] Dd7to9` | `1` | Convert DirectDraw/Direct3D 7 to Direct3D 9. |
 | `[Dd7to9] DdrawUseNativeResolution` | `1` | Render at the desktop resolution; the game's mode changes don't switch the monitor's mode. |
 | `[d3d9] EnableVSync` | `1` | Vsync. |
+| `[d3d9] AntiAliasing` | `8` | Multisample anti-aliasing (dxwrapper uses the highest level up to 8 the GPU supports). Smooths cables, towers and the rider's outline. |
+| `[d3d9] AnisotropicFiltering` | `16` | Sharper textures at shallow angles (the slope ahead). |
 | `[Plugins] LoadPlugins` | `1` | Load `Supreme.asi` from the game folder. |
 | `[General] ExcludeProcess` | `Display_Config.exe` | The original Startup Options dialog takes exclusive fullscreen on its own window while probing devices; under dxwrapper that becomes a full-screen D3D9 window. Excluded, it runs on native DirectDraw. Its `card_id` values still match the game (they are the engine's own device ids; hardware T&L = 3 both ways). |
 
