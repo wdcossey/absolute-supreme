@@ -21,6 +21,7 @@ add_library(Supreme SHARED
   src/cmdline.cpp
   src/file_redirect.cpp
   src/engine_log.cpp
+  src/music_fix.cpp
 )
 set_target_properties(Supreme PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "Supreme")
 target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500)

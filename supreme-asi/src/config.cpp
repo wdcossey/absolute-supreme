@@ -48,6 +48,7 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.enableLog = ini.getBool("General", "EnableLog", true);
   config.engineLog = ini.getBool("General", "EngineLog", false);
   config.skipConfigDialog = ini.getBool("General", "SkipConfigDialog", true);
+  config.musicFixPaths = ini.getBool("Music", "FixPaths", true);
 
   const std::string filter = ini.get("DirectInput", "DeviceFilter", "joysticks");
   if (_stricmp(filter.c_str(), "all") == 0) {

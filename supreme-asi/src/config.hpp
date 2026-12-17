@@ -10,6 +10,7 @@ struct Config {
   bool enableLog = true;
   bool engineLog = false;
   bool skipConfigDialog = true;
+  bool musicFixPaths = true;
   DeviceFilter deviceFilter = DeviceFilter::Joysticks;
 };
 

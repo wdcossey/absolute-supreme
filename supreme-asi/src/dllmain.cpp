@@ -9,6 +9,7 @@
 #include "engine_log.hpp"
 #include "file_redirect.hpp"
 #include "log.hpp"
+#include "music_fix.hpp"
 
 namespace {
 
@@ -62,7 +63,16 @@ void start() {
   for (const auto& line : options.warnings) SLOG("  WARNING: %s", line.c_str());
 
   supreme::dialog::install({g_config.skipConfigDialog, options.showConfigDialog, &onGameMain});
-  supreme::files::install(dir, options.files);
+  auto fileOverrides = options.files;
+  if (g_config.musicFixPaths) {
+    auto music = supreme::music::makeOverride(dir);
+    if (music.transform) {
+      auto& target = fileOverrides["data/music/music_config.txt"];
+      target.transform = music.transform;
+      target.transformName = music.transformName;
+    }
+  }
+  supreme::files::install(dir, fileOverrides);
 
   if (g_config.deviceFilter != supreme::DeviceFilter::All) {
     supreme::dinput::install(g_config.deviceFilter);

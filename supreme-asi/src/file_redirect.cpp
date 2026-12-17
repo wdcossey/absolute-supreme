@@ -144,6 +144,7 @@ bool isGameModule(HMODULE module) {
 
 std::string mergeConfig(const std::string& original, const FileOverride& override) {
   if (override.replaceWhole) return override.content;
+  if (override.keys.empty()) return override.transform ? override.transform(original) : original;
 
   std::set<std::string> done;
   std::string out;
@@ -168,7 +169,7 @@ std::string mergeConfig(const std::string& original, const FileOverride& overrid
   for (const auto& [k, v] : override.keys) {
     if (!done.count(lower(k))) out += k + "\t= " + v + ";\r\n";
   }
-  return out;
+  return override.transform ? override.transform(out) : out;
 }
 
 void install(const std::wstring& gameDir, const std::map<RelativePath, FileOverride>& overrides) {
@@ -207,7 +208,8 @@ void install(const std::wstring& gameDir, const std::map<RelativePath, FileOverr
   }
 
   for (const auto& [rel, o] : overrides) {
-    SLOG("override %s (%s)", rel.c_str(), o.replaceWhole ? "whole file" : "keys");
+    SLOG("override %s (%s)", rel.c_str(),
+         o.replaceWhole ? "whole file" : !o.transformName.empty() && o.keys.empty() ? o.transformName.c_str() : "keys");
   }
   SLOG("File redirect: %d imports patched, copies in %s", patched, g_tempDir.c_str());
 }
