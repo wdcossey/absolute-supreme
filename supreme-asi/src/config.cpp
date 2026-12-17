@@ -59,6 +59,7 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.controllerEnabled = ini.getBool("Controller", "Enabled", true);
   config.padJump = atoi(ini.get("Controller", "Jump", "2").c_str());
   config.padTrick = atoi(ini.get("Controller", "Trick", "3").c_str());
+  config.padJumpTricks = ini.getBool("Controller", "JumpTricks", true);
   config.padBoost = atoi(ini.get("Controller", "Boost", "1").c_str());
   config.padMenu = atoi(ini.get("Controller", "Menu", "10").c_str());
   config.padDpad = ini.getBool("Controller", "DPad", true);

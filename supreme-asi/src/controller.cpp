@@ -114,8 +114,10 @@ void __fastcall updateHook(void* self) {
   table->buttons[0] = saved0;
   table->buttons[1] = saved1;
 
-  // Trick gets a button of its own (the original copied the jump button into it).
-  if (void* trick = slot(*table, g_options.trick)) fields[0x07] = isDown(trick) ? 1 : 0;
+  // The original copies the jump button into Trick; optionally keep that, and add a trick-only button.
+  const bool jumpDown = fields[0x06] != 0;
+  const bool trickDown = isDown(slot(*table, g_options.trick));
+  fields[0x07] = (trickDown || (g_options.jumpTricks && jumpDown)) ? 1 : 0;
 
   if (!g_options.dpad) return;
   const Pad pad = readPad();
@@ -231,7 +233,8 @@ void install(const Options& options) {
   VirtualProtect(vtable + 1, sizeof(uintptr_t), oldProtect, &oldProtect);
 
   if (HANDLE thread = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(thread);
-  SLOG("controller: jump=%d trick=%d boost=%d menu=%d dpad=%d menus=%d", options.jump, options.trick, options.boost,
+  SLOG("controller: jump=%d (tricks=%d) trick=%d boost=%d menu=%d dpad=%d menus=%d", options.jump, options.jumpTricks,
+       options.trick, options.boost,
        options.menu, options.dpad, options.menus);
 }
 

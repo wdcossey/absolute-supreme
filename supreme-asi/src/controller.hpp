@@ -8,7 +8,8 @@ namespace supreme::controller {
 struct Options {
   bool enabled = true;
   int jump = 2;          // Jump / break trick (keyboard Shift)
-  int trick = 3;         // Trick (keyboard Alt); the original used the jump button
+  int trick = 3;         // Trick on its own (keyboard Alt)
+  bool jumpTricks = true; // the jump button also tricks, as on the original pad
   int boost = 1;         // Sharpen / boost (keyboard Ctrl)
   int menu = 10;         // Pause / back (Esc)
   bool dpad = true;      // D-pad steers and leans like the stick
