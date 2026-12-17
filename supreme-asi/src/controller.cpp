@@ -167,6 +167,17 @@ void sendKey(WORD vk, bool down) {
   SendInput(1, &input, sizeof(input));
 }
 
+// Holds a key down for as long as the button is held: the race reads some keys (the camera
+// F1 / F2) by polling their state each frame, so an instant tap can fall between two polls.
+struct KeyHold {
+  WORD vk;
+  bool held = false;
+  void update(bool pressed) {
+    if (pressed != held) sendKey(vk, pressed);
+    held = pressed;
+  }
+};
+
 struct KeyRepeat {
   WORD vk;
   bool held = false;
@@ -187,7 +198,8 @@ struct KeyRepeat {
 
 DWORD WINAPI menuThread(void*) {
   KeyRepeat up{VK_UP}, down{VK_DOWN}, left{VK_LEFT}, right{VK_RIGHT}, enter{VK_RETURN}, back{VK_ESCAPE},
-      menu{VK_ESCAPE}, cameraF1{VK_F1}, cameraF2{VK_F2};
+      menu{VK_ESCAPE};
+  KeyHold cameraF1{VK_F1}, cameraF2{VK_F2};
   for (;;) {
     Sleep(16);
     const DWORD now = GetTickCount();
@@ -209,8 +221,8 @@ DWORD WINAPI menuThread(void*) {
     if ((f1 && !prevF1) || (f2 && !prevF2)) SLOG("controller: camera button %s (in race: %d)", f1 ? "F1" : "F2", inRace);
     prevF1 = f1;
     prevF2 = f2;
-    cameraF1.update(inRace && f1, false, now);
-    cameraF2.update(inRace && f2, false, now);
+    cameraF1.update(inRace && f1);
+    cameraF2.update(inRace && f2);
     if (!g_options.menus || inRace) {
       up.held = down.held = left.held = right.held = enter.held = back.held = true;  // no presses on return
       continue;
