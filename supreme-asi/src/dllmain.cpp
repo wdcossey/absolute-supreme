@@ -8,6 +8,7 @@
 #include "dinput_filter.hpp"
 #include "engine_log.hpp"
 #include "file_redirect.hpp"
+#include "instant_play.hpp"
 #include "log.hpp"
 
 namespace {
@@ -57,6 +58,7 @@ void start() {
   }
 
   SLOG("==== Supreme.asi loaded (pid %lu)", GetCurrentProcessId());
+  supreme::play::prepare(dir, g_options);  // still in DllMain: before Supreme.exe's CRT reads the command line
   SLOG("Command line: %s", GetCommandLineA());
   for (const auto& line : options.applied) SLOG("  option: %s", line.c_str());
   for (const auto& line : options.warnings) SLOG("  WARNING: %s", line.c_str());

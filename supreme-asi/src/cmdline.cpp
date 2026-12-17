@@ -23,6 +23,14 @@ std::string narrow(const wchar_t* text) {
   return out;
 }
 
+std::vector<std::string> split(const std::string& s, char sep) {
+  std::vector<std::string> parts;
+  size_t start = 0;
+  for (size_t pos; (pos = s.find(sep, start)) != std::string::npos; start = pos + 1) parts.push_back(s.substr(start, pos - start));
+  parts.push_back(s.substr(start));
+  return parts;
+}
+
 std::string lower(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   return s;
@@ -50,6 +58,7 @@ struct Flag {
   bool takesValue;
   const char* help;
   std::function<bool(LaunchOptions&, const std::string&)> apply;
+  bool optionalValue = false;  // value may be omitted (next argument starts with '-')
 };
 
 void set(LaunchOptions& o, const char* file, const std::string& key, const std::string& value) {
@@ -102,6 +111,38 @@ const std::vector<Flag>& flags() {
        [](LaunchOptions& o, const std::string& v) {
          return isNumber(v) && (set(o, kDetailConfig, "ground_detail", v), true);
        }},
+      {"--play", true, "--play [TRACK]         Skip the menus and start riding (the game's -p mode).\n"
+                       "                       TRACK: practice (default), ENV/LEVEL or ENV/TYPE/LEVEL,\n"
+                       "                       e.g. alpine/easy, village/hard, forest/halfpipe/easy",
+       [](LaunchOptions& o, const std::string& v) {
+         o.play.enabled = o.play.viaFlag = true;
+         if (v.empty() || lower(v) == "practice") return true;
+         std::string spec = v;
+         std::replace(spec.begin(), spec.end(), '\\', '/');
+         const auto parts = split(spec, '/');
+         if (std::any_of(parts.begin(), parts.end(), [](const std::string& p) { return p.empty(); })) return false;
+         if (parts.size() == 2) {
+           o.play.env = parts[0], o.play.type = "Tracks", o.play.level = parts[1];
+         } else if (parts.size() == 3) {
+           o.play.env = parts[0], o.play.type = parts[1], o.play.level = parts[2];
+         } else {
+           return false;
+         }
+         return true;
+       },
+       true},
+      {"--time", true, "--time T               Time of day for --play / -p: day, cloudy, sunset or night",
+       [](LaunchOptions& o, const std::string& v) {
+         const std::string t = lower(v);
+         if (t != "day" && t != "cloudy" && t != "sunset" && t != "night") return false;
+         return o.play.time = t, true;
+       }},
+      {"--rivals", true, "--rivals N             AI riders in --play / -p (0-3, --play default 0). Some tracks can\n"
+                         "                       stop with 'AI_Player.cpp path_ != 0' when a rival finds no AI path",
+       [](LaunchOptions& o, const std::string& v) {
+         if (!isNumber(v) || v.size() > 1 || v[0] > '3') return false;
+         return o.play.rivals = v[0] - '0', true;
+       }},
       {"--file", true, "--file PATH:KEY=VALUE  Override any key in any config file, e.g.\n"
                        "                       --file Data/Detail_Config.txt:player_shadow=0",
        [](LaunchOptions& o, const std::string& v) {
@@ -149,7 +190,7 @@ std::string usageText() {
       "\nValues can also be written as --flag=value.\n"
       "Windowed / borderless mode: set EnableWindowMode / FullscreenWindowMode in dxwrapper.ini\n"
       "(the game's DirectX 7 renderer always runs exclusive fullscreen).\n"
-      "The game's own developer flag -p (instant practice race) still works if it comes first.";
+      "The game's own developer flag -p also works (it must come first); --play adds it for you.";
   return text;
 }
 
@@ -165,7 +206,11 @@ LaunchOptions parseCommandLine() {
 
   for (size_t i = 0; i < args.size(); ++i) {
     std::string arg = args[i];
-    if (arg.rfind("--", 0) != 0) continue;  // not ours (e.g. the game's -p)
+    if (arg.rfind("--", 0) != 0) {
+      // Not ours. The game honours -p only as the very first argument.
+      if (i == 0 && (arg == "-p" || arg == "-P")) options.play.enabled = true;
+      continue;
+    }
 
     std::string value;
     bool inlineValue = false;
@@ -181,7 +226,10 @@ LaunchOptions parseCommandLine() {
       options.warnings.push_back("unknown option " + arg);
       continue;
     }
-    if (it->takesValue && !inlineValue) {
+    if (it->takesValue && !inlineValue && it->optionalValue &&
+        (i + 1 >= args.size() || args[i + 1].rfind("-", 0) == 0)) {
+      // optional value omitted
+    } else if (it->takesValue && !inlineValue) {
       if (i + 1 >= args.size()) {
         options.warnings.push_back(arg + " needs a value");
         continue;

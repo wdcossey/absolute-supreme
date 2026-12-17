@@ -14,9 +14,18 @@ struct FileOverride {
   std::string content;
 };
 
+// Instant play: the game's developer -p flag (skip the menus, straight onto a track).
+struct PlayOptions {
+  bool enabled = false;   // -p or --play given
+  bool viaFlag = false;   // --play given (we add -p to the game's command line if needed)
+  std::string env, type, level, time;
+  int rivals = -1;        // -1: not set
+};
+
 struct LaunchOptions {
   std::map<RelativePath, FileOverride> files;
   std::map<std::string, std::string> ini;  // "section.key" (lower case) -> value, overrides Supreme.ini
+  PlayOptions play;
   bool showConfigDialog = false;
   bool help = false;
   std::vector<std::string> applied;   // human-readable list of what was set, for the log
