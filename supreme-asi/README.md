@@ -10,7 +10,7 @@ loaded as an ASI plugin by [dxwrapper](https://github.com/elishacloud/dxwrapper)
 | Skip startup dialog | `[General] SkipConfigDialog` | Hooks `_spawnl`; hold Shift at start-up to show `Display_Config.exe`. No game files replaced. |
 | Command-line settings | `--res`, `--lang`, `--intro`, ... (`--help`) | Per-launch overrides; config files on disk are never changed. |
 | Engine log | `[General] EngineLog` / `--engine-log` | Turns on Housemarque's own debug log (`HMGEHLOG.TXT`). |
-| Race music fix | `[Music] FixPaths` | Race music plays wherever the game is installed (after the 2003 community Supreme Music Fix). |
+| Race music fix | `[Music] FixPaths` | Race music plays wherever the game is installed: the game's drive-by-drive search is answered on the first probe (after the 2003 community Supreme Music Fix). |
 | DirectInput device filter | `[DirectInput] DeviceFilter` | Fixes the start-up crash on PCs with many HID devices. Keeps gamepads working. |
 
 ## Command line

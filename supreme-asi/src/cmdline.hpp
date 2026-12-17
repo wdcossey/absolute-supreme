@@ -1,5 +1,4 @@
 #pragma once
-#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -13,9 +12,6 @@ struct FileOverride {
   std::map<std::string, std::string> keys;  // key -> raw value written as "key\t= value;"
   bool replaceWhole = false;                // replace the entire file content with `content`
   std::string content;
-  // Optional whole-text rewrite applied after the key overrides (e.g. the music path fix).
-  std::function<std::string(const std::string&)> transform;
-  std::string transformName;
 };
 
 struct LaunchOptions {

@@ -26,6 +26,8 @@ CreateFileW_t g_realCreateFileW = nullptr;
 std::string g_gameDir;  // lower case, backslashes, trailing backslash
 std::string g_tempDir;  // %TEMP%\SupremeAsi\<pid>\ (as typed)
 std::map<RelativePath, FileOverride> g_overrides;
+bool g_musicRedirect = false;
+std::set<std::string> g_musicLogged;
 std::mutex g_mutex;
 
 std::string lower(std::string s) {
@@ -58,6 +60,29 @@ RelativePath matchOverride(const char* fileName) {
   return g_overrides.count(rel) ? rel : RelativePath{};
 }
 
+// Race music: Main_Menu.dll tries fopen("<drive>:\\" + path) for every drive letter until one
+// opens. If the probed file does not exist but the game has the track in its own
+// Data\\MUSIC folder, return that path so the very first probe succeeds.
+std::string matchMusicProbe(const char* fileName) {
+  if (!g_musicRedirect || !fileName) return {};
+  std::string path = lower(fileName);
+  std::replace(path.begin(), path.end(), '/', '\\');
+  const auto at = path.rfind("\\data\\music\\");
+  if (at == std::string::npos) return {};
+  const std::string track = path.substr(at + 12);
+  if (track.empty() || track.find('\\') != std::string::npos || track.size() < 5 ||
+      track.compare(track.size() - 4, 4, ".adp") != 0) {
+    return {};
+  }
+  if (path.rfind(g_gameDir, 0) == 0) return {};                               // already the real file
+  if (GetFileAttributesA(fileName) != INVALID_FILE_ATTRIBUTES) return {};     // a real file elsewhere wins
+  const std::string target = g_gameDir + "data\\music\\" + track;
+  if (GetFileAttributesA(target.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
+  std::lock_guard lock(g_mutex);
+  if (g_musicLogged.insert(path).second) SLOG("music %s -> %s", fileName, target.c_str());
+  return target;
+}
+
 std::string tempPathFor(const RelativePath& rel) {
   std::string flat = rel;
   std::replace(flat.begin(), flat.end(), '/', '_');
@@ -87,6 +112,9 @@ std::string redirect(const RelativePath& rel, DWORD access) {
 
 HANDLE WINAPI hookedCreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition,
                                 DWORD flags, HANDLE templ) {
+  if (const std::string music = matchMusicProbe(name); !music.empty()) {
+    return g_realCreateFileA(music.c_str(), access, share, sa, disposition, flags, templ);
+  }
   const RelativePath rel = matchOverride(name);
   if (!rel.empty()) {
     const std::string target = redirect(rel, access);
@@ -99,6 +127,9 @@ HANDLE WINAPI hookedCreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECUR
                                 DWORD disposition, DWORD flags, HANDLE templ) {
   if (name) {
     const std::string narrowName = narrow(name);
+    if (const std::string music = matchMusicProbe(narrowName.c_str()); !music.empty()) {
+      return g_realCreateFileA(music.c_str(), access, share, sa, disposition, flags, templ);
+    }
     const RelativePath rel = matchOverride(narrowName.c_str());
     if (!rel.empty()) {
       const std::string target = redirect(rel, access);
@@ -144,7 +175,6 @@ bool isGameModule(HMODULE module) {
 
 std::string mergeConfig(const std::string& original, const FileOverride& override) {
   if (override.replaceWhole) return override.content;
-  if (override.keys.empty()) return override.transform ? override.transform(original) : original;
 
   std::set<std::string> done;
   std::string out;
@@ -169,13 +199,15 @@ std::string mergeConfig(const std::string& original, const FileOverride& overrid
   for (const auto& [k, v] : override.keys) {
     if (!done.count(lower(k))) out += k + "\t= " + v + ";\r\n";
   }
-  return override.transform ? override.transform(out) : out;
+  return out;
 }
 
-void install(const std::wstring& gameDir, const std::map<RelativePath, FileOverride>& overrides) {
-  if (overrides.empty()) return;
+void install(const std::wstring& gameDir, const std::map<RelativePath, FileOverride>& overrides,
+             bool musicRedirect) {
+  if (overrides.empty() && !musicRedirect) return;
 
   g_overrides = overrides;
+  g_musicRedirect = musicRedirect;
   g_gameDir = lower(narrow(gameDir));
   std::replace(g_gameDir.begin(), g_gameDir.end(), '/', '\\');
 
@@ -208,10 +240,10 @@ void install(const std::wstring& gameDir, const std::map<RelativePath, FileOverr
   }
 
   for (const auto& [rel, o] : overrides) {
-    SLOG("override %s (%s)", rel.c_str(),
-         o.replaceWhole ? "whole file" : !o.transformName.empty() && o.keys.empty() ? o.transformName.c_str() : "keys");
+    SLOG("override %s (%s)", rel.c_str(), o.replaceWhole ? "whole file" : "keys");
   }
-  SLOG("File redirect: %d imports patched, copies in %s", patched, g_tempDir.c_str());
+  SLOG("File redirect: %d imports patched, copies in %s%s", patched, g_tempDir.c_str(),
+       musicRedirect ? ", race music redirect on" : "");
 }
 
 }  // namespace supreme::files
