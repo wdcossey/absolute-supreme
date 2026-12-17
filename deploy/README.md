@@ -23,5 +23,19 @@ Files that end up next to `Supreme.exe` (nothing of the game's own is replaced):
 | `[Plugins] LoadPlugins` | `1` | Load `Supreme.asi` from the game folder. |
 | `[General] ExcludeProcess` | `Display_Config.exe` | The original Startup Options dialog takes exclusive fullscreen on its own window while probing devices; under dxwrapper that becomes a full-screen D3D9 window. Excluded, it runs on native DirectDraw. Its `card_id` values still match the game (they are the engine's own device ids; hardware T&L = 3 both ways). |
 
-Windowed / borderless play would be `[d3d9] EnableWindowMode` / `FullscreenWindowMode` (the game's DirectX 7
-renderer always requests exclusive fullscreen, so it can't be done from the game's own config).
+## Display modes
+
+The game's DirectX 7 renderer always asks for exclusive fullscreen, so the display mode is chosen in
+`dxwrapper.ini` (dxwrapper reads it before `Supreme.asi` loads, so it can't be a command-line flag).
+
+| Mode | `[Dd7to9] DdrawUseNativeResolution` | `[d3d9] EnableWindowMode` | `WindowModeBorder` | `FullscreenWindowMode` |
+|---|---|---|---|---|
+| Exclusive fullscreen (default) | `1` | `0` | `0` | `0` |
+| Borderless fullscreen | `1` | `1` | `0` | `1` |
+| Windowed | `0` | `1` | `1` | `0` |
+
+- Borderless renders at the desktop resolution in a popup window covering the screen, so Alt+Tab is instant.
+- Windowed uses the game's own resolution (`rd_config.txt`, or `--res 1920x1080` for one launch). With
+  `DdrawUseNativeResolution = 1` the window would be desktop-sized. dxwrapper puts the window at the
+  top-left with its title bar off-screen; set `SetInitialWindowPosition = 1` with
+  `InitialWindowPositionLeft` / `InitialWindowPositionTop` to place it.
