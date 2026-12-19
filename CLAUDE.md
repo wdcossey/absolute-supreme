@@ -38,6 +38,8 @@ cmake --build build --config Release      # post-build copies Supreme.asi into t
 - Line endings: LF everywhere, enforced by `.gitattributes` (`* text=auto eol=lf`, overrides `core.autocrlf`).
   The game's own files in `<GAME_DIR>` are CRLF: edit those byte-exact, never with `sed -i`.
 - `SUPREME_GAME_DIR` is optional; without it the build just produces `build/Release/Supreme.asi`.
+- Unit tests (`supreme-asi/tests/tests.cpp`, own tiny harness; `SUPREME_BUILD_TESTS`, on by default) build
+  as `supreme_tests.exe`; run `ctest --test-dir build -C Release --output-on-failure`. CI runs them too.
 - The game must not be running when you build (the post-build copy fails on a locked `Supreme.asi`).
 - Post-build copies `Supreme.ini` only if missing. When you add ini keys, update `supreme-asi/Supreme.ini`
   *and* merge the new section into the deployed `<GAME_DIR>\Supreme.ini` (keep the owner's values).
@@ -70,9 +72,9 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | `dllmain` | parse cmdline, load `Supreme.ini`, log, install the rest; `onGameMain` runs at WinMain (safe for MessageBox / HMG calls) |
 | `dinput_filter` | proxies IDirectInputA::EnumDevices: synthesises SysMouse/SysKeyboard and enumerates only joysticks. **Fixes the original startup crash** (DI5 enumerating raw HID devices corrupts the heap; a timing race at ntdll+0x5026a) |
 | `dialog_skip` | hooks `_spawnl` in Supreme.exe: skips `Display_Config.exe` (Shift or `--config` shows it) |
-| `cmdline` | `--res --renderer --card --intro --sound --music --lang --render-distance --ground-detail --file PATH:KEY=VAL --set SEC.KEY=VAL --play --time --rivals --log --engine-log --config --help`; per launch only |
-| `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder |
-| `stock_fixes` | `[Fixes] StockData`: built-in key overrides for mistakes in the shipped data, fed to `file_redirect` (a `--file` override of the same key wins). Now: shadow-map paths (#1, #23) |
+| `cmdline` | `--res --renderer --card --intro --sound --music --lang --render-distance --ground-detail --file PATH:KEY=VAL --set SEC.KEY=VAL --play --time --rivals --log --engine-log --config --help`; per launch only. `--file` KEY may be block-scoped (`Block.KEY`, see `file_redirect`) |
+| `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder. Merging (`config_merge.cpp`, rules in `file_redirect.hpp`): `key` replaces the key everywhere (appended if missing); `Block.key` only directly inside blocks named `Block` (innermost block; `Outer.Inner.key` for nesting; all repeats; inserted before `};` if the block lacks it, skipped and logged if no block matches); most specific wins |
+| `stock_fixes` | `[Fixes] StockData`: built-in key overrides (plain or `Block.key`) for mistakes in the shipped data, fed to `file_redirect` (a `--file` override of the same key, or of its plain key, wins). Now: shadow-map paths (#1, #23) |
 | `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play`; `[Fixes] RivalsFallback`: `-p` rivals take a random AI path instead of asserting (#5) |
 | `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook. `Widescreen = pillarbox`: 4:3 planes kept, `srGERD::setViewPort` to a centred 4:3 rect and black bars, via HMG_3DE's imports of `srGERD::clear` / `flipFrame` (races and menus) |
 | `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |

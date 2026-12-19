@@ -22,8 +22,13 @@ Settings can be overridden per launch; nothing on disk is changed. Run `Supreme.
 Supreme.exe --res 1920x1080 --render-distance 600
 Supreme.exe --lang German --intro off --engine-log
 Supreme.exe --file Data/Detail_Config.txt:player_shadow=0 --set DirectInput.DeviceFilter=all
+Supreme.exe --file Data/General/ingamecamera.txt:in_game_camera.min_height=1
 Supreme.exe --config        (show the original Startup Options dialog)
 ```
+
+`--file PATH:KEY=VALUE`: a plain `KEY` changes that key everywhere in the file. `BLOCK.KEY` changes it only
+directly inside blocks named `BLOCK` (`OUTER.INNER.KEY` for nested blocks; every block of that name; added to
+the block if missing). The full rules are in `src/file_redirect.hpp`.
 
 How it works: the overridden config files (`rd_config.txt`, `Data/Detail_Config.txt`, ...) are opened through
 a `CreateFileA/W` hook that serves a merged copy from `%TEMP%\SupremeAsi\<pid>\`. Writes the game makes to
