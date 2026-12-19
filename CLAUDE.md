@@ -164,5 +164,5 @@ Open work lives in **GitHub Issues** (`gh issue list`; the repo is private). `TO
 - New findings go into an issue (with these labels), not into this file. Close issues with a comment
   saying what was done and the commit.
 
-Start with #1 (stock shadow-map paths, P2 self-drive) or #13 (CI and packaging). The community add-on
-comparison is #17.
+The community add-on comparison is #17. Engine and data-format research for a reimplementation (#14):
+`docs/research/` (specs plus Python parsers that read every shipped file).
