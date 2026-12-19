@@ -55,6 +55,15 @@ no longer ships, and converting it would mean altering the original.
 Install from your CD (or disc image) as normal, then apply the official **1.035 patch**
 (`SSB_UPDATE_1035.EXE`).
 
+Use a **full** install. The game ships every texture in four resolutions (`hires`, `medres`, `lores`,
+`vlores`) and two colour depths (`24bit`, `256`), and the detail setting picks from them. A trimmed copy
+without the `medres` folders still runs, but textures without a `hires` version quietly fall back to the
+blurrier `lores` set (`Supreme.log` warns about this). To repair one, add the missing texture files from
+the CD without overwriting anything (`E:` is the CD drive):
+```powershell
+robocopy E:\Data "<GAME_DIR>\Data" *.tga *.jpg /E /XC /XN /XO
+```
+
 ### 2. Copy the CD files
 
 1. Mount the disc image: right-click the `.iso` in Explorer and choose **Mount**. It appears as a new

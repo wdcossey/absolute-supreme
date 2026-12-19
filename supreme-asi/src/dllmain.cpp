@@ -89,6 +89,17 @@ void onGameMain() {
   if (g_config.engineLog) supreme::engine::enableLogging();
 }
 
+// A full install has every texture set (hires / medres / lores / vlores, in 24bit and 256). A trimmed
+// copy without the medres sets still runs, but every texture without a hires version then falls back to
+// the blurrier lores set (GitHub issue #20), so say so in the log.
+void checkTextureSets(const std::wstring& dir) {
+  const DWORD attributes = GetFileAttributesW((dir + L"Data\\General\\Ground_Textures\\medres").c_str());
+  if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) return;
+  SLOG("WARNING: Data\\General\\Ground_Textures\\medres is missing. This looks like a trimmed install: textures "
+       "without a hires version will use the lores set. Add the missing texture files from the CD (README, "
+       "'Install the game').");
+}
+
 void start() {
   const std::wstring exe = exePath();
   const std::wstring dir = directoryOf(exe);
@@ -106,6 +117,7 @@ void start() {
   }
 
   SLOG("==== Supreme.asi %s loaded (pid %lu)", SUPREME_VERSION, GetCurrentProcessId());
+  checkTextureSets(dir);
   supreme::play::prepare(dir, g_options);  // still in DllMain: before Supreme.exe's CRT reads the command line
   SLOG("Command line: %s", GetCommandLineA());
   for (const auto& line : options.applied) SLOG("  option: %s", line.c_str());
