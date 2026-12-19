@@ -15,8 +15,8 @@ INSTALL
 
   Playing without the CD: copy these files from the disc into the same folders in the game
   folder (don't rename anything):
-    data\Anims\snow.hms                            rider animations
-    data\Anims\gold.hms, silver.hms, pokaal.hms    podium animations
+    data\Anims\snow.hms                            menu video
+    data\Anims\gold.hms, silver.hms, pokaal.hms    podium videos
     data\MUSIC\*.adp                               race music (9 tracks)
 
 WHAT'S IN HERE

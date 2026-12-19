@@ -18,7 +18,7 @@ You need your own copy of the game.
   menus keep their original look.
 - **Gamepad in the menus.** Stick/D-pad to move, Cross to select, Circle/Options to go back, Options to
   pause a race. In races the game's own controls are unchanged.
-- **Play from the hard drive.** Race music and rider animations load from the game folder (see below).
+- **Play from the hard drive.** Race music and the menu and ceremony videos load from the game folder (see below).
 - **Quality of life.** Skip the startup dialog (hold Shift to see it), per-launch command-line options
   (`--res 1920x1080`, `--play village/easy`, `--help` for the list) and the developers' instant-play
   mode.
@@ -33,11 +33,11 @@ looks for them on every drive in turn:
 
 | On the CD | What it is |
 |---|---|
-| `data\Anims\snow.hms` | All rider animations (42 MB) |
-| `data\Anims\gold.hms`, `silver.hms`, `pokaal.hms` | Podium and trophy animations for championship and exhibition ceremonies |
+| `data\Anims\snow.hms` | The menu video (42 MB) |
+| `data\Anims\gold.hms`, `silver.hms`, `pokaal.hms` | Podium and trophy videos for championship and exhibition ceremonies |
 | `data\MUSIC\*.adp` | The nine race music tracks |
 
-Without the disc the game falls back to a placeholder animation file and plays no race music.
+Without the disc the game falls back to a placeholder video file and plays no race music.
 
 This project **does not remove or bypass any protection** and **does not alter the game's code**. You
 copy those files from your own disc into the matching folders of your installation. When the game

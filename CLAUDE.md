@@ -105,10 +105,12 @@ old name of `[CD] Redirect` and is still read.
   (stock 1); each wants an AI path near a random rating, and a miss asserts (`AI_Player.cpp:225
   path_ != 0`). So `--play` defaults to `--rivals 0`.
 - **CD files:** `Main_Menu.dll` FUN_1001f450 probes every drive (skips A:/B:) with fopen for
-  `data/anims/snow.hms` (42 MB rider animations, CD-only) and the music. If no drive has it, it falls
+  `data/anims/snow.hms` (42 MB menu video, CD-only) and the music. If no drive has it, it falls
   back to the local `data/anims/error.hms` (25 KB placeholder); old no-CD copies simply put snow.hms
   there under that name. `gold/silver/pokaal.hms` are the championship/exhibition ceremony podium
-  animations (not shown after single races). The intro (`data/intro/intro.avi`, Indeo 5, played by
+  videos (not shown after single races). **`.hms` is Housemarque's video format** (magic `HMGM`,
+  decoded by `hmsDecod.dll`, used only by `Main_Menu.dll`); rider animation is `.skl` poses + `.skn`
+  skins (`HMG_BNI.dll`), see #14. The intro (`data/intro/intro.avi`, Indeo 5, played by
   `Intro_Video.exe`, which is launched from Display_Config) is deliberately left alone.
   A no-disc setup needs snow.hms, the podium files and all 9 tracks copied from the CD into the same
   folders.

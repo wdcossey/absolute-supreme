@@ -63,7 +63,7 @@ RelativePath matchOverride(const char* fileName) {
 
 // Files that live on the CD: Main_Menu.dll looks for them with fopen("<drive>:\\" + path) on every
 // drive letter until one opens -- the race music (data/music/*.adp, or the paths the 2003
-// "Supreme Music Fix" wrote) and the rider animations (data/anims/snow.hms; without it the game
+// "Supreme Music Fix" wrote) and the menu video (data/anims/snow.hms; without it the game
 // falls back to the placeholder data/anims/error.hms). If the probed file does not exist but the
 // game folder has the same file, return that path so the very first probe succeeds and no disc
 // is needed.
