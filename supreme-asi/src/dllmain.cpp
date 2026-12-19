@@ -109,6 +109,11 @@ void start() {
   if (g_config.fixStockData) supreme::fixes::addStockDataFixes(dir, g_options.files);
   supreme::files::install(dir, options.files, g_config.musicFixPaths);
   supreme::renderer::install(_stricmp(g_config.renderer.c_str(), "config") == 0 ? std::string() : driver);
+  if (g_config.rivalsFallback) {
+    supreme::play::installRivalsFallback();
+  } else {
+    SLOG("rivals fallback: off (RivalsFallback = 0)");
+  }
   const bool pillarbox = _stricmp(g_config.widescreen.c_str(), "pillarbox") == 0;
   supreme::widescreen::install(
       {pillarbox ? 0.0 : widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus, pillarbox});
