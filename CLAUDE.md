@@ -3,7 +3,7 @@
 Supreme Snowboarding (Housemarque, 1999; "Boarder Zone" in the US) is a DirectX 7 game. This repo makes
 it run well on a modern PC **without changing any of the game's own files**.
 
-Read this whole file before changing anything. `TODO.md` holds the open work.
+Read this whole file before changing anything. Open work is in GitHub Issues (see "Where things stand").
 
 ## Machine-specific settings: `CLAUDE.local.md` (git-ignored)
 
@@ -145,6 +145,14 @@ Done and committed: startup crash fix, 4K via dxwrapper, config-dialog skip, CLI
 redirect (official exe, no disc), `-p`/`--play`, documented windowed/borderless, Hor+ widescreen (race),
 stretched menus, pad in menus + Options pause, pad camera zoom (L1/R1 hold F1/F2), 8x MSAA + 16x AF, `--res` mode warning.
 
-Everything else is in `TODO.md`. Phase 3 leftovers: Large Address Aware (needs a pure approach, not an exe
-flag edit), sharper fonts, texture upscaling. Phase 4: GitHub repo + CI + packaging, plus install notes for
-copying `snow.hms`, `gold/silver/pokaal.hms` and `data\MUSIC\*.adp` from the CD.
+Open work lives in **GitHub Issues** (`gh issue list`; the repo is private). `TODO.md` is retired. Labels:
+- Priority `P0` (critical) … `P5` (someday/parked). Pick the lowest number first.
+- `self-drive`: Claude can do and verify it alone (code, static analysis, D3D9 screenshots; still ask
+  before launching the game). `hands-on`: needs the owner (eyes on screen, pad, audio, OpenGL, taste).
+- Type: `bug`, `feature`, `enhancement`, `research`; `stock-data` = a mistake in the shipped data, fixed at
+  runtime.
+- New findings go into an issue (with these labels), not into this file. Close issues with a comment
+  saying what was done and the commit.
+
+Start with #1 (stock shadow-map paths, P2 self-drive) or #13 (CI and packaging). The community add-on
+comparison is #17.
