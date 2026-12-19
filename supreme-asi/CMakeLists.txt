@@ -20,6 +20,7 @@ add_library(Supreme SHARED
   src/dialog_skip.cpp
   src/cmdline.cpp
   src/file_redirect.cpp
+  src/stock_fixes.cpp
   src/instant_play.cpp
   src/widescreen.cpp
   src/controller.cpp

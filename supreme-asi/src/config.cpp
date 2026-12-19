@@ -52,6 +52,7 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.skipConfigDialog = ini.getBool("General", "SkipConfigDialog", true);
   // [CD] Redirect; [Music] FixPaths is the older name of the same switch.
   config.musicFixPaths = ini.getBool("CD", "Redirect", ini.getBool("Music", "FixPaths", true));
+  config.fixStockData = ini.getBool("Fixes", "StockData", true);
 
   config.widescreen = ini.get("Display", "Widescreen", "auto");
   config.widenOverlays = _stricmp(ini.get("Display", "Overlays", "keep").c_str(), "stretch") != 0;

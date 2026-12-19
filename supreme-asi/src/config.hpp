@@ -11,6 +11,7 @@ struct Config {
   bool engineLog = false;
   bool skipConfigDialog = true;
   bool musicFixPaths = true;
+  bool fixStockData = true;          // [Fixes] StockData: correct mistakes in the shipped data at load time
   DeviceFilter deviceFilter = DeviceFilter::Joysticks;
   std::string widescreen = "auto";  // auto (from the game resolution), off, or W:H such as 21:9
   bool widenOverlays = true;        // race HUD keeps its proportions

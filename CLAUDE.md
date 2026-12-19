@@ -64,13 +64,14 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | `dialog_skip` | hooks `_spawnl` in Supreme.exe: skips `Display_Config.exe` (Shift or `--config` shows it) |
 | `cmdline` | `--res --renderer --card --intro --sound --music --lang --render-distance --ground-detail --file PATH:KEY=VAL --set SEC.KEY=VAL --play --time --rivals --log --engine-log --config --help`; per launch only |
 | `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder |
+| `stock_fixes` | `[Fixes] StockData`: built-in key overrides for mistakes in the shipped data, fed to `file_redirect` (a `--file` override of the same key wins). Now: shadow-map paths (#1) |
 | `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play` |
 | `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook |
 | `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
 | `iat` / `config` / `log` | import patching, ini reader (with overrides), `Supreme.log` |
 
-`Supreme.ini` sections: `[General] [Display] [Controller] [DirectInput] [CD]`. `[Music] FixPaths` is the
+`Supreme.ini` sections: `[General] [Display] [Controller] [DirectInput] [CD] [Fixes]`. `[Music] FixPaths` is the
 old name of `[CD] Redirect` and is still read.
 
 ## Game internals we've worked out
