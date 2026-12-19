@@ -3,3 +3,5 @@ dxwrapper/
 *.log
 
 CLAUDE.local.md
+.claude/worktrees/
+.claude/settings.local.json
