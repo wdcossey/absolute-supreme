@@ -1,0 +1,47 @@
+name: Engine
+
+# The cross-platform engine (engine/, issue #14): build and unit-test it on Windows, Linux and macOS.
+# The [data] tests need a game folder and are skipped here; run them locally with SUPREME_GAME_DIR.
+on:
+  push:
+    branches: [main, 'engine/**']
+    paths: ['engine/**', '.github/workflows/engine.yml']
+  pull_request:
+    paths: ['engine/**', '.github/workflows/engine.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Linux packages for SDL3 (X11, Wayland, OpenGL)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev \
+            libasound2-dev libpulse-dev libdbus-1-dev libudev-dev
+
+      - name: Cache fetched dependencies (SDL3, stb)
+        uses: actions/cache@v6
+        with:
+          path: engine/build/_deps/*-src
+          key: engine-deps-${{ runner.os }}-${{ hashFiles('engine/cmake/Dependencies.cmake') }}
+
+      - name: Configure
+        run: cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+
+      - name: Build
+        run: cmake --build engine/build --config Release --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir engine/build -C Release --output-on-failure
