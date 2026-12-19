@@ -1,0 +1,154 @@
+# Supreme Snowboarding revival: handover for Claude Code
+
+Supreme Snowboarding (Housemarque, 1999; "Boarder Zone" in the US) is a DirectX 7 game. This repo makes
+it run well on a modern PC **without changing any of the game's own files**.
+
+Read this whole file before changing anything. `TODO.md` holds the open work.
+
+## Machine-specific settings: `CLAUDE.local.md` (git-ignored)
+
+Paths, drive layout, hardware and anything personal live in `CLAUDE.local.md` next to this file.
+Claude Code loads it automatically, and it is never committed. **Never put local paths, names or other
+personal details in tracked files, commit messages or code comments.** Use placeholders such as
+`<GAME_DIR>` in docs.
+
+If `CLAUDE.local.md` is missing or a location it should name isn't there, **ask the owner** for it, then
+create or update the file from `CLAUDE.local.example.md`. The locations you need:
+`<GAME_DIR>` (play copy of the game), `<REFERENCE_DIR>` (stock install, read-only), `<ADDON_DIR>`
+(community add-on, reference only), the CD image drive, the Ghidra MCP address and the dxwrapper clone.
+
+## Ground rules (from the owner)
+
+- **Keep it pure.** Fix things at runtime (hooks, redirects, wrappers). Never patch or replace the
+  game's exe/DLLs/data. Files *added* in the game folder are fine (our DLLs, files copied off the CD).
+  The owner rejected converting the Indeo intro movie for exactly this reason.
+- **No copying from SS-Dat-Info** (github.com/domsleee/SS-Dat-Info): no licence. Reference only.
+- **Ask before launching the game.** It takes over the owner's screen, and they may be away, playing
+  something else or have the CD image mounted. Stop only processes you started.
+- Explain findings plainly; the owner enjoys the reverse-engineering detail.
+
+## Build and deploy
+
+```
+cd supreme-asi
+cmake -S . -B build -G "Visual Studio 18 2026" -A Win32 -DSUPREME_GAME_DIR="<GAME_DIR>"
+cmake --build build --config Release      # post-build copies Supreme.asi into the game folder
+```
+- Win32 only, C++20, static CRT, `/W4 /permissive-`; keep it warning-free.
+- `SUPREME_GAME_DIR` is optional; without it the build just produces `build/Release/Supreme.asi`.
+- The game must not be running when you build (the post-build copy fails on a locked `Supreme.asi`).
+- Post-build copies `Supreme.ini` only if missing. When you add ini keys, update `supreme-asi/Supreme.ini`
+  *and* merge the new section into the deployed `<GAME_DIR>\Supreme.ini` (keep the owner's values).
+- `deploy/deploy.ps1 -GameDir <dir> [-Force]` sets up a fresh game folder (see `deploy/README.md`).
+
+## How it fits together
+
+```
+Supreme.exe -> HMG_Cetsup_DI.dll -> DINPUT.dll  => our dinput.dll  (dxwrapper stub.dll)
+            -> renderer srDD_DirectX7 -> ddraw.dll => our ddraw.dll   (same stub)
+stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.asi (our code)
+```
+- The stub is deployed twice. `dinput.dll` makes it load at process start, before the CRT runs and
+  before DirectInput is created. `ddraw.dll` routes rendering.
+- `Supreme.asi` runs `start()` from DllMain. It is idle unless the exe name starts with "Supreme".
+- dxwrapper reads `dxwrapper.ini` before plugins load, so its settings can't be per-launch flags.
+- `dxwrapper.ini` non-defaults: Dd7to9=1, DdrawUseNativeResolution=1, EnableVSync=1, LoadPlugins=1,
+  ExcludeProcess=Display_Config.exe, AntiAliasing=8, AnisotropicFiltering=16 (see deploy/README.md).
+
+### Supreme.asi modules (`supreme-asi/src`)
+
+| Module | What it does |
+|---|---|
+| `dllmain` | parse cmdline, load `Supreme.ini`, log, install the rest; `onGameMain` runs at WinMain (safe for MessageBox / HMG calls) |
+| `dinput_filter` | proxies IDirectInputA::EnumDevices: synthesises SysMouse/SysKeyboard and enumerates only joysticks. **Fixes the original startup crash** (DI5 enumerating raw HID devices corrupts the heap; a timing race at ntdll+0x5026a) |
+| `dialog_skip` | hooks `_spawnl` in Supreme.exe: skips `Display_Config.exe` (Shift or `--config` shows it) |
+| `cmdline` | `--res --renderer --card --intro --sound --music --lang --render-distance --ground-detail --file PATH:KEY=VAL --set SEC.KEY=VAL --play --time --rivals --log --engine-log --config --help`; per launch only |
+| `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder |
+| `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play` |
+| `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook |
+| `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 -> F1/F2 camera keys in races; experimental race remap (off) |
+| `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
+| `iat` / `config` / `log` | import patching, ini reader (with overrides), `Supreme.log` |
+
+`Supreme.ini` sections: `[General] [Display] [Controller] [DirectInput] [CD]`. `[Music] FixPaths` is the
+old name of `[CD] Redirect` and is still read.
+
+## Game internals we've worked out
+
+- **Startup:** `Supreme_WinMain` @ 0x401220 (exe), mutex "Supreme Snowboarding",
+  `_spawnl(_P_WAIT,"Display_Config.exe")` returns 0 = play, -1 = error box but continue, other = exit.
+  `SupremeApp_Construct` @ 0x451da0 reads `rd_config.txt` (api_name, width, height, depth, card_id,
+  fullscreen). card_id is the engine's device id: DirectX7 hardware T&L = 3; **OpenGL = 0**.
+- **Display modes:** the game only opens modes the monitor lists, otherwise it drops to 640x480.
+  `--res` warns about this.
+- **The D3D7 renderer always requests exclusive fullscreen.** Windowed/borderless only via dxwrapper ini
+  (documented in deploy/README.md; tested).
+- **Projection:** all 8 race scenes (`1_background` … `6_snowflakes`, `image_scene`, `overlay_scene`) are
+  created by `FUN_1013e460` (Supreme_Game.dll) from `Supreme::Supreme` @ 0x1013dae0 with hard-coded
+  4:3 planes. `Scene::Set_Plane(left, bottom, right, top, distance)`: watch the argument order.
+  Menus set theirs from `Supreme/mainmenu/Init.txt` (`plane_min_u` …). The menus are flat 4:3 art, so we
+  stretch them; widening leaves uncleared side bands.
+- **"Widescreen" radio button** in Supreme.exe (`Widescreen_Selection_Radio_Button::Select`) is a stub
+  that only logs.
+- **Instant play `-p`:** WinMain checks that lpCmdLine starts with `-p`. Then it reads optional
+  `Data\Level_Config.txt` (`default_env/type/level/daytime`; defaults special/tracks/**hotels**/day,
+  an unshipped "Trackside Hotels" level, hence a kernel error). We default to PRACTICE/Tracks/Easy.
+  The test player is "Iso_Paha_Pelaaja". Rivals: `data/characters/ai_config.txt` `ai_player_count`
+  (stock 1); each wants an AI path near a random rating, and a miss asserts (`AI_Player.cpp:225
+  path_ != 0`). So `--play` defaults to `--rivals 0`.
+- **CD files:** `Main_Menu.dll` FUN_1001f450 probes every drive (skips A:/B:) with fopen for
+  `data/anims/snow.hms` (42 MB rider animations, CD-only) and the music. If no drive has it, it falls
+  back to the local `data/anims/error.hms` (25 KB placeholder); old no-CD copies simply put snow.hms
+  there under that name. `gold/silver/pokaal.hms` are the championship/exhibition ceremony podium
+  animations (not shown after single races). The intro (`data/intro/intro.avi`, Indeo 5, played by
+  `Intro_Video.exe`, which is launched from Display_Config) is deliberately left alone.
+  A no-disc setup needs snow.hms, the podium files and all 9 tracks copied from the CD into the same
+  folders.
+- **Music:** `Data/MUSIC/music_config.txt` lists `data/music/*.adp` (relative to the CD root).
+- **Input (Supreme.exe):** `Structure::Joystick_Input` vtable 0x46d864, Update = 0x40e9c0 (we verify the
+  prologue before hooking). It reads only X/Y axes plus button 1 (sharpen/boost) and button 2 (jump AND
+  trick). Fields: +4/+5 lean, +6 jump, +7 trick, +8 boost, +0xc steer, +0x1c device table (+8 X axis,
+  +0xc Y axis, +0x10 ten button slots; Button::Down = vtable +0x14, Axis::Pos = +0x1c), +0x28/+0x2c x/y.
+  Cetsup inverts Y (up = +). Keyboard defaults (key table in exe, Cetsup key codes): Shift = jump/break
+  trick (hold + arrows = rotate/posture), Ctrl = sharpen/boost, Alt = trick, arrows. DualSense via
+  DirectInput: 1 Square, 2 Cross, 3 Circle, 4 Triangle, 5 L1, 6 R1, 7 L2, 8 R2, 9 Create, 10 Options.
+  D-pad is a POV hat the game never reads.
+- **Cameras:** `Data/General/ingamecamera.txt` (+ `_halfpipe`) ships with 4 views; F1/F2 cycle them in
+  races. The community add-on lists 35 (format is plain `in_game_camera { name, offset, min_height,
+  filter_coef_*, parent_bone, … }`).
+- **Detail_Config.txt:** every key is already present. visibility_cube_width 600 works well;
+  `enable_fog=1` breaks the ground draw path (and shows no fog under D3D9); ground_detail 5 leaves holes.
+  Fog is per level in Level_Data.txt (`fog_color`, `fog_start` 700, `fog_end` 1400).
+- **OpenGL renderer:** runs with `--renderer OpenGL --card 0`, but the sky is black because the sky TGAs
+  are 8-bit palettised (the community "Wine patch" re-saves them as 24-bit).
+- **Cheats** (stored reversed in Supreme_Game.dll): siipiveikkoliitelee, hiihtoope (Guide rider),
+  imhotepmaailmojentuhoaja (debug, press E), seivaavideograbbi (video grab), exterminaattori (unknown),
+  plus a hard-tracks code (`iipiveikkoliitelee`).
+- Some circulating `Supreme.exe` 1.035 builds differ from the official one by 74 bytes of float code.
+  Plugin hooks are not affected. Prefer the official exe.
+
+## Testing tips
+
+- Fast loop: `Supreme.exe -p` (practice slope, no menus) or `--play village/easy --time night`.
+  Same-frame comparisons: launch, `Start-Sleep 40`, capture. Take a second frame 3 s later as a spare;
+  load times vary.
+- Screenshot via System.Drawing `CopyFromScreen` works for the D3D9 path. **OpenGL fullscreen can't be
+  captured** (you get a stale frame), so ask the owner what they see.
+- Logs: `Supreme.log` (ours), `HMGEHLOG.TXT` (engine, needs `--engine-log`), `dxwrapper-supreme.log`.
+  Windows Application event 1000 = crash.
+- Per-launch overrides (`--file`, `--set`) are the way to try settings without touching files.
+- Static analysis without Ghidra: pefile + capstone in Python worked well (xrefs to strings, RTTI vtables).
+
+## Where things stand
+
+Done and committed: startup crash fix, 4K via dxwrapper, config-dialog skip, CLI, race music, no-CD via
+redirect (official exe, no disc), `-p`/`--play`, documented windowed/borderless, Hor+ widescreen (race),
+stretched menus, pad in menus + Options pause, 8x MSAA + 16x AF, `--res` mode warning.
+
+**First thing to do next:** the pad camera keys. L1/R1 now *hold* F1/F2, untested.
+The previous instant-tap version reached the game (logged) but didn't switch cameras. Retest with the
+owner (needs a charged pad). If it still fails, check how Supreme_Game.dll reads F1/F2 (polled DI state vs events).
+
+Everything else is in `TODO.md`. Phase 3 leftovers: Large Address Aware (needs a pure approach, not an exe
+flag edit), sharper fonts, texture upscaling. Phase 4: GitHub repo + CI + packaging, plus install notes for
+copying `snow.hms`, `gold/silver/pokaal.hms` and `data\MUSIC\*.adp` from the CD.
