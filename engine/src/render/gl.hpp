@@ -47,7 +47,7 @@ inline constexpr GLenum NEAREST = 0x2600, LINEAR = 0x2601, LINEAR_MIPMAP_LINEAR 
                         CLAMP_TO_EDGE = 0x812F;
 inline constexpr GLenum RED = 0x1903, RG = 0x8227, RGB = 0x1907, RGBA = 0x1908, R8 = 0x8229, R32F = 0x822E, RGBA8 = 0x8058,
                         SRGB8_ALPHA8 = 0x8C43;
-inline constexpr GLenum UNPACK_ALIGNMENT = 0x0CF5;
+inline constexpr GLenum UNPACK_ALIGNMENT = 0x0CF5, PACK_ALIGNMENT = 0x0D05;
 inline constexpr GLenum VENDOR = 0x1F00, RENDERER = 0x1F01, VERSION = 0x1F02;
 
 // name, return type, parameter list
@@ -111,7 +111,8 @@ inline constexpr GLenum VENDOR = 0x1F00, RENDERER = 0x1F01, VERSION = 0x1F02;
   X(GenerateMipmap, void, (GLenum))                                                                    \
   X(DeleteTextures, void, (GLsizei, const GLuint*))                                                    \
   X(DrawArrays, void, (GLenum, GLint, GLsizei))                                                        \
-  X(DrawElements, void, (GLenum, GLsizei, GLenum, const void*))
+  X(DrawElements, void, (GLenum, GLsizei, GLenum, const void*))                                        \
+  X(ReadPixels, void, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*))
 
 #define SUPREME_GL_DECLARE(name, ret, params) \
   using PFN_##name = ret(SUPREME_GLAPI*) params;  \

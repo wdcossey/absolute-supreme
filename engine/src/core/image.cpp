@@ -20,6 +20,8 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_BMP
 #include "stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #elif defined(__GNUC__)
@@ -61,6 +63,10 @@ std::optional<Image> decodeImage(std::span<const std::uint8_t> file, std::string
   img.rgba.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
   stbi_image_free(pixels);
   return img;
+}
+
+bool writePng(const std::string& path, int width, int height, const std::uint8_t* rgba) {
+  return stbi_write_png(path.c_str(), width, height, 4, rgba, width * 4) != 0;
 }
 
 }  // namespace supreme

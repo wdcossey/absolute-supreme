@@ -26,4 +26,7 @@ struct Image {
 // A 0x0 image (the game ships some as placeholders) decodes as an empty Image, not a failure.
 std::optional<Image> decodeImage(std::span<const std::uint8_t> file, std::string* error = nullptr);
 
+// Writes 8-bit RGBA pixels (top row first) as a PNG file. Returns false on failure.
+bool writePng(const std::string& path, int width, int height, const std::uint8_t* rgba);
+
 }  // namespace supreme
