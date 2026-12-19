@@ -1,5 +1,8 @@
 #include "viewer/sky_view.hpp"
 
+#include <cstdint>
+#include <optional>
+
 #include "core/image.hpp"
 #include "model/objects.hpp"
 #include "model/texture.hpp"

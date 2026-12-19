@@ -1,5 +1,6 @@
 #include "viewer/objects_view.hpp"
 
+#include <cstdint>
 #include <cstdio>
 #include <set>
 
