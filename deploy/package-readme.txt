@@ -6,6 +6,10 @@ INSTALL
   Copy everything in this zip into the game folder (the one with Supreme.exe), then start
   Supreme.exe as usual. No Visual C++ or DirectX redistributable is needed.
 
+  The game should be a full install: Supreme.log warns if the medres texture sets are missing
+  (then textures fall back to the blurrier lores set; copy the missing *.tga / *.jpg files from
+  the CD's Data folder into the game's Data folder without overwriting anything).
+
   Updating: if you changed Supreme.ini or dxwrapper.ini, keep your copies and only replace
   the .dll and .asi files.
 
