@@ -40,6 +40,11 @@ cmake --build build --config Release      # post-build copies Supreme.asi into t
 - Post-build copies `Supreme.ini` only if missing. When you add ini keys, update `supreme-asi/Supreme.ini`
   *and* merge the new section into the deployed `<GAME_DIR>\Supreme.ini` (keep the owner's values).
 - `deploy/deploy.ps1 -GameDir <dir> [-Force]` sets up a fresh game folder (see `deploy/README.md`).
+- `deploy/package.ps1 [-Version x]` builds the player zip and runs `deploy/check-imports.ps1` (no
+  redistributable runtimes allowed: static CRT everywhere).
+- CI (`.github/workflows/ci.yml`): push to main / PRs build dxwrapper at the pinned `DXWRAPPER_REF`
+  plus `Supreme.asi` (warnings as errors) and upload the package; a `v*` tag publishes a release.
+  Bump `DXWRAPPER_REF` only together with an in-game test. Ask the owner before pushing a release tag.
 
 ## How it fits together
 

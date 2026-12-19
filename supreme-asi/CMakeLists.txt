@@ -9,6 +9,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+set(SUPREME_VERSION "dev" CACHE STRING "Build label written to Supreme.log (CI passes the tag or commit)")
 set(SUPREME_GAME_DIR "" CACHE PATH "Optional: copy Supreme.asi and a default Supreme.ini here after each build")
 
 add_library(Supreme SHARED
@@ -27,7 +28,8 @@ add_library(Supreme SHARED
   src/engine_log.cpp
 )
 set_target_properties(Supreme PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "Supreme")
-target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500)
+target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500
+                                           SUPREME_VERSION="${SUPREME_VERSION}")
 target_link_libraries(Supreme PRIVATE dxguid shell32 psapi)
 target_compile_options(Supreme PRIVATE /W4 /permissive- /utf-8)
 

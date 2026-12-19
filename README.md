@@ -83,11 +83,15 @@ no-CD trick): the plugin serves each file under its own name.
 
 ### 3. Add the wrapper and plugin
 
-Build the plugin (below) and dxwrapper, then run:
+Download the package from the repository's **Releases** page (or, for the latest commit, the
+`absolute-supreme-ci-<commit>` artifact of a CI run under **Actions**) and copy its contents into the
+game folder. No Visual C++ or DirectX redistributable is needed.
+
+Or build it yourself (below), then run:
 ```powershell
 deploy\deploy.ps1 -GameDir "<GAME_DIR>"
 ```
-This adds `dinput.dll`, `ddraw.dll`, `dxwrapper.dll`, `dxwrapper.ini`, `Supreme.asi` and `Supreme.ini`
+Either way this adds `dinput.dll`, `ddraw.dll`, `dxwrapper.dll`, `dxwrapper.ini`, `Supreme.asi` and `Supreme.ini`
 next to `Supreme.exe`. No game file is touched. To uninstall, delete those six files.
 
 ### 4. Play
@@ -109,6 +113,16 @@ cmake --build build --config Release
 dxwrapper is built from its own repository: clone it into a `dxwrapper` folder next to this README and
 build the Win32 Release configuration. `deploy.ps1` picks up `dxwrapper\bin\Release\stub.dll` and
 `dxwrapper.dll` from there (or pass `-DxWrapperBin <folder>`). See [`deploy/README.md`](deploy/README.md).
+
+`deploy\package.ps1 [-Version <label>]` builds the player zip in `build\package` from the same files and
+fails if any binary imports a Visual C++/UCRT/D3DX runtime (everything links the CRT statically).
+
+### CI and releases
+
+`.github/workflows/ci.yml` runs on every push to `main` and on pull requests: it builds dxwrapper from
+upstream at a pinned commit (`DXWRAPPER_REF`, cached), builds `Supreme.asi` with warnings as errors, and
+uploads the package as an artifact. Pushing a `v*` tag also publishes a GitHub release with the zip.
+`Supreme.log` names the build (`==== Supreme.asi <tag or ci-commit> loaded`; local builds say `dev`).
 
 ## Credits
 

@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # dxwrapper is built from upstream at a pinned commit (the one tested with the game).
+  # Bump deliberately, and test in game before tagging a release.
+  DXWRAPPER_REPO: elishacloud/dxwrapper
+  DXWRAPPER_REF: 9d47db9a81e09110eeb4c3f93667b512033f19d1
+  UseMultiToolTask: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version label
+        id: version
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "ci-$($env:GITHUB_SHA.Substring(0, 7))" }
+          "value=$v" >> $env:GITHUB_OUTPUT
+          "Version: $v"
+
+      - name: Restore dxwrapper build
+        id: dxcache
+        uses: actions/cache@v6
+        with:
+          path: dxwrapper/bin/Release
+          key: dxwrapper-${{ env.DXWRAPPER_REF }}-Release-Win32
+
+      - name: Check out dxwrapper
+        if: steps.dxcache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.DXWRAPPER_REPO }}
+          ref: ${{ env.DXWRAPPER_REF }}
+          path: dxwrapper
+          submodules: true
+
+      - name: Build dxwrapper
+        if: steps.dxcache.outputs.cache-hit != 'true'
+        working-directory: dxwrapper
+        shell: pwsh
+        run: |
+          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" `
+            -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw 'MSBuild not found' }
+          & $msbuild dxwrapper.sln /m /v:minimal /p:Configuration=Release /p:Platform=Win32
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build Supreme.asi
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          cmake -S supreme-asi -B supreme-asi/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DSUPREME_VERSION=$env:VERSION"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build supreme-asi/build --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Package (and check for redistributable dependencies)
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: ./deploy/package.ps1 -Version $env:VERSION -OutDir build/package
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: absolute-supreme-${{ steps.version.outputs.value }}
+          path: build/package/absolute-supreme-${{ steps.version.outputs.value }}/
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      NAME: absolute-supreme-${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}
+
+      - name: Create release
+        run: |
+          (cd "$NAME" && zip -r "../$NAME.zip" .)
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" --repo "$GITHUB_REPOSITORY" \
+            --title "Absolute Supreme $GITHUB_REF_NAME" --generate-notes
