@@ -413,8 +413,15 @@ Vec3 Scene::startEye() const {
   // Behind (uphill of) the start and above it.
   // Some starts sit at the top edge of the map (Alpine): stay inside the terrain.
   const float z = std::max(start.z - 40.0f, 2.0f);
-  const float ground = static_cast<float>(t.sample(start.x, z));
-  return render::fromGame(start.x, std::min(start.y, ground) - 25.0f, z);
+  // Clear the highest ground between the eye and the start, halfpipe walls included (Y is down).
+  float highest = start.y;
+  for (float sz = z; sz <= start.z + 10.0f; sz += 2.0f)
+    for (float sx = start.x - 30.0f; sx <= start.x + 30.0f; sx += 2.0f) {
+      const float cx = std::clamp(sx, 0.0f, t.worldSizeX());
+      const float cz = std::clamp(sz, 0.0f, t.worldSizeZ());
+      highest = std::min(highest, static_cast<float>(t.sample(cx, cz)));
+    }
+  return render::fromGame(start.x, highest - 25.0f, z);
 }
 
 Vec3 Scene::startTarget() const {
