@@ -66,7 +66,7 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder |
 | `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play` |
 | `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook |
-| `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/L2 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |
+| `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
 | `iat` / `config` / `log` | import patching, ini reader (with overrides), `Supreme.log` |
 
@@ -143,7 +143,7 @@ old name of `[CD] Redirect` and is still read.
 
 Done and committed: startup crash fix, 4K via dxwrapper, config-dialog skip, CLI, race music, no-CD via
 redirect (official exe, no disc), `-p`/`--play`, documented windowed/borderless, Hor+ widescreen (race),
-stretched menus, pad in menus + Options pause, pad camera zoom (L1/L2 hold F1/F2), 8x MSAA + 16x AF, `--res` mode warning.
+stretched menus, pad in menus + Options pause, pad camera zoom (L1/R1 hold F1/F2), 8x MSAA + 16x AF, `--res` mode warning.
 
 Everything else is in `TODO.md`. Phase 3 leftovers: Large Address Aware (needs a pure approach, not an exe
 flag edit), sharper fonts, texture upscaling. Phase 4: GitHub repo + CI + packaging, plus install notes for

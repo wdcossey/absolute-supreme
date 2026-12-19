@@ -5,7 +5,7 @@
 - [ ] Fog: enable_fog switches the ground to a different draw path (texture lost, flat-shaded triangles) and no fog shows under D3D9, even with the community add-on's fog_start -500 / fog_end 500. Parked.
 - [ ] OpenGL black sky = 8-bit palettised sky TGAs (add-on re-saves them as 24-bit). Pure fix: expand palettised TGAs in memory when using OpenGL.
 - [ ] Stock bugs the add-on fixes: Alpine Hard/Medium Level_Data point at Easy's Resource_Config.txt; path capitalisation.
-- [x] Pad camera keys: L1/L2 hold F1/F2 (zoom in/out) in races. The instant tap fell between the game's per-frame key polls; holding the key works (owner-tested).
+- [x] Pad camera keys: L1/R1 hold F1/F2 (zoom in/out) in races. The instant tap fell between the game's per-frame key polls; holding the key works (owner-tested).
 
 ## Long-term: browser port (fun side project)
 
