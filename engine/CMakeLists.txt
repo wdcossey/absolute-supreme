@@ -38,6 +38,18 @@ target_include_directories(supreme_core PUBLIC src)
 target_link_libraries(supreme_core PRIVATE supreme_stb)
 supreme_warnings(supreme_core)
 
+# ---- engine modules ---------------------------------------------------------------------------
+# Each module lives in src/<name>/ and describes itself in src/<name>/module.cmake: it defines a
+# library target supreme_<name> and appends its test files to SUPREME_TEST_SOURCES and its targets to
+# SUPREME_TEST_LIBS. This keeps modules independent of each other's build edits.
+set(SUPREME_TEST_SOURCES "")
+set(SUPREME_TEST_LIBS "")
+foreach(module level model anim render)
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/module.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/module.cmake)
+  endif()
+endforeach()
+
 # ---- viewer -----------------------------------------------------------------------------------
 if(SUPREME_ENGINE_VIEWER)
   add_executable(supreme_viewer
@@ -59,8 +71,10 @@ if(SUPREME_ENGINE_TESTS)
     tests/test_config.cpp
     tests/test_data.cpp
     tests/test_vfs.cpp
+    ${SUPREME_TEST_SOURCES}
   )
-  target_link_libraries(supreme_tests PRIVATE supreme_core)
+  target_include_directories(supreme_tests PRIVATE tests)
+  target_link_libraries(supreme_tests PRIVATE supreme_core ${SUPREME_TEST_LIBS})
   supreme_warnings(supreme_tests)
   # Unit tests run everywhere. Tests marked [data] also run over a real game folder when the
   # environment variable SUPREME_GAME_DIR points at one; otherwise they are skipped.
