@@ -29,6 +29,7 @@ class ObjectsView {
 
   int typesLoaded() const { return typesLoaded_; }
   int typesMissing() const { return typesMissing_; }
+  int typesEditorOnly() const { return typesEditorOnly_; }
   int instances() const { return instances_; }
 
  private:
@@ -52,7 +53,7 @@ class ObjectsView {
   gl::GLuint white_ = 0;
   std::vector<Type> types_;
   render::Program program_;
-  int typesLoaded_ = 0, typesMissing_ = 0, instances_ = 0;
+  int typesLoaded_ = 0, typesMissing_ = 0, typesEditorOnly_ = 0, instances_ = 0;
 };
 
 }  // namespace supreme::viewer

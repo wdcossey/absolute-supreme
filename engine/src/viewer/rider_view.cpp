@@ -112,13 +112,13 @@ RiderView::RiderView(const GameFs& fs, const level::Level& level)
   TexParameteri(TEXTURE_2D, TEXTURE_MIN_FILTER, static_cast<GLint>(NEAREST));
   TexParameteri(TEXTURE_2D, TEXTURE_MAG_FILTER, static_cast<GLint>(NEAREST));
 
-  // Stand at the start point (else the first player start), facing downhill (+z) on the slope. (The
-  // player starts carry Editor_Cross marker meshes, which the start point does not.)
+  // Stand on the first player start (where a race begins; else the start point), facing downhill
+  // (+z) on the slope. The objects view does not draw the starts' editor marker meshes.
   const level::Objects& objs = level.objects;
   const level::Terrain& t = level.terrain;
   level::Vec3 start{t.worldSizeX() * 0.5f, 0, 8.0f};
-  if (objs.startPoint) start = objs.objects[*objs.startPoint].position;
-  else if (!objs.playerStarts.empty()) start = objs.objects[objs.playerStarts.front()].position;
+  if (!objs.playerStarts.empty()) start = objs.objects[objs.playerStarts.front()].position;
+  else if (objs.startPoint) start = objs.objects[*objs.startPoint].position;
   ground_ = {start.x, static_cast<float>(t.sample(start.x, start.z)), start.z};
   const level::Vec3 up = t.normal(start.x, start.z);  // negative y
   const model::Vec3 down = normalized({-up.x, -up.y, -up.z});

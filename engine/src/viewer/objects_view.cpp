@@ -124,6 +124,16 @@ ObjectsView::ObjectsView(const GameFs& fs, const level::Level& level)
 
   for (const auto& [lowerType, objects] : byType) {
     std::vector<model::ObjectPart> parts = loader.loadObject(classes, objects.front()->type);
+    // Start positions, points, cameras and fence splines use the level editor's marker meshes
+    // (data/general/objects/editor_*), which a race never shows; the line overlays mark them.
+    const bool loadedAny = !parts.empty();
+    std::erase_if(parts, [](const model::ObjectPart& p) {
+      return toLowerAscii(p.meshClass.trimeshFile).find("/objects/editor_") != std::string::npos;
+    });
+    if (loadedAny && parts.empty()) {
+      ++typesEditorOnly_;
+      continue;
+    }
     if (parts.empty()) {
       ++typesMissing_;
       continue;
