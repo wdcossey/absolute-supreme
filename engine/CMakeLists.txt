@@ -55,7 +55,7 @@ if(SUPREME_ENGINE_VIEWER)
   add_executable(supreme_viewer
     src/viewer/main.cpp
   )
-  target_link_libraries(supreme_viewer PRIVATE supreme_core SDL3::SDL3-static)
+  target_link_libraries(supreme_viewer PRIVATE supreme_core supreme_render SDL3::SDL3-static)
   supreme_warnings(supreme_viewer)
   if(WIN32)
     set_target_properties(supreme_viewer PROPERTIES WIN32_EXECUTABLE ON)
