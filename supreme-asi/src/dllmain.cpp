@@ -114,7 +114,9 @@ void start() {
   supreme::dialog::install({g_config.skipConfigDialog, options.showConfigDialog, &onGameMain});
   if (g_config.fixStockData) supreme::fixes::addStockDataFixes(g_options.files);
   supreme::files::install(dir, options.files, g_config.musicFixPaths);
-  supreme::widescreen::install({widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus});
+  const bool pillarbox = _stricmp(g_config.widescreen.c_str(), "pillarbox") == 0;
+  supreme::widescreen::install(
+      {pillarbox ? 0.0 : widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus, pillarbox});
   supreme::controller::install({g_config.controllerEnabled, g_config.padJump, g_config.padTrick, g_config.padJumpTricks,
                                 g_config.padBoost,
                                 g_config.padMenu, g_config.padCameraF1, g_config.padCameraF2, g_config.padDpad,
