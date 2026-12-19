@@ -58,10 +58,12 @@ if(SUPREME_ENGINE_VIEWER)
     src/viewer/ground_textures.cpp
     src/viewer/ground_textures.hpp
     src/viewer/main.cpp
+    src/viewer/objects_view.cpp
+    src/viewer/objects_view.hpp
     src/viewer/scene.cpp
     src/viewer/scene.hpp
   )
-  target_link_libraries(supreme_viewer PRIVATE supreme_core supreme_render supreme_level SDL3::SDL3-static)
+  target_link_libraries(supreme_viewer PRIVATE supreme_core supreme_render supreme_level supreme_model SDL3::SDL3-static)
   supreme_warnings(supreme_viewer)
   if(WIN32)
     set_target_properties(supreme_viewer PROPERTIES WIN32_EXECUTABLE ON)

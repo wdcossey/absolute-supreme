@@ -13,13 +13,16 @@ namespace supreme::viewer {
 
 struct ViewSettings {
   bool fog = false;          // the D3D9 path of the original showed no fog, so off by default
-  bool markers = true;       // objects, start/finish, checkpoints
+  bool objects = true;       // object meshes
+  bool markers = false;      // object marker posts, start/finish, checkpoints
   bool aiPaths = true;
   bool fences = true;
   bool wireframe = false;
   bool shadows = true;
   float exposure = 1.0f;
 };
+
+class ObjectsView;
 
 class Scene {
  public:
@@ -43,6 +46,7 @@ class Scene {
   struct Gpu;
   level::Level level_;
   std::unique_ptr<Gpu> gpu_;
+  std::unique_ptr<ObjectsView> objects_;
   int groundTextures_ = 0;
   int missingTextures_ = 0;
 };

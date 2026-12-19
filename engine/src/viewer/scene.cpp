@@ -8,6 +8,7 @@
 #include "core/strings.hpp"
 #include "render/gl.hpp"
 #include "viewer/ground_textures.hpp"
+#include "viewer/objects_view.hpp"
 
 namespace supreme::viewer {
 
@@ -321,6 +322,8 @@ Scene::Scene(const GameFs& fs, level::Level level, int detail) : level_(std::mov
   GenBuffers(1, &g.fenceVbo);
   uploadLines(g.fenceVao, g.fenceVbo, fences);
   g.fenceCount = static_cast<GLsizei>(fences.size());
+
+  objects_ = std::make_unique<ObjectsView>(fs, level_);
 }
 
 Scene::~Scene() = default;
@@ -364,6 +367,12 @@ void Scene::draw(const Mat4& viewProj, Vec3 eye, const ViewSettings& s) const {
   g.terrain.set("uFogEnd", L.fogEnd);
   BindVertexArray(g.terrainVao);
   DrawElements(TRIANGLES, g.terrainIndices, UNSIGNED_INT, nullptr);
+
+  if (s.objects && objects_) {
+    objects_->draw(viewProj, ObjectsView::Lighting{ambient, sun,
+                                                    render::normalize(render::fromGame(L.sunDirection.x, L.sunDirection.y, L.sunDirection.z)),
+                                                    eye, s.exposure});
+  }
 
   PolygonMode(FRONT_AND_BACK, FILL);
   g.lines.use();
@@ -417,9 +426,10 @@ std::string Scene::summary() const {
                        : level_.shadow.status == level::ShadowMap::Status::WrongSize ? "shadow map wrong size (ignored)"
                                                                                      : "no shadow map";
   char buf[256];
-  std::snprintf(buf, sizeof buf, "%s | %dx%d grid x %.3g | %s | %d materials (%d textures missing) | %zu objects",
+  std::snprintf(buf, sizeof buf, "%s | %dx%d grid x %.3g | %s | %d materials (%d textures missing) | %zu objects, %d types drawn, %d missing",
                 level_.ref.name().c_str(), t.width(), t.height(), static_cast<double>(t.pixelSize()), shadow, groundTextures_,
-                missingTextures_, level_.objects.objects.size());
+                missingTextures_, level_.objects.objects.size(), objects_ ? objects_->typesLoaded() : 0,
+                objects_ ? objects_->typesMissing() : 0);
   return buf;
 }
 

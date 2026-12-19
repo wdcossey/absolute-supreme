@@ -10,7 +10,7 @@
 //
 // Keys: right mouse drag = look, WASD = move, Q/E = down/up, Shift = fast, Ctrl = slow,
 // PageUp/PageDown = previous/next level, Home = back to the start, F fog, H baked shadows,
-// O object markers, P AI paths, G fences, X wireframe, +/- exposure, Esc = quit.
+// M object meshes, O object markers, P AI paths, G fences, X wireframe, +/- exposure, Esc = quit.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -178,6 +178,7 @@ int main(int argc, char** argv) {
             case SDLK_F: v.view.fog = !v.view.fog; break;
             case SDLK_H: v.view.shadows = !v.view.shadows; break;
             case SDLK_O: v.view.markers = !v.view.markers; break;
+            case SDLK_M: v.view.objects = !v.view.objects; break;
             case SDLK_P: v.view.aiPaths = !v.view.aiPaths; break;
             case SDLK_G: v.view.fences = !v.view.fences; break;
             case SDLK_X: v.view.wireframe = !v.view.wireframe; break;

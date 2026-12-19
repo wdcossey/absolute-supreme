@@ -1,0 +1,58 @@
+#pragma once
+// Draws a level's placed objects (buildings, trees, lamps, banners...) with their real meshes and
+// textures: Object_Data placement + Object_Classes mesh parts + .hx meshes + material lists.
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/vfs.hpp"
+#include "level/level.hpp"
+#include "render/gl.hpp"
+#include "render/math.hpp"
+#include "render/shader.hpp"
+
+namespace supreme::viewer {
+
+class ObjectsView {
+ public:
+  ObjectsView(const GameFs& fs, const level::Level& level);
+  ~ObjectsView();
+  ObjectsView(const ObjectsView&) = delete;
+  ObjectsView& operator=(const ObjectsView&) = delete;
+
+  struct Lighting {
+    render::Vec3 ambient, sun, sunDir, eye;
+    float exposure = 1;
+  };
+  void draw(const render::Mat4& viewProj, const Lighting& light) const;
+
+  int typesLoaded() const { return typesLoaded_; }
+  int typesMissing() const { return typesMissing_; }
+  int instances() const { return instances_; }
+
+ private:
+  struct Group {
+    gl::GLuint texture = 0;
+    gl::GLsizei first = 0, count = 0;  // index range in the type's IBO
+    bool transparent = false, additive = false, alphaTest = false, twoSided = false;
+  };
+  struct Part {
+    gl::GLuint vao = 0, vbo = 0, ibo = 0;
+    std::vector<Group> groups;
+  };
+  struct Type {
+    std::vector<Part> parts;
+    std::vector<render::Mat4> instances;  // game model matrix converted to the renderer frame
+  };
+  gl::GLuint texture(const std::string& configuredPath);
+
+  std::unique_ptr<struct TextureLoader> textures_;
+  std::map<std::string, gl::GLuint> textureCache_;
+  gl::GLuint white_ = 0;
+  std::vector<Type> types_;
+  render::Program program_;
+  int typesLoaded_ = 0, typesMissing_ = 0, instances_ = 0;
+};
+
+}  // namespace supreme::viewer
