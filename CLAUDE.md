@@ -35,6 +35,8 @@ cmake -S . -B build -G "Visual Studio 18 2026" -A Win32 -DSUPREME_GAME_DIR="<GAM
 cmake --build build --config Release      # post-build copies Supreme.asi into the game folder
 ```
 - Win32 only, C++20, static CRT, `/W4 /permissive-`; keep it warning-free.
+- Line endings: LF everywhere, enforced by `.gitattributes` (`* text=auto eol=lf`, overrides `core.autocrlf`).
+  The game's own files in `<GAME_DIR>` are CRLF: edit those byte-exact, never with `sed -i`.
 - `SUPREME_GAME_DIR` is optional; without it the build just produces `build/Release/Supreme.asi`.
 - The game must not be running when you build (the post-build copy fails on a locked `Supreme.asi`).
 - Post-build copies `Supreme.ini` only if missing. When you add ini keys, update `supreme-asi/Supreme.ini`

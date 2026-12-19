@@ -1,0 +1,15 @@
+# Line endings: LF in the repository and in every checkout, on every OS (the project is
+# cross-platform). This overrides core.autocrlf, so Windows clones get LF too.
+* text=auto eol=lf
+
+# Binary files: never touch.
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.gif binary
+*.ico binary
+*.tga binary
+*.dll binary
+*.exe binary
+*.asi binary
+*.zip binary
