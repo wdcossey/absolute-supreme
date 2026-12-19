@@ -5,3 +5,6 @@ dxwrapper/
 CLAUDE.local.md
 .claude/worktrees/
 .claude/settings.local.json
+
+# engine build folder
+engine/build*/
