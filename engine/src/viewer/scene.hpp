@@ -8,6 +8,7 @@
 #include "level/level.hpp"
 #include "render/math.hpp"
 #include "render/shader.hpp"
+#include "viewer/objects_view.hpp"
 
 namespace supreme::viewer {
 
@@ -23,7 +24,6 @@ struct ViewSettings {
   float exposure = 1.0f;
 };
 
-class ObjectsView;
 class SkyView;
 
 class Scene {
@@ -38,6 +38,8 @@ class Scene {
   void draw(const render::Mat4& proj, const render::Mat4& view, render::Vec3 eye, const ViewSettings& settings) const;
 
   const level::Level& level() const { return level_; }
+  // The light the scene draws its meshes with (for other views: the rider).
+  ObjectsView::Lighting lighting(render::Vec3 eye, const ViewSettings& settings) const;
   // Where to start the camera: above the start point, looking downhill. Renderer coordinates.
   render::Vec3 startEye() const;
   render::Vec3 startTarget() const;

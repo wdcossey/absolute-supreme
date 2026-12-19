@@ -3,20 +3,25 @@
 //
 //   supreme_viewer --game <GAME_DIR> [--level village/tracks/easy/day] [--detail 2]
 //                  [--screenshot out.png] [--size 1600x900] [--eye x,y,z --look x,y,z]
+//                  [--rider NAME] [--trick ID] [--anim-time SECONDS]
 //
 // --level matches the first level whose "env/type/difficulty/weather" name contains the text
 // (case-insensitive). --eye/--look take game coordinates (Y down). --screenshot renders one frame,
-// writes it as a PNG and exits.
+// writes it as a PNG and exits. --rider picks the rider standing at the start (player name or
+// character folder, e.g. Karl), --trick starts trick 1..16 at once, and --anim-time advances the
+// animation by that many seconds before the first frame (so a screenshot can show mid-trick).
 //
 // Keys: right mouse drag = look, WASD = move, Q/E = down/up, Shift = fast, Ctrl = slow,
 // PageUp/PageDown = previous/next level, Home = back to the start, F fog, H baked shadows,
-// K sky, M object meshes, O object markers, P AI paths, G fences, X wireframe, +/- exposure, Esc = quit.
+// K sky, M object meshes, O object markers, P AI paths, G fences, X wireframe, +/- exposure,
+// R next rider, T next trick, V rider on/off, Esc = quit.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -28,6 +33,7 @@
 #include "level/level.hpp"
 #include "render/gl.hpp"
 #include "render/math.hpp"
+#include "viewer/rider_view.hpp"
 #include "viewer/scene.hpp"
 
 using namespace supreme;
@@ -43,6 +49,9 @@ struct Options {
   int width = 1600, height = 900;
   bool haveEye = false, haveLook = false;
   Vec3 eye, look;  // game coordinates
+  std::string rider;
+  int trick = 0;
+  float animTime = 0;
 };
 
 bool parseVec3(const char* s, Vec3& out) { return std::sscanf(s, "%f,%f,%f", &out.x, &out.y, &out.z) == 3; }
@@ -61,6 +70,9 @@ struct Viewer {
   std::vector<level::LevelRef> levels;
   int current = -1;
   std::unique_ptr<viewer::Scene> scene;
+  std::unique_ptr<viewer::RiderView> rider;  // refers to scene->level(): reset before the scene
+  int riderIndex = -1;
+  bool showRider = true;
   render::FlyCamera camera;
   viewer::ViewSettings view;
   std::string status;
@@ -72,7 +84,9 @@ struct Viewer {
       const std::uint64_t t0 = SDL_GetTicks();
       level::Level lvl = level::loadLevel(*fs, levels[static_cast<std::size_t>(index)]);
       auto next = std::make_unique<viewer::Scene>(*fs, std::move(lvl), options.detail);
+      rider.reset();
       scene = std::move(next);
+      loadRider();
       current = index;
       resetCamera();
       status = scene->summary();
@@ -84,6 +98,20 @@ struct Viewer {
       std::fprintf(stderr, "%s\n", status.c_str());
       return false;
     }
+  }
+
+  void loadRider() {
+    try {
+      rider = std::make_unique<viewer::RiderView>(*fs, scene->level());
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "rider: %s\n", e.what());
+      return;
+    }
+    bool ok = false;
+    if (riderIndex >= 0) ok = rider->select(riderIndex);
+    else if (!options.rider.empty()) ok = rider->select(options.rider);
+    if (!ok) ok = rider->select(0);
+    if (!ok) rider->nextRider();
   }
 
   void resetCamera() {
@@ -106,6 +134,9 @@ int main(int argc, char** argv) {
     else if (a == "--size") std::sscanf(next(), "%dx%d", &opt.width, &opt.height);
     else if (a == "--eye") opt.haveEye = parseVec3(next(), opt.eye);
     else if (a == "--look") opt.haveLook = parseVec3(next(), opt.look);
+    else if (a == "--rider") opt.rider = next();
+    else if (a == "--trick") opt.trick = std::atoi(next());
+    else if (a == "--anim-time") opt.animTime = static_cast<float>(std::atof(next()));
   }
   if (opt.gameDir.empty()) {
     if (const char* env = SDL_getenv("SUPREME_GAME_DIR")) opt.gameDir = env;
@@ -145,6 +176,10 @@ int main(int argc, char** argv) {
   if (!v.load(first)) return fail(v.status);
   if (opt.haveEye) v.camera.position = render::fromGame(opt.eye.x, opt.eye.y, opt.eye.z);
   if (opt.haveLook) v.camera.lookTowards(render::fromGame(opt.look.x, opt.look.y, opt.look.z));
+  if (v.rider) {
+    if (opt.trick > 0) v.rider->playTrick(opt.trick);
+    for (float t = 0; t < opt.animTime; t += 0.25f) v.rider->advance(std::min(0.25f, opt.animTime - t));
+  }
 
   bool running = true, mouseLook = false;
   std::uint64_t last = SDL_GetTicksNS(), fpsTimer = last;
@@ -186,6 +221,14 @@ int main(int argc, char** argv) {
             case SDLK_X: v.view.wireframe = !v.view.wireframe; break;
             case SDLK_EQUALS: case SDLK_KP_PLUS: v.view.exposure *= 1.1f; break;
             case SDLK_MINUS: case SDLK_KP_MINUS: v.view.exposure /= 1.1f; break;
+            case SDLK_R:
+              if (v.rider) {
+                v.rider->nextRider();
+                v.riderIndex = v.rider->current();
+              }
+              break;
+            case SDLK_T: if (v.rider) v.rider->nextTrick(); break;
+            case SDLK_V: v.showRider = !v.showRider; break;
             default: break;
           }
           break;
@@ -217,6 +260,10 @@ int main(int argc, char** argv) {
     gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
     const render::Mat4 proj = render::Mat4::perspective(v.camera.fovY, h > 0 ? static_cast<float>(w) / static_cast<float>(h) : 1.0f, 0.5f, 6000.0f);
     v.scene->draw(proj, v.camera.view(), v.camera.position, v.view);
+    if (v.rider && v.showRider) {
+      if (opt.screenshot.empty()) v.rider->advance(dt);  // a screenshot shows exactly --anim-time
+      v.rider->draw(proj * v.camera.view(), v.scene->lighting(v.camera.position, v.view));
+    }
 
     if (!opt.screenshot.empty()) {
       std::vector<std::uint8_t> pixels(static_cast<std::size_t>(w) * h * 4);
@@ -238,14 +285,15 @@ int main(int argc, char** argv) {
       frames = 0;
       fpsTimer = now;
       const Vec3 p = v.camera.position;
-      char title[512];
-      std::snprintf(title, sizeof title, "Supreme viewer | %s | %.0f fps | game x %.0f y %.0f z %.0f | PgUp/PgDn level, RMB look, WASD/QE",
-                    v.status.c_str(), static_cast<double>(fps), static_cast<double>(p.x), static_cast<double>(-p.y),
-                    static_cast<double>(-p.z));
+      char title[768];
+      std::snprintf(title, sizeof title, "Supreme viewer | %s | %s | %.0f fps | game x %.0f y %.0f z %.0f | PgUp/PgDn level, R/T rider/trick, RMB look, WASD/QE",
+                    v.status.c_str(), v.rider ? v.rider->status().c_str() : "no rider", static_cast<double>(fps),
+                    static_cast<double>(p.x), static_cast<double>(-p.y), static_cast<double>(-p.z));
       SDL_SetWindowTitle(window, title);
     }
   }
 
+  v.rider.reset();
   v.scene.reset();
   SDL_GL_DestroyContext(context);
   SDL_DestroyWindow(window);

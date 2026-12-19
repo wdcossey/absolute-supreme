@@ -379,11 +379,7 @@ void Scene::draw(const Mat4& proj, const Mat4& view, Vec3 eye, const ViewSetting
   BindVertexArray(g.terrainVao);
   DrawElements(TRIANGLES, g.terrainIndices, UNSIGNED_INT, nullptr);
 
-  if (s.objects && objects_) {
-    objects_->draw(viewProj, ObjectsView::Lighting{ambient, sun,
-                                                    render::normalize(render::fromGame(L.sunDirection.x, L.sunDirection.y, L.sunDirection.z)),
-                                                    eye, s.exposure});
-  }
+  if (s.objects && objects_) objects_->draw(viewProj, lighting(eye, s));
 
   PolygonMode(FRONT_AND_BACK, FILL);
   g.lines.use();
@@ -401,6 +397,14 @@ void Scene::draw(const Mat4& proj, const Mat4& view, Vec3 eye, const ViewSetting
     DrawArrays(LINES, 0, g.fenceCount);
   }
   BindVertexArray(0);
+}
+
+ObjectsView::Lighting Scene::lighting(Vec3 eye, const ViewSettings& s) const {
+  const level::LightSettings& L = level_.light;
+  const Vec3 ambient = Vec3{L.ambientColor.x, L.ambientColor.y, L.ambientColor.z} * (L.ambientIntensity * kAmbientScale);
+  const Vec3 sun = Vec3{L.sunColor.x, L.sunColor.y, L.sunColor.z} * (L.sunIntensity * kSunScale);
+  return {ambient, sun, render::normalize(render::fromGame(L.sunDirection.x, L.sunDirection.y, L.sunDirection.z)), eye,
+          s.exposure};
 }
 
 Vec3 Scene::startEye() const {

@@ -12,7 +12,7 @@ C++20, SDL3 and OpenGL 3.3. Builds on Windows, Linux and macOS.
 |---|---|
 | 1. Config parser + case-insensitive file layer | done: reads 1,106 of 1,107 shipped configs (the other has a stray `}`), decodes every texture |
 | 2. Track viewer | working: B-spline terrain with blended ground materials and baked shadows, placed objects with their meshes and textures, environment-cube sky, AI paths, fences, markers; every environment loads |
-| 3. Rider animation | in progress: skeleton, sequences, pose blending and all 11 morph states decoded and tested (`src/anim`); drawing the skinned rider in the viewer is next |
+| 3. Rider animation | in progress: skeleton, sequences, pose blending and all 11 morph states decoded and tested (`src/anim`); the viewer shows any rider skinned on its board at the start, riding or playing a trick |
 | 4. Replay playback | planned |
 | 5. Physics, tricks, AI, sound, menus | later |
 
@@ -32,15 +32,20 @@ Options: `-DSUPREME_ENGINE_VIEWER=OFF` builds only the libraries and tests (no S
 ```
 supreme_viewer --game <GAME_DIR> [--level village/tracks/easy/day] [--detail 2]
                [--screenshot out.png] [--size 1600x900] [--eye x,y,z --look x,y,z]
+               [--rider NAME] [--trick 1..16] [--anim-time SECONDS]
 ```
 
 `<GAME_DIR>` is a full install of the game (1.035). `SUPREME_GAME_DIR` works instead of `--game`.
 `--level` picks the first level whose `env/type/difficulty/weather` name contains the text;
 `--eye`/`--look` are game coordinates; `--screenshot` renders one frame to a PNG and exits.
+A rider stands at the start point: `--rider` picks one by player name or folder (`Karl`), `--trick`
+starts a trick at once and `--anim-time` advances the animation before the first frame (for
+screenshots mid-trick).
 
 Keys: right mouse drag = look, WASD = move, Q/E = down/up, Shift/Ctrl = faster/slower,
 PageUp/PageDown = previous/next level, Home = back to the start, F fog, H baked shadows, K sky,
-M object meshes, O object markers, P AI paths, G fences, X wireframe, +/- exposure, Esc = quit.
+M object meshes, O object markers, P AI paths, G fences, X wireframe, +/- exposure,
+R next rider, T next trick, V rider on/off, Esc = quit.
 
 ## Tests
 
@@ -59,7 +64,7 @@ The `[data]` tests run every loader over every shipped file of its type and must
 | `src/core` | `GameFs` (case-insensitive paths), the config language, image decoding, a bounds-checked byte reader |
 | `src/level` | level discovery and loading: terrain B-spline, shadow and material maps, ground materials, placed objects, lighting, AI paths |
 | `src/model` | `.hx` meshes, `.skn` skins, trimesh configs, material lists, object classes, texture search order |
-| `src/anim` | rider skeletons (`.skl`), sequence sampling and blending, the morph state machine, trick table |
+| `src/anim` | rider skeletons (`.skl`), sequence sampling and blending, the morph state machine, trick table, whole riders (mesh + skin + board, `character.hpp`) |
 | `src/render` | OpenGL loader, shader programs, math, the game-to-GL coordinate change |
 | `src/viewer` | the SDL3 track viewer (terrain, objects, sky, overlays) |
 | `tests` | a dependency-free test runner and the tests |
