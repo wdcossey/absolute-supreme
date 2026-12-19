@@ -62,6 +62,8 @@ if(SUPREME_ENGINE_VIEWER)
     src/viewer/objects_view.hpp
     src/viewer/scene.cpp
     src/viewer/scene.hpp
+    src/viewer/sky_view.cpp
+    src/viewer/sky_view.hpp
   )
   target_link_libraries(supreme_viewer PRIVATE supreme_core supreme_render supreme_level supreme_model SDL3::SDL3-static)
   supreme_warnings(supreme_viewer)

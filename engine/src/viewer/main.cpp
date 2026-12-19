@@ -10,7 +10,7 @@
 //
 // Keys: right mouse drag = look, WASD = move, Q/E = down/up, Shift = fast, Ctrl = slow,
 // PageUp/PageDown = previous/next level, Home = back to the start, F fog, H baked shadows,
-// M object meshes, O object markers, P AI paths, G fences, X wireframe, +/- exposure, Esc = quit.
+// K sky, M object meshes, O object markers, P AI paths, G fences, X wireframe, +/- exposure, Esc = quit.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -179,6 +179,7 @@ int main(int argc, char** argv) {
             case SDLK_H: v.view.shadows = !v.view.shadows; break;
             case SDLK_O: v.view.markers = !v.view.markers; break;
             case SDLK_M: v.view.objects = !v.view.objects; break;
+            case SDLK_K: v.view.sky = !v.view.sky; break;
             case SDLK_P: v.view.aiPaths = !v.view.aiPaths; break;
             case SDLK_G: v.view.fences = !v.view.fences; break;
             case SDLK_X: v.view.wireframe = !v.view.wireframe; break;
@@ -214,7 +215,7 @@ int main(int argc, char** argv) {
     gl::ClearColor(clear.x, clear.y, clear.z, 1.0f);
     gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
     const render::Mat4 proj = render::Mat4::perspective(v.camera.fovY, h > 0 ? static_cast<float>(w) / static_cast<float>(h) : 1.0f, 0.5f, 6000.0f);
-    v.scene->draw(proj * v.camera.view(), v.camera.position, v.view);
+    v.scene->draw(proj, v.camera.view(), v.camera.position, v.view);
 
     if (!opt.screenshot.empty()) {
       std::vector<std::uint8_t> pixels(static_cast<std::size_t>(w) * h * 4);

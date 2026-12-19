@@ -19,10 +19,12 @@ struct ViewSettings {
   bool fences = true;
   bool wireframe = false;
   bool shadows = true;
+  bool sky = true;
   float exposure = 1.0f;
 };
 
 class ObjectsView;
+class SkyView;
 
 class Scene {
  public:
@@ -33,7 +35,7 @@ class Scene {
   Scene(const Scene&) = delete;
   Scene& operator=(const Scene&) = delete;
 
-  void draw(const render::Mat4& viewProj, render::Vec3 eye, const ViewSettings& settings) const;
+  void draw(const render::Mat4& proj, const render::Mat4& view, render::Vec3 eye, const ViewSettings& settings) const;
 
   const level::Level& level() const { return level_; }
   // Where to start the camera: above the start point, looking downhill. Renderer coordinates.
@@ -47,6 +49,7 @@ class Scene {
   level::Level level_;
   std::unique_ptr<Gpu> gpu_;
   std::unique_ptr<ObjectsView> objects_;
+  std::unique_ptr<SkyView> sky_;
   int groundTextures_ = 0;
   int missingTextures_ = 0;
 };

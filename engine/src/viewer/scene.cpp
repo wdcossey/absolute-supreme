@@ -9,6 +9,7 @@
 #include "render/gl.hpp"
 #include "viewer/ground_textures.hpp"
 #include "viewer/objects_view.hpp"
+#include "viewer/sky_view.hpp"
 
 namespace supreme::viewer {
 
@@ -76,14 +77,16 @@ vec3 texelColor(ivec2 t, vec2 game) {
   return mix(materialColor(m1, game), materialColor(m0, game), s.r);
 }
 
-// The game's 2x2 lookup: light = 1 - sum / 1024, texel = round(world * 0.5), 0 outside the map.
+// The game's lookup is light = 1 - (sum of the 2x2 texels from round(world * 0.5)) / 1024, 0 outside
+// the map. It evaluated that per ground vertex, so its shadows were interpolated; per pixel the exact
+// lookup shows hard 2-unit steps. This is the same 2x2 average, but bilinear in the position: the
+// sampler (LINEAR) does the 4 taps, centred where the game's 2x2 box is centred.
 float shadowLight(vec2 game) {
-  ivec2 size = textureSize(uShadow, 0);
-  ivec2 t = ivec2(roundEven(game * 0.5));
-  if (t.x < 0 || t.y < 0 || t.x >= size.x - 1 || t.y >= size.y - 1) return 0.0;
-  float sum = texelFetch(uShadow, t, 0).r + texelFetch(uShadow, t + ivec2(1, 0), 0).r +
-              texelFetch(uShadow, t + ivec2(0, 1), 0).r + texelFetch(uShadow, t + ivec2(1, 1), 0).r;
-  return 1.0 - sum * 255.0 / 1024.0;
+  vec2 size = vec2(textureSize(uShadow, 0));
+  vec2 t = game * 0.5 + 0.5;  // texel index space; the game's box spans [round(p), round(p) + 1]
+  if (t.x < 0.0 || t.y < 0.0 || t.x > size.x - 1.0 || t.y > size.y - 1.0) return 0.0;
+  float average = texture(uShadow, (t + 0.5) / size).r;
+  return 1.0 - average * 4.0 * 255.0 / 1024.0;
 }
 
 void main() {
@@ -274,8 +277,10 @@ Scene::Scene(const GameFs& fs, level::Level level, int detail) : level_(std::mov
   const bool hasShadow = sm.width > 0 && sm.height > 0 && !sm.depth.empty();
   TexImage2D(TEXTURE_2D, 0, static_cast<GLint>(R8), hasShadow ? sm.width : 1, hasShadow ? sm.height : 1, 0, RED, UNSIGNED_BYTE,
              hasShadow ? sm.depth.data() : &lit);
-  TexParameteri(TEXTURE_2D, TEXTURE_MIN_FILTER, static_cast<GLint>(NEAREST));
-  TexParameteri(TEXTURE_2D, TEXTURE_MAG_FILTER, static_cast<GLint>(NEAREST));
+  TexParameteri(TEXTURE_2D, TEXTURE_MIN_FILTER, static_cast<GLint>(LINEAR));
+  TexParameteri(TEXTURE_2D, TEXTURE_MAG_FILTER, static_cast<GLint>(LINEAR));
+  TexParameteri(TEXTURE_2D, TEXTURE_WRAP_S, static_cast<GLint>(CLAMP_TO_EDGE));
+  TexParameteri(TEXTURE_2D, TEXTURE_WRAP_T, static_cast<GLint>(CLAMP_TO_EDGE));
   g.hasShadow = hasShadow;
 
   // ---- overlays ----
@@ -324,12 +329,18 @@ Scene::Scene(const GameFs& fs, level::Level level, int detail) : level_(std::mov
   g.fenceCount = static_cast<GLsizei>(fences.size());
 
   objects_ = std::make_unique<ObjectsView>(fs, level_);
+  if (level_.environmentCube) {
+    sky_ = std::make_unique<SkyView>(fs, *level_.environmentCube);
+    if (!sky_->loaded()) std::printf("  sky: %s\n", sky_->error().c_str());
+  }
 }
 
 Scene::~Scene() = default;
 
-void Scene::draw(const Mat4& viewProj, Vec3 eye, const ViewSettings& s) const {
+void Scene::draw(const Mat4& proj, const Mat4& view, Vec3 eye, const ViewSettings& s) const {
   const Gpu& g = *gpu_;
+  const Mat4 viewProj = proj * view;
+  if (s.sky && sky_) sky_->draw(proj, view);
   const level::LightSettings& L = level_.light;
   Enable(DEPTH_TEST);
   DepthFunc(LEQUAL);
