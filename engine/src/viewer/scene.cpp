@@ -411,8 +411,8 @@ Vec3 Scene::startEye() const {
   const auto& objs = level_.objects;
   const level::Terrain& t = level_.terrain;
   level::Vec3 start{t.worldSizeX() * 0.5f, 0, 0};
-  if (objs.startPoint) start = objs.objects[*objs.startPoint].position;
-  else if (!objs.playerStarts.empty()) start = objs.objects[objs.playerStarts.front()].position;
+  if (!objs.playerStarts.empty()) start = objs.objects[objs.playerStarts.front()].position;
+  else if (objs.startPoint) start = objs.objects[*objs.startPoint].position;
   else start.y = static_cast<float>(t.sample(start.x, start.z));
   // Behind (uphill of) the start and above it.
   // Some starts sit at the top edge of the map (Alpine): stay inside the terrain.
@@ -432,8 +432,8 @@ Vec3 Scene::startTarget() const {
   const auto& objs = level_.objects;
   const level::Terrain& t = level_.terrain;
   level::Vec3 start{t.worldSizeX() * 0.5f, 0, 0};
-  if (objs.startPoint) start = objs.objects[*objs.startPoint].position;
-  else if (!objs.playerStarts.empty()) start = objs.objects[objs.playerStarts.front()].position;
+  if (!objs.playerStarts.empty()) start = objs.objects[objs.playerStarts.front()].position;
+  else if (objs.startPoint) start = objs.objects[*objs.startPoint].position;
   else start.y = static_cast<float>(t.sample(start.x, start.z));
   const float z = start.z + 120.0f;
   return render::fromGame(start.x, static_cast<float>(t.sample(start.x, z)), z);
