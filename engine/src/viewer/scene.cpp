@@ -411,7 +411,10 @@ Vec3 Scene::startEye() const {
   else if (!objs.playerStarts.empty()) start = objs.objects[objs.playerStarts.front()].position;
   else start.y = static_cast<float>(t.sample(start.x, start.z));
   // Behind (uphill of) the start and above it.
-  return render::fromGame(start.x, start.y - 25.0f, start.z - 40.0f);
+  // Some starts sit at the top edge of the map (Alpine): stay inside the terrain.
+  const float z = std::max(start.z - 40.0f, 2.0f);
+  const float ground = static_cast<float>(t.sample(start.x, z));
+  return render::fromGame(start.x, std::min(start.y, ground) - 25.0f, z);
 }
 
 Vec3 Scene::startTarget() const {
