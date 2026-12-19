@@ -66,7 +66,7 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder |
 | `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play` |
 | `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook |
-| `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 -> F1/F2 camera keys in races; experimental race remap (off) |
+| `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/L2 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
 | `iat` / `config` / `log` | import patching, ini reader (with overrides), `Supreme.log` |
 
@@ -113,7 +113,7 @@ old name of `[CD] Redirect` and is still read.
   trick (hold + arrows = rotate/posture), Ctrl = sharpen/boost, Alt = trick, arrows. DualSense via
   DirectInput: 1 Square, 2 Cross, 3 Circle, 4 Triangle, 5 L1, 6 R1, 7 L2, 8 R2, 9 Create, 10 Options.
   D-pad is a POV hat the game never reads.
-- **Cameras:** `Data/General/ingamecamera.txt` (+ `_halfpipe`) ships with 4 views; F1/F2 cycle them in
+- **Cameras:** `Data/General/ingamecamera.txt` (+ `_halfpipe`) ships with 4 views; F1 zooms in, F2 out, in
   races. The community add-on lists 35 (format is plain `in_game_camera { name, offset, min_height,
   filter_coef_*, parent_bone, … }`).
 - **Detail_Config.txt:** every key is already present. visibility_cube_width 600 works well;
@@ -143,11 +143,7 @@ old name of `[CD] Redirect` and is still read.
 
 Done and committed: startup crash fix, 4K via dxwrapper, config-dialog skip, CLI, race music, no-CD via
 redirect (official exe, no disc), `-p`/`--play`, documented windowed/borderless, Hor+ widescreen (race),
-stretched menus, pad in menus + Options pause, 8x MSAA + 16x AF, `--res` mode warning.
-
-**First thing to do next:** the pad camera keys. L1/R1 now *hold* F1/F2, untested.
-The previous instant-tap version reached the game (logged) but didn't switch cameras. Retest with the
-owner (needs a charged pad). If it still fails, check how Supreme_Game.dll reads F1/F2 (polled DI state vs events).
+stretched menus, pad in menus + Options pause, pad camera zoom (L1/L2 hold F1/F2), 8x MSAA + 16x AF, `--res` mode warning.
 
 Everything else is in `TODO.md`. Phase 3 leftovers: Large Address Aware (needs a pure approach, not an exe
 flag edit), sharper fonts, texture upscaling. Phase 4: GitHub repo + CI + packaging, plus install notes for
