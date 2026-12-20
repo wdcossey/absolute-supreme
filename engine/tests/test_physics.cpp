@@ -56,6 +56,18 @@ class StepGround final : public Ground {
   float slope_, edge_, drop_;
 };
 
+// Puts the rider on a plane y = sx x + sz z: body axes on the surface (nose downhill along z), the board
+// points resting at the 0.1 m skin depth, moving downhill at the given speed.
+void placeOnPlane(RiderPhysics& r, float slope, float z, float speed) {
+  const float norm = std::sqrt(1.0f + slope * slope);
+  const Vec3 fwd{0.0f, slope / norm, 1.0f / norm}, down{0.0f, 1.0f / norm, -slope / norm}, right{1.0f, 0.0f, 0.0f};
+  const Mat3 rot{{right.x, down.x, fwd.x, right.y, down.y, fwd.y, right.z, down.z, fwd.z}};
+  // The middle point is at (0, rideHeight, 0) in the body; put it 0.1 m under the surface.
+  const Vec3 mid = rot * Vec3{0.0f, r.settings().rideHeight, 0.0f};
+  const Vec3 surface{0.0f, slope * z, z};
+  r.reset(surface + down * 0.1f - mid, rot, fwd * speed, false);
+}
+
 }  // namespace
 
 TEST_CASE("physics: the integrator is semi-implicit Euler") {
@@ -183,22 +195,23 @@ TEST_CASE("physics: sliding down a frictionless slope gains g sin(theta)") {
   const float slope = 0.25f;  // y = 0.25 z: downhill is +z (Y down)
   PlaneGround ground(0.0f, 0.0f, slope);
   RiderPhysics r(quietGeneric(), quietPlayer());
-  const float ride = r.settings().rideHeight;
   const float s = 5.0f;
-  const float norm = std::sqrt(1 + slope * slope);
-  const Vec3 dir{0, slope / norm, 1 / norm};
-  r.reset({0, ground.height(0, 10) - ride, 10}, Mat3{}, dir * s, false);
+  placeOnPlane(r, slope, 10.0f, s);
   for (int i = 0; i < 100; ++i) r.step({}, &ground);
   CHECK(!r.airborne());
   // Moving downhill, the reference-speed step sets |P| = m |v| at the start of every tick (here with
   // factor 0), so the part of g dt across the slope that the contact keeps in |P| is dropped again: the
-  // speed grows by exactly g sin(theta) per second.
+  // speed grows by g sin(theta) per second.
   const double sinTheta = slope / std::sqrt(1.0 + slope * slope);
   CHECK_NEAR(momentumSpeed(r), s + 9.81 * sinTheta, 0.02);
   CHECK_NEAR(speedOf(r), s + 9.81 * sinTheta, 0.02);
-  // It stays on the surface, rideHeight above it, within what the contact leaves each tick.
-  const Vec3 x = r.body().position();
-  CHECK_NEAR(ground.height(x.x, x.z) - x.y, ride, 0.01);
+  // The board points stay at the skin: about 0.1 m into the snow (pushed back to it every tick).
+  for (std::size_t i = 0; i < 3; ++i) {
+    const Vec3 p = r.body().rotation() * r.contactPoints()[i] + r.body().position();
+    CHECK_NEAR(p.y - ground.height(p.x, p.z), 0.1, 0.005);
+  }
+  // The body stays square to the slope.
+  CHECK_NEAR(r.body().rotation().m[4], 1.0 / std::sqrt(1.0 + slope * slope), 1e-3);
 }
 
 TEST_CASE("physics: Coulomb friction is mu g, fluid friction linear in speed") {
@@ -206,7 +219,7 @@ TEST_CASE("physics: Coulomb friction is mu g, fluid friction linear in speed") {
   GenericPhysics g = quietGeneric();
   g.normal_friction_coeff = 0.05f;
   RiderPhysics r(g, quietPlayer());
-  r.reset({0, -0.6f, 0}, Mat3{}, {0, 0, 10}, false);
+  r.reset({0, -0.5f, 0}, Mat3{}, {0, 0, 10}, false);
   for (int i = 0; i < 100; ++i) r.step({}, &flat);
   // mu = 0.05 * material friction_factor 2 = 0.1: -0.981 m/s per second, plus the bit of the tick's
   // g dt that the contact turns into speed (|P| is kept): sqrt((s - mu g dt)^2 + (g dt)^2).
@@ -219,7 +232,7 @@ TEST_CASE("physics: Coulomb friction is mu g, fluid friction linear in speed") {
   PlayerPhysics p = quietPlayer(50.0f);
   p.fluid_friction_coeff = 3.0f;
   RiderPhysics f(quietGeneric(), p);
-  f.reset({0, -0.6f, 0}, Mat3{}, {0, 0, 10}, false);
+  f.reset({0, -0.5f, 0}, Mat3{}, {0, 0, 10}, false);
   // k = 3 * fluid_friction_factor 0.5 = 1.5 N s/m on 50 kg. The drag reads v (the move along the
   // ground, u); |P| (S) keeps the turned g dt as above.
   auto fluidReference = [&](double k) {
@@ -236,7 +249,7 @@ TEST_CASE("physics: Coulomb friction is mu g, fluid friction linear in speed") {
   // Crouched: times squat_fluid_friction_factor (0.5 by default).
   RiderInput squat;
   squat.squat = true;
-  f.reset({0, -0.6f, 0}, Mat3{}, {0, 0, 10}, false);
+  f.reset({0, -0.5f, 0}, Mat3{}, {0, 0, 10}, false);
   for (int i = 0; i < 100; ++i) f.step(squat, &flat);
   CHECK_NEAR(momentumSpeed(f), fluidReference(0.75), 5e-3);
 }
@@ -252,23 +265,23 @@ TEST_CASE("physics: edge grip damps sliding across the board") {
   CHECK_NEAR(r.gripFalloff(26.0f), 1.0 - 0.85 * 0.5, 1e-5);
   CHECK_NEAR(r.gripFalloff(99.0f), 0.15, 1e-6);
   // Board along z (identity rotation: across axis = x). Sliding along x at 4 m/s.
-  r.reset({0, -0.6f, 0}, Mat3{}, {4, 0, 0}, false);
+  r.reset({0, -0.5f, 0}, Mat3{}, {4, 0, 0}, false);
   r.step({}, &flat);
   CHECK_NEAR(r.body().velocity().x, 4.0 * (1.0 - 0.5 * 3.3 * 0.01), 1e-4);
   // Riding along the board: no grip force.
-  r.reset({0, -0.6f, 0}, Mat3{}, {0, 0, 4}, false);
+  r.reset({0, -0.5f, 0}, Mat3{}, {0, 0, 4}, false);
   r.step({}, &flat);
   CHECK_NEAR(length(r.lastForces().grip), 0.0, 1e-6);
   // Steering turns the grip axis about the model y axis by board_dir_scale * steer.
   RiderInput steer;
   steer.steer = 1.0f;
-  r.reset({0, -0.6f, 0}, Mat3{}, {0, 0, 4}, false);
+  r.reset({0, -0.5f, 0}, Mat3{}, {0, 0, 4}, false);
   r.step(steer, &flat);
   CHECK(length(r.lastForces().grip) > 1.0f);
   // No grip while fallen.
   RiderInput fallen;
   fallen.fallen = true;
-  r.reset({0, -0.6f, 0}, Mat3{}, {4, 0, 0}, false);
+  r.reset({0, -0.5f, 0}, Mat3{}, {4, 0, 0}, false);
   r.step(fallen, &flat);
   CHECK_NEAR(length(r.lastForces().grip), 0.0, 1e-6);
 }
@@ -276,8 +289,7 @@ TEST_CASE("physics: edge grip damps sliding across the board") {
 TEST_CASE("physics: leaving a ledge makes the rider airborne until it lands") {
   StepGround ground(0.3f, 20.0f, 3.0f);
   RiderPhysics r(quietGeneric(), quietPlayer());
-  const float ride = r.settings().rideHeight;
-  r.reset({0, ground.height(0, 15) - ride, 15}, Mat3{}, {0, 3, 10}, false);
+  placeOnPlane(r, 0.3f, 15.0f, 10.0f);
   bool wasAirborne = false, landed = false;
   for (int i = 0; i < 300 && !landed; ++i) {
     r.step({}, &ground);
@@ -326,4 +338,159 @@ TEST_CASE("physics: tuning keys and defaults") {
   CHECK_NEAR(m.direction_friction_factor, 1.0, 1e-7);
   const MaterialPhysics mixed = MaterialPhysics::mix(m, 0.25f, MaterialPhysics{}, 0.75f);
   CHECK_NEAR(mixed.friction_factor, 1.5, 1e-6);
+}
+
+TEST_CASE("physics: the board points take only their depth from the board frame") {
+  RiderPhysics r(quietGeneric(), quietPlayer());
+  // The default board frame puts the board points rideHeight under the origin.
+  const auto& p0 = r.contactPoints();
+  CHECK_NEAR(p0[0].y, r.settings().rideHeight, 1e-6);
+  CHECK_NEAR(p0[1].z, 0.42, 1e-6);
+  CHECK_NEAR(p0[2].z, -0.42, 1e-6);
+  CHECK_NEAR(p0[3].y, -0.6, 1e-6);
+  // A board frame tilted nose-down by 0.1 rad and 0.2 lower: x and z stay the table's, y follows.
+  const float a = 0.1f;
+  const Mat3 tilt{{1, 0, 0, 0, std::cos(a), std::sin(a), 0, -std::sin(a), std::cos(a)}};
+  r.setBoardFrame(tilt, {0.0f, 0.7f, 0.0f});
+  PlaneGround far(0.0f, 0.0f, 0.0f);
+  r.reset({0, -100, 0}, Mat3{}, {}, true);
+  r.setBoardFrame(tilt, {0.0f, 0.7f, 0.0f});
+  r.step({}, &far);  // first tick after a reset: taken as they are
+  const Vec3 nose = tilt * kBoardPoints[1] + Vec3{0.0f, 0.7f, 0.0f};
+  CHECK_NEAR(r.contactPoints()[1].y, nose.y, 1e-5);
+  CHECK_NEAR(r.contactPoints()[1].z, 0.42, 1e-6);
+  // Afterwards 0.25 new + 0.75 old.
+  r.setBoardFrame(Mat3{}, {0.0f, 0.9f, 0.0f});
+  r.step({}, &far);
+  CHECK_NEAR(r.contactPoints()[0].y, 0.25 * 1.0 + 0.75 * (0.1 * std::cos(a) + 0.7), 1e-5);
+}
+
+TEST_CASE("physics: rotationBetween turns one direction onto another") {
+  const Vec3 a{0, 0, 1}, b{1, 0, 1};
+  const Vec3 t = rotationBetween(a, b) * a;
+  CHECK_NEAR(t.x, std::sqrt(0.5), 1e-5);
+  CHECK_NEAR(t.z, std::sqrt(0.5), 1e-5);
+  const Mat3 same = rotationBetween(a, a * 3.0f);
+  CHECK(same.m[0] == 1.0f && same.m[4] == 1.0f && same.m[8] == 1.0f);
+  // The angle comes from asin of the cross product: 135 degrees apart turns by 45.
+  const Vec3 back = rotationBetween(a, Vec3{1, 0, -1}) * a;
+  CHECK_NEAR(back.x, std::sqrt(0.5), 1e-5);
+  CHECK_NEAR(back.z, std::sqrt(0.5), 1e-5);
+}
+
+TEST_CASE("physics: inertia is a 0.65 x 1.7 x 0.85 m box") {
+  RiderPhysics r(quietGeneric(), quietPlayer(60.0f));
+  const Vec3 i = r.body().inertia();
+  CHECK_NEAR(i.x, (1.7 * 1.7 + 0.85 * 0.85) * 60.0 / 12.0, 1e-3);
+  CHECK_NEAR(i.y, (0.65 * 0.65 + 0.85 * 0.85) * 60.0 / 12.0, 1e-3);
+  CHECK_NEAR(i.z, (0.65 * 0.65 + 1.7 * 1.7) * 60.0 / 12.0, 1e-3);
+}
+
+TEST_CASE("physics: steering turns the rider about its down axis") {
+  PlaneGround flat(0.0f, 0.0f, 0.0f);
+  const GenericPhysics g = quietGeneric();
+  RiderPhysics r(g, quietPlayer());
+  r.reset({0, -0.5f, 0}, Mat3{}, {0, 0, 5}, false);
+  RiderInput in;
+  in.steer = 0.5f;
+  for (int i = 0; i < 50; ++i) r.step(in, &flat);
+  // On the ground the target is reached at once: L = 0.95 * m * turning_factor * board_dir_scale * steer
+  // (no falloff below 17 m/s), about the down axis; positive steer turns the nose to the right (+x).
+  const double expectedL = 0.95 * 60.0 * g.turning_factor * g.board_dir_scale * 0.5;
+  const Vec3 l = r.body().angularMomentum();
+  CHECK_NEAR(l.y, expectedL, 0.02 * expectedL);
+  CHECK(r.body().rotation().m[2] > 0.1f);
+  // In the air steering needs the air-control factor.
+  RiderPhysics air(g, quietPlayer(), BoardPhysics{}, noGravity());
+  air.reset({0, -100, 0}, Mat3{}, {0, 0, 5}, true);
+  for (int i = 0; i < 10; ++i) air.step(in, nullptr);
+  CHECK_NEAR(length(air.body().angularMomentum()), 0.0, 1e-6);
+  in.airControl = 1.0f;
+  in.updown = 1.0f;
+  air.step(in, nullptr);
+  // First tick: L = 0.9954 * m * turning_factor * (board_dir_scale_air * steer down - updown_dir_scale * right).
+  const double k = 0.9954 * 60.0 * g.turning_factor;
+  CHECK_NEAR(air.body().angularMomentum().y, k * g.board_dir_scale_air * 0.5, 1e-3);
+  CHECK_NEAR(air.body().angularMomentum().x, -k * g.updown_dir_scale, 1e-3);
+}
+
+TEST_CASE("physics: in the air the rider rights itself towards the target") {
+  PlaneGround ground(0.0f, 0.0f, 0.0f);
+  RiderPhysics r(quietGeneric(), quietPlayer(), BoardPhysics{}, noGravity());
+  const float a = 0.5f;  // rolled 0.5 rad about the nose
+  const Mat3 roll{{std::cos(a), -std::sin(a), 0, std::sin(a), std::cos(a), 0, 0, 0, 1}};
+  r.reset({0, -100, 0}, roll, {0, 0, 5}, true);
+  // The torque is small (0.05 m, blended in at 1 % a tick): 0.5 rad take about 4.5 s.
+  for (int i = 0; i < 100; ++i) r.step({}, &ground);
+  CHECK(r.body().angularMomentum().z < -1.0f);  // rolling back
+  for (int i = 0; i < 350; ++i) r.step({}, &ground);
+  CHECK(r.airborne());
+  CHECK(r.body().rotation().m[4] > std::cos(0.1f));  // the down axis is back near vertical
+  // Without a ground there is no contact step and no righting.
+  r.reset({0, -100, 0}, roll, {0, 0, 5}, true);
+  for (int i = 0; i < 300; ++i) r.step({}, nullptr);
+  CHECK_NEAR(r.body().rotation().m[4], std::cos(a), 1e-4);
+}
+
+TEST_CASE("physics: a jump is an impulse along the up axis plus the spin and flip") {
+  PlaneGround flat(0.0f, 0.0f, 0.0f);
+  const GenericPhysics g = quietGeneric();
+  const PlayerPhysics p = quietPlayer();
+  RiderPhysics r(g, p);
+  r.reset({0, -0.5f, 0}, Mat3{}, {0, 0, 10}, false);
+  r.step({}, &flat);
+  const float vy = r.body().velocity().y;
+  RiderInput in;
+  in.jump = 1.0f;
+  in.spin = 0.5f;
+  r.step(in, &flat);
+  // Full power: max_jump_impulse / m upwards (-y); the filtered acceleration is about zero on the flat.
+  CHECK_NEAR(r.body().momentum().y * r.body().inverseMass(), vy - p.max_jump_impulse / p.mass, 0.15);
+  CHECK_NEAR(r.body().angularMomentum().y, p.mass * 0.5 * g.spin_scale, 1e-3);
+  // The power never goes under jump_init_magnitude_factor.
+  r.reset({0, -0.5f, 0}, Mat3{}, {0, 0, 10}, false);
+  r.step({}, &flat);
+  in = {};
+  in.jump = 0.01f;
+  const float before = r.body().momentum().y;
+  r.step(in, &flat);
+  CHECK(r.body().momentum().y - before < -0.9f * p.max_jump_impulse * g.jump_init_magnitude_factor);
+  // The push moves the body up without giving it velocity.
+  r.reset({0, -0.5f, 0}, Mat3{}, {0, 0, 10}, false);
+  in = {};
+  in.jumpPush = true;
+  const float y0 = r.body().position().y;
+  r.step(in, &flat);
+  CHECK(r.body().position().y < y0 - 0.5f * g.jump_move_up / (g.jump_move_time_len * 100.0f));
+}
+
+TEST_CASE("physics: landing keeps the momentum along the ground and reports the impact") {
+  PlaneGround flat(0.0f, 0.0f, 0.0f);
+  RiderPhysics r(quietGeneric(), quietPlayer());
+  r.reset({0, -0.62f, 0}, Mat3{}, {0, 6, 8}, true);
+  bool landed = false;
+  for (int i = 0; i < 5 && !landed; ++i) {
+    r.step({}, &flat);
+    landed = r.events().landed;
+  }
+  REQUIRE(landed);
+  // |P| times f^3, f = |v along the ground| / |v| = 0.8 (the falling speed has grown a little since).
+  CHECK(momentumSpeed(r) < 10.0f * 0.8f * 0.8f * 0.8f * 1.05f);
+  CHECK(momentumSpeed(r) > 10.0f * 0.75f * 0.75f * 0.75f);
+  // The impact is the lost momentum per kg in the body frame: mostly upwards (-y), a little backwards.
+  const Vec3 imp = r.events().landingImpulse;
+  // At f = 0.8: v (f - 1) = (0, -1.2, -1.6) per kg, x and z times 0.7, over 0.4 * 0.8^2 + 0.6.
+  CHECK_NEAR(imp.y, -1.2 / 0.856, 0.1);
+  CHECK_NEAR(imp.z, -1.6 * 0.7 / 0.856, 0.1);
+  CHECK(!r.airborne());
+}
+
+TEST_CASE("physics: the head in the snow is reported") {
+  PlaneGround flat(0.0f, 0.0f, 0.0f);
+  RiderPhysics r(quietGeneric(), quietPlayer());
+  // Upside down (rolled 180 degrees), the head point 0.6 under the origin points into the snow.
+  const Mat3 flipped{{-1, 0, 0, 0, -1, 0, 0, 0, 1}};
+  r.reset({0, -0.55f, 0}, flipped, {0, 0, 5}, false);
+  r.step({}, &flat);
+  CHECK(r.events().headHit);
 }

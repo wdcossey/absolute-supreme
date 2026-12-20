@@ -29,6 +29,8 @@ struct GenericPhysics {
   float halfpipe_board_canting_friction_coeff = 0.75f; // +0x6c
   float halfpipe_board_friction_coeff = 1.0f;          // +0x70
   float turning_factor = 0.16f;                        // +0x74 turning (angular)
+  float squat_control_factor = 0.4f;                   // +0x7c steering scale while crouched
+  float squat_speed_limit = 12.0f;                     // +0x80 crouching needs more speed than this
   float squat_fluid_friction_factor = 0.5f;            // +0x84 fluid friction factor while crouched
   float reference_speed = 20.0f;                       // +0x88 speed the rider is pulled towards
   float reference_speed_factor = 0.001f;               // +0x8c ... by this fraction per tick
@@ -38,8 +40,21 @@ struct GenericPhysics {
   float canting_damping_end_speed = 35.0f;             // +0x9c ... to this one ...
   float max_canting_damping = 0.15f;                   // +0xa0 ... down to this factor
   float start_height = 1.65f;                          // +0xb0 rider origin above the snow at a reset
+  float landing_reacting_time = 0.5f;                  // +0xb4 landing prediction: seconds ahead ...
+  float landing_prediction_offset = 0.8f;              // +0xb8 ... and this much lower
+  float landing_start_height = 5.0f;                   // +0xc4 predict only this high above the snow
+  float fall_impulse_limit = 700.0f;                   // +0xf8 landing impact that makes the rider fall
   float fall_friction_factor_fluid = 10.0f;            // +0x100 fluid friction while fallen
   float fall_friction_factor_norm = 6.0f;              // +0x104 Coulomb factor while fallen
+  float spin_scale = 1.0f;                             // +0x118 take-off spin impulse (times m)
+  float flip_scale = 2.5f;                             // +0x11c take-off flip impulse (times m)
+  float jump_init_magnitude_factor = 0.6f;             // +0x120 jump strength without charging
+  float jump_max_load_time = 2.0f;                     // +0x124 seconds of charging to full strength
+  float jump_move_time_len = 0.04f;                    // +0x128 the jump push lasts this long ...
+  float jump_move_up = 0.3f;                           // +0x12c ... and lifts the body this far
+  float start_push_speed_limit = 2.5f;                 // +0x138 pushing off works below this speed
+  float start_push_impulse_speed = 4.5f;               // +0x13c speed one push adds
+  float tumble_impulse_limit = 200.0f;                 // +0x140 landing impact that makes the rider stumble
 
   static GenericPhysics parse(const config::Segment& root);
 };
@@ -48,7 +63,7 @@ struct GenericPhysics {
 struct PlayerPhysics {
   float fluid_friction_coeff = 3.0f;  // +0x34 linear drag on the snow, N per m/s (times the material's)
   float mass = 70.0f;                 // +0x58 kg; body mass and the gravity / friction weight
-  float max_jump_impulse = 450.0f;    // +0x6c (jumps: not used yet)
+  float max_jump_impulse = 450.0f;    // +0x6c N s, a full jump along the rider's up axis
 
   static PlayerPhysics parse(const config::Segment& root);
 };

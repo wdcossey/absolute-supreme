@@ -36,6 +36,8 @@ GenericPhysics GenericPhysics::parse(const config::Segment& root) {
   SUPREME_KEY(halfpipe_board_canting_friction_coeff);
   SUPREME_KEY(halfpipe_board_friction_coeff);
   SUPREME_KEY(turning_factor);
+  SUPREME_KEY(squat_control_factor);
+  SUPREME_KEY(squat_speed_limit);
   SUPREME_KEY(squat_fluid_friction_factor);
   SUPREME_KEY(reference_speed);
   SUPREME_KEY(reference_speed_factor);
@@ -45,8 +47,21 @@ GenericPhysics GenericPhysics::parse(const config::Segment& root) {
   SUPREME_KEY(canting_damping_end_speed);
   SUPREME_KEY(max_canting_damping);
   SUPREME_KEY(start_height);
+  SUPREME_KEY(landing_reacting_time);
+  SUPREME_KEY(landing_prediction_offset);
+  SUPREME_KEY(landing_start_height);
+  SUPREME_KEY(fall_impulse_limit);
   SUPREME_KEY(fall_friction_factor_fluid);
   SUPREME_KEY(fall_friction_factor_norm);
+  SUPREME_KEY(spin_scale);
+  SUPREME_KEY(flip_scale);
+  SUPREME_KEY(jump_init_magnitude_factor);
+  SUPREME_KEY(jump_max_load_time);
+  SUPREME_KEY(jump_move_time_len);
+  SUPREME_KEY(jump_move_up);
+  SUPREME_KEY(start_push_speed_limit);
+  SUPREME_KEY(start_push_impulse_speed);
+  SUPREME_KEY(tumble_impulse_limit);
 #undef SUPREME_KEY
   return g;
 }

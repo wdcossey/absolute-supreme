@@ -25,7 +25,7 @@ void RigidBody::reset(float mass, Vec3 inertiaDiagonal, Vec3 position, const Mat
   r_ = rotation;
   p_ = velocity * mass;
   v_ = velocity;
-  l_ = w_ = {};
+  l_ = w_ = a_ = {};
   savedX_ = x_;
   savedR_ = r_;
   savedP_ = p_;
@@ -51,6 +51,7 @@ void RigidBody::integrate(std::span<const Vec3> forces, float dt) {
   for (const Vec3& force : forces) f = f + force;
   p_ = f * dt + p_;
   v_ = p_ * inverseMass_;
+  a_ = f * inverseMass_;
   updateAngularVelocity();
   x_ = v_ * dt + x_;
   const Mat3 dr = star(w_) * r_;
@@ -74,8 +75,28 @@ void RigidBody::setPose(Vec3 position, const Mat3& rotation) {
   r_ = rotation;
   v_ = (x_ - savedX_) * inverseDt;
   p_ = v_ * mass_;
+  a_ = (p_ - savedP_) * (inverseDt * inverseMass_);
+  // W = dR/dt R^T is skew for a rotation; its axial vector is w. [I] the game picks three of the
+  // elements (FUN_10015d80); for a skew W the average below is the same.
+  Mat3 dr;
+  for (int i = 0; i < 9; ++i) dr.m[i] = (r_.m[i] - savedR_.m[i]) * inverseDt;
+  const Mat3 w = dr * anim::transpose(r_);
+  w_ = {0.5f * (w.m[7] - w.m[5]), 0.5f * (w.m[2] - w.m[6]), 0.5f * (w.m[3] - w.m[1])};
+  l_ = r_ * hadamard(inertia_, anim::transpose(r_) * w_);
   if (dot(p_, p_) > kTinySquared) p_ = p_ * (before / length(p_));
 }
+
+void RigidBody::setAngularMomentum(Vec3 l) {
+  l_ = l;
+  updateAngularVelocity();
+}
+
+void RigidBody::setAngularVelocity(Vec3 w) {
+  w_ = w;
+  l_ = r_ * hadamard(inertia_, anim::transpose(r_) * w_);
+}
+
+void RigidBody::scaleMomentum(float s) { p_ = p_ * s; }
 
 void RigidBody::setMomentumMagnitude(float magnitude) {
   const float p2 = dot(p_, p_);

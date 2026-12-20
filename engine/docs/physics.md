@@ -1,7 +1,8 @@
 # Rider physics
 
 How the game moves the rider: the rigid body, the forces of one tick and where every constant comes from.
-Code: `src/physics` (phase 1: flight and riding without steering); tests: `tests/test_physics.cpp`
+Code: `src/physics` (phase 1: flight and the forces; phase 2: board contact, rotation, steering, jumps and
+the controller); tests: `tests/test_physics.cpp`
 (synthetic) and `tests/test_physics_data.cpp` (against the shipped replays).
 
 Markers: **[C]** confirmed in the binary (Supreme_Game.dll addresses) and, where it says so, against the
@@ -48,9 +49,12 @@ Operations:
 - **Set momentum size** (FUN_100161f0): P *= s / |P| when |P|^2 > FLT_EPSILON. v is not touched.
 - **Impulse at a point** (FUN_10016030), **add angular momentum** (FUN_10016170), **clamp |L|**
   (FUN_100162a0; the step passes 2 m).
-- Reset (FUN_10015480, from the physics reset FUN_10097b70): mass, inertia = a diagonal times mass /
-  12 (0x1016aca4 = 1/12) [C], position, rotation, P = m * speed * direction. The diagonal itself is not
-  traced [I]; phase 1 does not rotate the body, so it does not matter yet.
+- Reset (FUN_10015480, from the physics reset FUN_10097b70): mass, inertia = diag(3.6125, 1.145, 3.3125)
+  * m / 12 (0x1016aca4 = 1/12) [C], position, rotation, P = m * speed * direction. The diagonal is the
+  inertia of a solid box 0.65 m wide (x), 1.7 m tall (y) and 0.85 m deep (z): 1.7^2 + 0.85^2 = 3.6125,
+  0.65^2 + 0.85^2 = 1.145, 0.65^2 + 1.7^2 = 3.3125.
+- The repose also derives the acceleration (m v - P_saved) / (m dt), the angular velocity from (R -
+  R_saved) / dt * R^T and L = R I R^T w [C]: a contact that turns the body sets its spin.
 
 ## One tick (FUN_10098360) [C]
 
@@ -58,9 +62,8 @@ The order inside the step; what phase 1 implements is marked **(P1)**.
 
 1. Sample the ground material at the rider position (FUN_1009bd30: the two materials and weights of the
    material map texel, stored at physics +0..+0xc) **(P1)**.
-2. Contact points: three points from a table (0x101c2548) transformed by a bone matrix of the current
-   pose, smoothed 0.25 new + 0.75 old, and a fourth point (FUN_1009cb10). These are the board points
-   the ground contact works with.
+2. Contact points (below): three board points from the pose, smoothed 0.25 new + 0.75 old, plus the
+   head point **(P2)**.
 3. Optional cheat force; a rock-fall branch (on the ground only).
 4. **Speed compensation (P1).** If the rider may ride (FUN_10096ca0, below) and v.y > 0 (moving
    downwards): |P| = m (Vref f + |v| (1 - f)). Vref = reference_speed * the board's
@@ -71,19 +74,15 @@ The order inside the step; what phase 1 implements is marked **(P1)**.
    contact kept (above).
 5. Halfpipe processing when the level's halfpipe flag is set (FUN_1009dad0, FUN_10080bb0, FUN_1009d970;
    the hjf_* plane keys). Not decoded.
-6. **Forces (P1)**, air or ground branch, below, plus gravity (0, m * 9.81, 0), m = plrcnf mass.
+6. **Forces (P1)**, air or ground branch, below, plus gravity (0, m * 9.81, 0), m = plrcnf mass; the
+   turning and flipping torques and the spin damping **(P2)**.
 7. **Integrate (P1)** with dt = 0.01, then clamp |L| to 2 m.
 8. Object collisions: octree query (FUN_1009bef0, radius sqrt(d) * 0.5 + 1.3), impulses at contact points
    (FUN_10016030), sub-stepping.
-9. Ground contact: the airborne flag (player +0x370) is set to 1, then FUN_1009cc30 (resting contact) and
-   FUN_1009c250 for each board point clear it when a point touches. A touching point is pushed out of
-   the terrain along the normal (FUN_1009c3e0: depth = p.y - h(x, z), normal = normalize(dh/dx, -1,
-   dh/dz), up to five projections); depth is clamped to [0, 0.2], and inside a 0.1 m skin only an
-   inward-moving point is corrected.
-10. Pose from the points: target position from the corrected points, new position = 0.2 * integrated +
-    0.8 * target; new rotation built from the points (FUN_1009c0a0, cross products; blended 0.995 /
-    0.005 on the ground); then repose (FUN_10015dc0).
-11. Jumps: while request +0x7c runs, the body is shifted by -up * jump_move_up / (jump_move_time_len *
+9. Ground contact **(P2, terrain only)**: the airborne flag (player +0x370) is set to 1, then
+   FUN_1009cc30 (resting contact on objects; not decoded) and FUN_1009c250 for each point; below.
+10. Pose from the points, landing, or righting in the air **(P2)**; below.
+11. Jumps **(P2)**: while request +0x7c runs, the body is shifted by -up * jump_move_up / (jump_move_time_len *
     100) per tick (0.3 m over 4 ticks shipped); request +0x80 > 0 gives an impulse along -up of up to
     max_jump_impulse (plrcnf), and spin / flip angular impulses spin_scale * request +0x64 and
     flip_scale * request +0x68.
@@ -96,6 +95,85 @@ The order inside the step; what phase 1 implements is marked **(P1)**.
 and the edge grip. Checked on the replays: during a spin trick the speed is not pulled, after landing it
 is; a fallen rider has no pull [C, data].
 
+## Board contact (FUN_10098360, FUN_1009c250, FUN_1009c3e0) [C]
+
+**The points.** A table at 0x101c2548 holds three points in the board's frame: (0, 0.1, 0) middle,
+(0, 0.1, 0.42) nose, (0, 0.1, -0.42) tail. Each tick they go through the board matrix of the current
+pose (the request object's +0x1e4 rotation and +0x208 position, i.e. the board placed on the feet by
+FUN_1008e240, which the engine has as `anim::Character::boardTransform`), then into the body frame
+(R^T (p - x)). Only the body-frame **y** of each point is kept; x and z stay the table's. So the pose
+decides how deep under the pelvis the board is (crouching, leg IK), not where along it the points are.
+The points are smoothed 0.25 new + 0.75 old, except on the first tick after a reset. A fourth point,
+the head, is (0, -0.6, 0) in the body. (A second table at 0x101c2500, six outline points at (+-0.14,
+-0.13, +-0.55) and (+-0.2, -0.13, 0), is used for object collisions only.)
+
+**Push-out per point.** The points are taken to the world with the integrated pose and handled in the
+order nose, middle, tail, head:
+
+- depth d = p.y - h(p.x, p.z) (Y down). Negative: no contact (the clearance at physics +0x374 keeps
+  the smallest gap, capped at 1).
+- Otherwise the point is grounded (the airborne flag is cleared). n = the terrain normal, a = -n.y d;
+  up to five times: q = p + n a, n = the normal at q, a = -n.y d, until two normals agree (dot >= 0.95).
+- The depth a is clamped to [0, 0.2]. Deeper than the **0.1 m skin**: p += n (a - 0.1). Inside the
+  skin: only a point moving inwards (n . v <= 0) is corrected, by -(n . v) a 10 dt. So a resting board
+  sits about 0.1 m into the snow, pushed back to the skin each tick.
+- A head point in the snow is a fall (FUN_100970b0: request +0x98 = 1, state 11).
+- A fallen rider's touching points are also held back by v * min(|v| 0.00175, 0.0025).
+
+**The pose from the points** (only when grounded):
+
+- forward: the board axis before (nose - tail with the integrated pose) and after the push-out (3 *
+  (nose' - tail'), the factor only scales) give a rotation (FUN_1009c0a0: axis = the cross product,
+  angle = **asin** of its length, none below 5e-6). forward = normalize(0.2 * forward + 0.8 * the
+  turned forward).
+- down: R's down axis (if fallen, or the head touched: middle' - head'). While riding it moves 0.5 %
+  a tick towards a target (FUN_1009d760): t = max(0, steer, negated when the slope's fall line points
+  the other way: (n_g x (0, 1, 0)) . v > 0); target = normalize(-n_g 0.65 t + (0, 1, 0) (1 - 0.65 t)),
+  n_g the terrain normal under the body. So with no steering the target is **world vertical**, not
+  the slope normal; the board points keep the body square to the slope, and steering leans it in.
+- right = normalize(down x forward), down = forward x right.
+- position: riding, the middle point goes to the average of the three corrected board points
+  (target = avg(nose', middle', tail') - R_new middle); fallen, the midpoint of head and middle (an
+  untouched one put back at its distance along down). new position = 0.2 x + 0.8 target.
+- **Landing** (airborne before, grounded now): f = clamp(|v along the ground| / |v|, 0.1, 1); P is
+  scaled by f, then by f^2 (f^3 in all). The loss of the first scaling, x and z times 0.7, divided by
+  0.4 c^2 + 0.6 (c = cos of the angle between the board, flattened onto the ground, and the velocity),
+  per kg in the body frame, is the impact. The controller (FUN_10096f60) turns |impact| * 60 above
+  fall_impulse_limit (700) into a fall and above tumble_impulse_limit (200) into a stumble.
+- Repose (above), clamp |L| to 2 m.
+
+**In the air**, while the rider may ride: L = 0.99 L + 0.01 * 0.05 m * normalize(down x target)
+(halfpipe 0.975 and 0.15). The target is world down on the ground; in the air the controller
+(FUN_10096d80) looks landing_reacting_time ahead, from landing_start_height up:
+p = x + v T + (0, 9.81 T^2 + landing_prediction_offset, 0); if that point is under the ground the
+target becomes the ground's down normal there. The torque is small: 0.5 rad of roll takes about 4.5 s.
+
+## Angular dynamics [C]
+
+Torques are angular momentum targets, kept in two accumulators (physics +0x438 turning, +0x444 flipping):
+
+    acc   = k acc
+    dL    = R_down * (m turning_factor T) - acc        (flip: -R_right * (m turning_factor F))
+    L    += dL;  clamp |L| <= 2 m;  acc += dL
+    then L = k L  (physics +0x2c4)
+
+- On the ground: T = steer * falloff(|v|) * board_dir_scale (falloff is the grip's), F = 0, k = 0.95.
+  The accumulator reaches the target on the first tick, so L = 0.95 m turning_factor T while steering;
+  as the contact reposes the body every tick, L follows the actual turn. Positive steer turns the
+  nose to the right (+x).
+- In the air: T = board_dir_scale_air * steer * a, F = updown_dir_scale * updown * a, k = 0.9954. The
+  air-control factor a (FUN_10097180) is 0 unless the request's air-control flag (+0x97, the
+  sharpen / boost button) is held and the rider is not fallen; in the trick state it is clamped((|spin|
+  + |flip|) * +0x9c + +0xa8) between +0xa0 and +0xa4 [I: those request fields are set by the trick
+  code, not traced]; else 1.
+- Take-off: L += m spin spin_scale R_down + m flip flip_scale R_right (spin, flip: the request's charged
+  values, below).
+- The jump impulse is -R_down * max_jump_impulse * s, s = clamp(jump power * factor,
+  jump_init_magnitude_factor, 1), factor = clamp(1 + 0.1 * (R_down . filtered acceleration), 0.2, 1);
+  the filtered acceleration (+0x42c) is 0.98 old + 0.02 the body's acceleration, per tick.
+
+## Forces
+
 ### Air forces [C]
 
     F = -k_air v + gravity,     k_air = air_fluid_friction_coeff (shipped 4) or, fallen,
@@ -103,8 +181,7 @@ is; a fallen rider has no pull [C, data].
 
 That is the whole linear air model: **there is no linear air control.** Input in the air is angular only:
 steering turns the body with board_dir_scale_air, up / down with updown_dir_scale, and spin / flip
-impulses come at take-off (step 11). The air branch of FUN_10098360 also damps internal accumulators
-(+0x438, +0x444, +0x2c4) by 0.9954 per tick (0.95 on the ground).
+impulses come at take-off (step 11); see Angular dynamics.
 
 ### Ground forces [C]
 
@@ -130,8 +207,8 @@ Edge grip (only when the rider may ride):
 canting = request +0x28, the value the replays record at frame +0x68. grip = physics +0x428 (1 for people,
 1.5 for AI riders). falloff (table at physics +0x4f0, FUN_100d2f00) is 1 up to
 canting_damping_start_speed and falls linearly to max_canting_damping at canting_damping_end_speed,
-clamped (1 at 17 m/s to 0.15 at 60 m/s shipped). The turning torque (turning_factor) is not decoded in
-detail.
+clamped (1 at 17 m/s to 0.15 at 60 m/s shipped). The recorded value is half the steering input (the
+controller sets canting = steer / 2), so steer = 2 * the recorded control [C].
 
 Ground materials: the two materials of the material-map texel are mixed by their weights / 255 (factors
 at Material_Physics +0x20 friction_factor, +0x24 fluid_friction_factor, +0x28
@@ -161,30 +238,41 @@ game's value for a missing key [C]; "shipped" is the 1.035 file.
 | reference_speed / _factor | +0x88 / +0x8c | 20 / 0.001 | 20 / 0.001 | speed compensation |
 | halfpipe_reference_speed / _factor | +0x90 / +0x94 | 16 / 0.002 | 16 / 0.002 | the same on halfpipes |
 | canting_damping_start_speed / end / max_canting_damping | +0x98 / +0x9c / +0xa0 | 17 / 35 / 0.15 | 17 / 60 / 0.15 | grip falloff |
+| squat_control_factor / squat_speed_limit | +0x7c / +0x80 | 0.4 / 12 | | steering while crouched / crouch from this speed |
 | start_height | +0xb0 | 1.65 | 1.1 | origin above the ground at a reset |
+| landing_reacting_time / _prediction_offset | +0xb4 / +0xb8 | 0.5 / 0.8 | | landing target prediction |
+| landing_start_height | +0xc4 | 5 | 2.8 | predict from this clearance up |
+| fall_impulse_limit / tumble_impulse_limit | +0xf8 / +0x140 | 700 / 200 | | landing impact: fall / stumble |
 | fall_friction_factor_fluid / _norm | +0x100 / +0x104 | 10 / 6 | 7.5 / 8 | ground friction, fallen |
 | spin_scale / flip_scale | +0x118 / +0x11c | 1 / 2.5 | 1 / 2.5 | take-off angular impulses |
+| jump_init_magnitude_factor / jump_max_load_time | +0x120 / +0x124 | 0.6 / 2 | 0.4 / 0.85 | jump power from the charge time |
 | jump_move_time_len / jump_move_up | +0x128 / +0x12c | 0.04 / 0.3 | 0.04 / 0.3 | jump push |
+| start_push_speed_limit / start_push_impulse_speed | +0x138 / +0x13c | 2.5 / 4.5 | 9.7 / 5.5 | push off when slow |
 
 `plrcnf.txt` (Data/Characters/<rider>, Player_Config at +0x200, reader FUN_1008ff20): fluid_friction_coeff
 +0x34 (default 3, shipped 3), mass +0x58 (default 70; shipped 50, 55 or 60 per rider), max_jump_impulse
 +0x6c (default 450; shipped 250 to 350). `boardcnf.txt` (board config at +0x1f4, reader FUN_1007b780):
 norm_friction_scale, dir_friction_scale, speed_compesation_scale (sic), all 1 in every shipped board.
 
-Hard-coded [C]: dt 0.01, g 9.81, |L| limit 2 m, contact blend 0.2 / 0.8, contact skin 0.1 and depth clamp
-0.2, trick-input threshold 0.05, contact-point smoothing 0.25.
+Hard-coded [C]: dt 0.01, g 9.81, |L| limit 2 m, contact blend 0.2 / 0.8 (position and forward), down
+blend 0.005, lean 0.65, contact skin 0.1, skin stiffness 10, depth clamp 0.2, normal agreement 0.95,
+trick-input threshold 0.05, contact-point smoothing 0.25, spin damping 0.95 ground / 0.9954 air, air
+righting 0.05 m and 0.99 (halfpipe 0.15 and 0.975), landing loss floor 0.1, impact weights 0.7 and
+0.4 / 0.6, impact scale 60, acceleration filter 0.02.
 
-## Phase 1 in the engine
+## In the engine
 
-`physics::RigidBody` follows the game's body exactly (integrate, repose, momentum size, impulses, clamp,
-Gram-Schmidt). `physics::RiderPhysics::step` runs steps 1, 4, 6 and 7 as above with the
-`RiderInput` the caller gives (steer, canting, squat, fallen, trick spin), and a **stand-in ground
-contact** [I] for steps 9 and 10: one contact point `rideHeight` below the origin, pushed out along the
-terrain normal, the body moved 80 % of the way (0.2 / 0.8 blend) and reposed, so the speed held in P is
-kept and its direction follows the surface. The board points, their pose-driven positions, the
-rotation from the points, the halfpipe code, object collisions, jumps, falls and steering torques are
-later phases. `LevelGround` reads the level's B-spline terrain and material map; the tuning structs read
-the four config files with the game's defaults.
+`physics::RigidBody` follows the game's body exactly (integrate, repose with the angular part, momentum
+size, impulses, clamp, Gram-Schmidt). `physics::RiderPhysics::step` runs steps 1, 2, 4, 6, 7, 9, 10, 11
+and 12's snapshot as above with the `RiderInput` the caller gives (steer, canting, updown, squat,
+fallen, trick spin, air control, jump push, jump power, spin, flip). The caller sets the board frame
+from the pose each tick (`setBoardFrame`; without one the default frame puts the board points
+`rideHeight` under the origin). Not modelled: object collisions and resting contact (steps 8 and 9's
+FUN_1009cc30), the halfpipe code (step 5), the rock fall, the nose-only / tail-only edge corrections of
+a riding rider (FUN_10092de0, a small push against the motion when one end touches) and the cheat force.
+`physics::Controller` is the request state machine and the keyboard device (below). `LevelGround`
+reads the level's B-spline terrain and material map; the tuning structs read the four config files
+with the game's defaults.
 
 ## Validation against the replays
 
@@ -213,13 +301,43 @@ hit after which the drag is air_fluid_friction_coeff_fall (fallen). Halfpipe fli
 to a metre: the halfpipe code (step 5) is not modelled.
 
 **Straight runs on the snow:** 118 windows of 1 s on the Tracks courses (on the ground throughout, canting
-below 0.02, heading change below 2 degrees, speed above 5 m/s), started from the recorded state with the
-recorded rotation fed in each tick and the crouch flag taken from the pose (blend towards canting_squat
-above 0.5; crouched in nearly all such windows). Position error after 1 s: median 0.15 m, p90 0.46 m;
-speed error median 0.22 m/s, p90 0.83 m/s, against a recorded speed change of 1.26 m/s (median). The
-simulation runs about 0.1 m/s fast on average. Without the crouch flag it runs 0.36 m/s slow; without
-grip the position error doubles. This is consistent with the force model; the residual is the stand-in
-contact, the unknown steering input and the display offsets [I].
+below 0.02, heading change below 2 degrees, speed above 5 m/s), started from the recorded state, the
+crouch flag taken from the pose (blend towards canting_squat above 0.5; crouched in nearly all such
+windows).
+
+| | Phase 1 (stand-in point, recorded rotation fed in) | Phase 2 (board points, free rotation) |
+|---|---|---|
+| position after 1 s, median / p75 / p90 / p95 / max | 0.15 / 0.27 / 0.46 / 0.71 / 4.2 m | 0.21 / 0.37 / 0.65 / 0.99 / 7.5 m |
+| per tick median / p95 | 0.05 / 0.41 m | 0.13 / 0.65 m |
+| speed after 1 s, median / p90 | 0.22 / 0.83 m/s | 0.26 / 0.97 m/s |
+| mean signed speed error | +0.11 m/s | +0.02 m/s |
+| heading after 1 s, median / p90 | (fed in) | 1.7 / 4.7 degrees |
+
+Phase 2 feeds the board frame from the recorded pose (blend, leg IK with the recorded amounts, mirror,
+board from the feet) and steer = 2 * control, and lets the contact build the rotation. The comparison
+is not like for like: phase 1 took the recorded rotation every tick and a ride height fitted to the
+first frame, phase 2 has to keep the body on the slope itself. The speed bias is gone; the position
+median is 6 cm worse, mostly from the body sitting a few centimetres lower than the recording (the
+recorded position has display offsets; the windows start with the board points at the recorded height,
+not at the skin) [I]. Variants tried: the default board frame instead of the pose: 0.33 m; the pose
+without leg IK: 0.23 m (p95 0.83 m, max 2.2 m); the recorded rotation fed in on top of the board
+points: 0.58 m (the pose rebuild and a forced rotation fight each other).
+
+**Rotations** (`physics: rotations ...`): 1117 Tracks flights of 0.2 s or more, started 6 ticks after
+take-off from the recorded rotation and the spin of the next frame (w from (R_(i+1) - R_i) / dt R_i^T),
+no input, to the last airborne frame:
+
+| Model | Error at landing median / p75 / p90 |
+|---|---|
+| free rigid body (L constant) | 5.5 / 20.3 / 39.9 degrees |
+| the game's air step (damping 0.9954, righting) | 4.2 / 14.7 / 29.6 degrees (per tick median 0.55) |
+
+The recorded rotation changes by 7.7 degrees (median, p90 33) over these flights. 364 of 1117 end more
+than 10 degrees off: there the air control or the take-off spin and flip must act, which the replay does
+not record. On the snow, 330 windows of 0.5 s that turn by 5 degrees or more (median 7.9): heading error
+3.4 / 4.6 / 6.8 degrees (median / p75 / p90) with steer = 2 * control, 3.5 / 5.0 / 8.4 without
+steering; -1 times or 2 times the steering are both worse, so the sign and size of the turning torque
+fit [C, data], but most of a half-second turn is the spin the window starts with.
 
 ## The Alpine ramp run-out (Alpine/RAMP/Easy guide)
 
@@ -245,8 +363,8 @@ guide's depth and the stale object heights.
   a different rider config, or a recording from an older build?
 - The halfpipe branch (hjf_* keys, the halfpipe flag at +0x174 of the global object) and the halfpipe
   flights.
-- The board contact points (table 0x101c2548, the bone they hang on) and FUN_1009cc30 (resting contact,
-  23 KB) in detail; the rotation built from the points.
-- The inertia diagonal at reset; the turning torque; where the ice_* keys are used.
-- The steer input is not recorded in replays, so steering can only be validated in a later phase from
-  the recorded rotation.
+- FUN_1009cc30 (resting contact on objects, 23 KB) and the object collisions; the nose-only / tail-only
+  edge corrections; where the ice_* keys are used.
+- The trick-state air-control factor (request +0x9c .. +0xa8) and the trick code that sets spin and flip
+  in the air.
+- The 4 to 6 cm the simulated body sits under the recorded position on the snow.

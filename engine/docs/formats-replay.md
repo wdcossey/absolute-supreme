@@ -57,7 +57,7 @@ appended by FUN_1009e8f0 [C].
 | 0x60 | f32 | right leg IK amount | [C] |
 | 0x64 | u8 | mirrored | switch stance: the pose is mirrored with `Flip_Output_Z` [C] |
 | 0x65 | u8[3] | padding | whatever was in memory |
-| 0x68 | f32 | control value | request object +0x28 (FUN_10096cf0). Values -0.5..0.5, mostly 0, ±0.1, ±0.2, ±0.25, ±0.5 [C for the source; I: a steering / lean input]. Not read by playback that we found |
+| 0x68 | f32 | control value | request object +0x28 (FUN_10096cf0): the canting value, **half the steering input** (the controller FUN_10095f40 sets +0x28 = +0x24 * 0.5) [C]. Values -0.5..0.5, mostly 0, ±0.1 / ±0.2 (crouched: steering times squat_control_factor 0.4), ±0.25 (a full turn), ±0.5 (a full turn with sharpen held). Not read by playback that we found |
 | 0x6c | u8 | airborne | player +0x370 (FUN_1009be20), the flag the morph states read as "airborne" [C for the source]. Ghost_Player returns it from vtable slot 9 [C]. Set while the rider is in the air: per file the pelvis is a median 1.1 to 14.4 units above the snow when it is set and 0.50 to 0.75 when not [I] |
 
 Not stored: animation tick or time (the frame index is the time), velocity, trick ids or scores,
@@ -111,8 +111,6 @@ rotation (smoother when slowed down; at most one tick from the game's).
 
 ## Open questions
 
-- The meaning of the control value at +0x68 (which request field +0x28 is). The physics reads request
-  +0x28 as the canting (edge) angle of the edge grip ([physics.md](physics.md)).
 - Whether anything reads +0x68 during playback (the HUD, sound, the trackside replay cameras).
 - Replay cameras (`Replay_Controller`, trackside `Camera` objects) are not decoded; the viewer uses a
   simple chase camera.

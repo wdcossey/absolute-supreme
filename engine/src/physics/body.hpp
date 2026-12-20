@@ -6,7 +6,8 @@
 // setMomentumMagnitude, which is what the next tick then reads).
 //
 // One integration step (semi-implicit Euler, forces through the centre of mass, no torque):
-//   P += F dt;  v = P / m;  w = R I^-1 R^T L;  x += v dt;  R += dt [w]x R
+//   P += F dt;  v = P / m;  a = F / m;  w = R I^-1 R^T L;  x += v dt;  R += dt [w]x R
+// Torques reach the body as changes of L (addAngularMomentum), as in the game.
 #include <span>
 
 #include "anim/math.hpp"
@@ -30,10 +31,10 @@ class RigidBody {
   // FUN_10015810: puts back the state from before the last integrate.
   void undo();
 
-  // FUN_10015dc0 (linear part): places the body at x after the last integrate and derives the
-  // velocity from the move since the state before it, v = (x - x_before) / dt_last; P keeps the
-  // magnitude it had and takes the new direction. The rotation is set as given (its angular velocity
-  // is not derived here: phase 1 does not simulate rotation).
+  // FUN_10015dc0: places the body after the last integrate and derives the motion from the change
+  // since the state before it: v = (x - x_before) / dt_last, a = (m v - P_before) / (m dt_last); P keeps
+  // the magnitude it had and takes the new direction. The angular velocity comes from the rotation
+  // change, w = vee((R - R_before) / dt_last * R^T), and L = R I R^T w.
   void setPose(Vec3 position, const Mat3& rotation);
 
   // FUN_100161f0: scales P to the given magnitude (kg m/s); nothing when P is about zero. v is left
@@ -43,6 +44,12 @@ class RigidBody {
   void addImpulse(Vec3 impulse);
   // FUN_10016170: adds angular momentum; updates w.
   void addAngularMomentum(Vec3 l);
+  // Sets L (the game scales and blends +0xbc directly); updates w.
+  void setAngularMomentum(Vec3 l);
+  // Sets the angular velocity (and L = R I R^T w), for starting a body from recorded motion.
+  void setAngularVelocity(Vec3 w);
+  // P *= s (the landing scales +0xb0 directly). v is left as it was.
+  void scaleMomentum(float s);
   // FUN_100162a0: limits the length of L (the game passes 2 * mass).
   void clampAngularMomentum(float limit);
   // M3x3_Gram_Schmidt on the rotation (done once per tick in the game's snapshot).
@@ -56,9 +63,17 @@ class RigidBody {
   const Vec3& angularMomentum() const noexcept { return l_; }
   const Vec3& velocity() const noexcept { return v_; }
   const Vec3& angularVelocity() const noexcept { return w_; }
+  const Vec3& acceleration() const noexcept { return a_; }  // +0x18
+  const Vec3& inertia() const noexcept { return inertia_; }  // model-space diagonal
   float lastDt() const noexcept { return lastDt_; }
 
   void setPosition(Vec3 x) noexcept { x_ = x; }
+  // Moves the body and the remembered previous position together (the jump push: the move does not
+  // show up as velocity in the next setPose).
+  void shift(Vec3 d) noexcept {
+    x_ = x_ + d;
+    savedX_ = savedX_ + d;
+  }
   void setRotation(const Mat3& r) noexcept { r_ = r; }
 
  private:
@@ -66,7 +81,7 @@ class RigidBody {
 
   float mass_ = 1.0f, inverseMass_ = 1.0f;
   Vec3 inertia_{1.0f, 1.0f, 1.0f}, inverseInertia_{1.0f, 1.0f, 1.0f};  // model-space diagonals
-  Vec3 x_, p_, l_, v_, w_;
+  Vec3 x_, p_, l_, v_, w_, a_;
   Mat3 r_;
   float lastDt_ = 0.01f;
   // Before the last integrate (+0xd0 ... +0x164).
