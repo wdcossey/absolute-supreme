@@ -156,12 +156,10 @@ Enter, F1/F2 camera, E in debug mode) and F10 (Windows' menu key).
 
 A change made with a hotkey lasts until the game exits (`Supreme.ini` is not written).
 
-**`--set Renderer.Key=Value` does not reach the driver yet.** Supreme.asi keeps `--set` overrides in
-memory for its own settings reader; nothing is written to disk, and its CreateFile redirects only cover
-the game's modules, so the driver's GetPrivateProfileString on `Supreme.ini` sees the file as it is. The
-simplest route is the environment: for each `renderer.*` override, Supreme.asi would call
-`SetEnvironmentVariableA("SRDD_" + KEY, value)` at start-up (before `sr.dll` loads the driver), and the
-driver already reads those. About five lines in `supreme-asi/src/cmdline.cpp`; not done here.
+**`--set Renderer.Key=Value` works for one launch** (e.g. `--set Renderer.Overlay=stats`). Supreme.asi
+keeps `--set` overrides in memory and doesn't write `Supreme.ini`, so for each `renderer.*` override it
+sets `SRDD_<KEY>` in the process environment at start-up, before `sr.dll` loads the driver. The driver
+lets those win over the file.
 
 ## Building and testing
 

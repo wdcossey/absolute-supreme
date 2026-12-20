@@ -185,6 +185,13 @@ const std::vector<Flag>& flags() {
          if (dot == std::string::npos || eq == std::string::npos || dot > eq) return false;
          o.ini[lower(v.substr(0, eq))] = v.substr(eq + 1);
          o.applied.push_back("Supreme.ini: " + v);
+         // [Renderer] belongs to our srDD driver, which reads Supreme.ini from disk itself; hand it
+         // the override as SRDD_<KEY> (the driver lets these environment variables win).
+         if (lower(v.substr(0, dot)) == "renderer") {
+           std::string name = "SRDD_" + v.substr(dot + 1, eq - dot - 1);
+           for (char& c : name) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+           SetEnvironmentVariableA(name.c_str(), v.substr(eq + 1).c_str());
+         }
          return true;
        }},
       {"--log", false, "--log / --no-log       Write Supreme.log",
