@@ -152,6 +152,7 @@ Enter, F1/F2 camera, E in debug mode) and F10 (Windows' menu key).
 | F8 | VSync: on -> mailbox -> off -> on (the swapchain is rebuilt at that flip) |
 | F9 | Overlay: off -> fps -> graph -> stats -> off |
 | F11 | Wireframe on / off |
+| F12 | Screenshot: the finished game frame (the resolved frame buffer at the game's resolution, without the overlay) as `screenshots\supreme_YYYYMMDD_HHMMSS.png` next to the exe |
 
 A change made with a hotkey lasts until the game exits (`Supreme.ini` is not written).
 
@@ -177,7 +178,8 @@ builds; the SPIR-V is embedded in the DLL. The first configure and build take a 
 The DLL imports only `KERNEL32` and `USER32`. `-DSRDD_BACKEND_VULKAN=OFF` builds the core alone.
 
 `tests/core_tests.cpp` (`srdd_core_tests.exe`, ctest `srdd_core`) checks the core alone: settings parsing
-and loading (bad values, the ini and the environment), the overlay font and layout.
+and loading (bad values, the ini and the environment), the overlay font and layout, and the PNG encoder
+(CRC-32 and Adler-32 check values, a round trip through its stored deflate blocks).
 
 `tests/harness.cpp` (`srdd_harness.exe`) loads a driver DLL the way `sr.dll` does. The driver name is
 taken from the file name (`srDD_<name>.dll`), and ctest runs the same two tests for every back end

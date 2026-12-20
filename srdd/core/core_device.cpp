@@ -7,6 +7,7 @@
 
 #include "config.hpp"
 #include "log.hpp"
+#include "png.hpp"
 #include "status.hpp"
 #include "texture_rules.hpp"
 
@@ -210,11 +211,29 @@ bool CoreDevice::hotkey(const std::string& name) {
     VLOG("hotkey F11: Wireframe %d%s", c.wireframe ? 1 : 0,
          backend_->caps().fillModeNonSolid ? "" : " (this GPU has no line fill mode: no effect)");
   } else if (name == "F12") {
-    VLOG("hotkey F12: screenshot (not available yet)");
+    screenshotPending_ = true;  // the frame being drawn, at its flip
   } else {
     return false;
   }
   return true;
+}
+
+// The finished game frame (the resolved frame buffer, without the overlay) as a PNG next to the exe.
+void CoreDevice::takeScreenshot() {
+  screenshotPending_ = false;
+  if (!readBack() || !readback_.colour) {
+    VLOG("hotkey F12: screenshot failed (no read-back)");
+    return;
+  }
+  std::vector<uint32_t> rgba(static_cast<size_t>(open_.width) * open_.height);
+  memcpy(rgba.data(), readback_.colour, rgba.size() * 4);
+  const std::wstring path = saveScreenshot(rgba.data(), open_.width, open_.height);
+  if (path.empty()) {
+    VLOG("hotkey F12: screenshot failed (could not write screenshots\\*.png next to the exe)");
+  } else {
+    VLOG("hotkey F12: screenshot %lux%lu saved to %ls", open_.width, open_.height, path.c_str());
+  }
+  lastScreenshot_ = path;
 }
 
 bool CoreDevice::captureFrame(std::vector<uint32_t>& rgba, uint32_t& width, uint32_t& height) {
@@ -239,6 +258,11 @@ CoreDevice* CoreDevice::newest() {
 std::string CoreDevice::query(const std::string& key) const {
   if (key == "samples") return std::to_string(windowOpen_ ? samples_ : 0);
   if (key == "VSync") return vsyncName(config().vsync);
+  if (key == "lastScreenshot") {
+    char narrow[MAX_PATH * 2] = {};
+    WideCharToMultiByte(CP_UTF8, 0, lastScreenshot_.c_str(), -1, narrow, sizeof(narrow), nullptr, nullptr);
+    return narrow;
+  }
   if (key == "Overlay") return overlayName(config().overlay);
   if (key == "Wireframe") return config().wireframe ? "1" : "0";
   if (key == "foreground") return hwnd_ && GetForegroundWindow() == GetAncestor(hwnd_, GA_ROOT) ? "1" : "0";
@@ -591,6 +615,7 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
   }
   if (!windowOpen_) return;
   pollHotkeys();
+  if (screenshotPending_) takeScreenshot();
   backend_->setPresentMode(presentMode());
   overlay_.frame();
   updateOverlay();

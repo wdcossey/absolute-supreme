@@ -152,6 +152,9 @@ class CoreDevice final : public Device {
   unsigned long drawsAtFlip_ = 0, trianglesAtFlip_ = 0, uploadsAtFlip_ = 0;
   size_t pipelinesAtFlip_ = 0;
   bool keyDown_[4] = {};  // F8, F9, F11, F12 at the last poll
+  bool screenshotPending_ = false;  // F12: saved at the next flip, before it presents
+  void takeScreenshot();
+  std::wstring lastScreenshot_;
 
   // State from sr.dll
   ClearValues clear_ = {};

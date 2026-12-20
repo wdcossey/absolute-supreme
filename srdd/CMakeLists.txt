@@ -22,6 +22,7 @@ set(SRDD_DEFINES WIN32_LEAN_AND_MEAN NOMINMAX)
 add_library(srdd_core STATIC
   core/config.cpp
   core/overlay.cpp
+  core/png.cpp
   core/core_device.cpp
   core/exports.cpp
   core/log.cpp

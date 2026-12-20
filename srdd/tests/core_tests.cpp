@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@
 #include "config.hpp"
 #include "font8x8.hpp"
 #include "overlay.hpp"
+#include "png.hpp"
 
 namespace srdd {
 const BackendInfo kBackendInfo = {"CoreTests", "none", 0, "0"};  // the log's name (srDD_CoreTests.log)
@@ -133,11 +135,83 @@ void overlayTests() {
   check(maxX < 960 && maxY < 540 && bigX > maxX * 1.9f, "the stats panel stays in the top-left quarter at 1080p and doubles at 2160p");
 }
 
+uint32_t be32(const uint8_t* p) {
+  return static_cast<uint32_t>(p[0]) << 24 | static_cast<uint32_t>(p[1]) << 16 | static_cast<uint32_t>(p[2]) << 8 | p[3];
+}
+
+// Reads back what encodePng wrote: chunk CRCs, the header, the stored deflate blocks and Adler-32.
+bool decodeStoredPng(const std::vector<uint8_t>& png, uint32_t& width, uint32_t& height, std::vector<uint8_t>& raw, int& blocks) {
+  static const uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+  if (png.size() < 8 || memcmp(png.data(), kSignature, 8) != 0) return false;
+  std::vector<uint8_t> z;
+  bool header = false, end = false;
+  for (size_t p = 8; p + 12 <= png.size() && !end;) {
+    const uint32_t size = be32(&png[p]);
+    if (p + 12 + size > png.size()) return false;
+    const uint8_t* type = &png[p + 4];
+    if (srdd::crc32(type, size + 4) != be32(&png[p + 8 + size])) return false;
+    if (memcmp(type, "IHDR", 4) == 0) {
+      width = be32(type + 4);
+      height = be32(type + 8);
+      header = type[12] == 8 && type[13] == 2;
+    } else if (memcmp(type, "IDAT", 4) == 0) {
+      z.insert(z.end(), type + 4, type + 4 + size);
+    } else if (memcmp(type, "IEND", 4) == 0) {
+      end = true;
+    }
+    p += 12 + size;
+  }
+  if (!header || !end || z.size() < 6 || z[0] != 0x78 || (z[0] * 256 + z[1]) % 31 != 0) return false;
+  raw.clear();
+  blocks = 0;
+  size_t p = 2;
+  for (bool last = false; !last;) {
+    if (p + 5 > z.size() || (z[p] & 6) != 0) return false;  // stored blocks only
+    last = z[p] & 1;
+    const uint32_t n = z[p + 1] | z[p + 2] << 8, check = z[p + 3] | z[p + 4] << 8;
+    if ((n ^ 0xffff) != check || p + 5 + n > z.size()) return false;
+    raw.insert(raw.end(), z.begin() + static_cast<ptrdiff_t>(p + 5), z.begin() + static_cast<ptrdiff_t>(p + 5 + n));
+    p += 5 + n;
+    ++blocks;
+  }
+  return p + 4 == z.size() && be32(&z[p]) == srdd::adler32(raw.data(), raw.size());
+}
+
+void pngTests() {
+  printf("png\n");
+  const uint8_t digits[] = "123456789";
+  const uint8_t wiki[] = "Wikipedia";
+  check(srdd::crc32(digits, 9) == 0xcbf43926u && srdd::adler32(wiki, 9) == 0x11e60398u, "CRC-32 and Adler-32 check values");
+  const uint32_t small[6] = {0xff0000ffu, 0xff00ff00u, 0xffff0000u, 0x00ffffffu, 0xff000000u, 0xff804020u};
+  std::vector<uint8_t> png, raw;
+  srdd::encodePng(small, 3, 2, png);
+  uint32_t w = 0, h = 0;
+  int blocks = 0;
+  const bool ok = decodeStoredPng(png, w, h, raw, blocks);
+  const uint8_t expected[] = {0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 255, 255, 255, 0, 0, 0, 0x20, 0x40, 0x80};
+  check(ok && w == 3 && h == 2 && raw.size() == sizeof(expected) && memcmp(raw.data(), expected, sizeof(expected)) == 0,
+        "a 3x2 image: chunks, CRCs, header, rows with filter 0 and RGB (alpha dropped), Adler-32");
+  std::vector<uint32_t> big(300 * 200);
+  for (size_t i = 0; i < big.size(); ++i) big[i] = static_cast<uint32_t>(i * 2654435761u);
+  srdd::encodePng(big.data(), 300, 200, png);
+  const bool bigOk = decodeStoredPng(png, w, h, raw, blocks);
+  bool same = bigOk && raw.size() == 200 * (1 + 300 * 3);
+  for (size_t y = 0; same && y < 200; ++y) {
+    for (size_t x = 0; x < 300 && same; ++x) {
+      const uint32_t p = big[y * 300 + x];
+      const uint8_t* q = &raw[y * 901 + 1 + x * 3];
+      same = q[0] == (p & 0xff) && q[1] == (p >> 8 & 0xff) && q[2] == (p >> 16 & 0xff);
+    }
+  }
+  check(same && blocks == 3, "a 300x200 image over several stored blocks round-trips");
+}
+
 }  // namespace
 
 int main() {
   configTests();
   overlayTests();
+  pngTests();
   printf("%d passed, %d failed\n", g_passed, g_failed);
   return g_failed ? 1 : 0;
 }

@@ -347,6 +347,36 @@ void hotkeyTests() {
   check(!setOption("Hotkey", "F10"), "F10 is not a hotkey (Windows' menu key)");
 }
 
+// F12: the next flip saves the frame (the resolved frame buffer) as a PNG in screenshots\ next to the exe.
+void screenshotTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  Painter p(device, open, hwnd);
+  const std::string before = query("lastScreenshot");
+  setOption("Hotkey", "F12");
+  p.begin(1.0f, 0.5f, 0.25f);
+  p.end();
+  device->flipFrame(nullptr, nullptr, 0);
+  const std::string path = query("lastScreenshot");
+  std::vector<unsigned char> head(33);
+  size_t size = 0;
+  FILE* f = nullptr;
+  if (!path.empty() && path != before && fopen_s(&f, path.c_str(), "rb") == 0 && f) {
+    size = fread(head.data(), 1, head.size(), f);
+    fseek(f, 0, SEEK_END);
+    size = static_cast<size_t>(ftell(f));
+    fclose(f);
+  }
+  const bool png = size > 33 && head[0] == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G' &&
+                   (head[16] << 24 | head[17] << 16 | head[18] << 8 | head[19]) == static_cast<int>(open.width) &&
+                   (head[20] << 24 | head[21] << 16 | head[22] << 8 | head[23]) == static_cast<int>(open.height);
+  check(png && size > static_cast<size_t>(open.width) * open.height * 3, "F12 saved a %lux%lu PNG (%zu bytes)", open.width,
+        open.height, size);
+  char keep[8] = {};
+  if (!path.empty() && !GetEnvironmentVariableA("SRDD_KEEP_SCREENSHOT", keep, sizeof(keep))) {
+    DeleteFileA(path.c_str());
+    RemoveDirectoryA(path.substr(0, path.find_last_of('\\')).c_str());  // only if empty
+  }
+}
+
 }  // namespace
 
 void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
@@ -361,6 +391,7 @@ void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
   overlayTests(device, open, hwnd);
   wireframeTests(device, open, hwnd);
   hotkeyTests();
+  screenshotTests(device, open, hwnd);
 }
 
 }  // namespace harness
