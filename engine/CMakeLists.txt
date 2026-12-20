@@ -46,7 +46,7 @@ supreme_warnings(supreme_core)
 # SUPREME_TEST_LIBS. This keeps modules independent of each other's build edits.
 set(SUPREME_TEST_SOURCES "")
 set(SUPREME_TEST_LIBS "")
-foreach(module level model anim render replay)
+foreach(module level model anim render replay physics)
   if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/module.cmake)
     include(${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/module.cmake)
   endif()

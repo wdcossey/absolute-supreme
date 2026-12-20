@@ -105,13 +105,14 @@ rotation (smoother when slowed down; at most one tick from the game's).
 - On the snow (airborne flag clear) the pelvis rides 0.26 to 1.45 units above our terrain for 90% of
   the frames (5th to 95th percentile per file), median 0.50 to 0.75, in 60 of 61 files. **Exception:** Alpine/RAMP/Easy guide.dat: after the landing (frame ~1750 on)
   the rider runs out on a flat at y = 144.5, up to 32 units below our terrain, which is flat at 112.8
-  there. The ground the game uses there is not the one our level loader builds (open; possibly an
-  object surface or a height clip we do not know about).
+  there. The game builds the same terrain as our loader; the height map is clipped there, and the
+  guide and the objects on that flat were placed on an older, deeper run-out, so in the game too the
+  guide rides under the snow there [I] (details in [physics.md](physics.md#the-alpine-ramp-run-out-alpineramp-easy-guide)).
 
 ## Open questions
 
-- The meaning of the control value at +0x68 (which request field +0x28 is).
+- The meaning of the control value at +0x68 (which request field +0x28 is). The physics reads request
+  +0x28 as the canting (edge) angle of the edge grip ([physics.md](physics.md)).
 - Whether anything reads +0x68 during playback (the HUD, sound, the trackside replay cameras).
-- What the run-out of the Alpine ramp stands on (see above).
 - Replay cameras (`Replay_Controller`, trackside `Camera` objects) are not decoded; the viewer uses a
   simple chase camera.

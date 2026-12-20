@@ -14,7 +14,8 @@ C++20, SDL3 and OpenGL 3.3. Builds on Windows, Linux and macOS.
 | 2. Track viewer | working: B-spline terrain with blended ground materials and baked shadows, placed objects with their meshes and textures, environment-cube sky, AI paths, fences, markers; every environment loads |
 | 3. Rider animation | in progress: skeleton, sequences, pose blending and all 11 morph states decoded and tested (`src/anim`), leg IK (feet adapting to terrain, board edge and powder); the viewer shows any rider skinned on its board at the start, riding or playing a trick |
 | 4. Replay playback | working: every shipped `Replay_N.dat` / `Guide.dat` (61 files) loads; the viewer plays them on the course with the recorded pose, leg IK and interpolation like the game's Ghost_Player, chase camera ([format](docs/formats-replay.md)) |
-| 5. Physics, tricks, AI, sound, menus | later |
+| 5. Player physics | phase 1: the game's rigid body and per-tick forces (gravity, air drag, snow friction, edge grip, speed compensation) decoded and implemented (`src/physics`, [notes](docs/physics.md)); flights match the replays to 1.5 mm at landing (median over 1,476 track flights); ground contact is a stand-in, no steering, jumps or tricks yet |
+| 6. Tricks, AI, sound, menus | later |
 
 ## Build
 
@@ -71,6 +72,7 @@ The `[data]` tests run every loader over every shipped file of its type and must
 | `src/level` | level discovery and loading: terrain B-spline, shadow and material maps, ground materials, placed objects, lighting, AI paths |
 | `src/model` | `.hx` meshes, `.skn` skins, trimesh configs, material lists, object classes, texture search order |
 | `src/anim` | rider skeletons (`.skl`), sequence sampling and blending, the morph state machine, trick table, leg IK, whole riders (mesh + skin + board, `character.hpp`) |
+| `src/physics` | the rider's rigid body and physics tick: forces, tuning from plrgencnf / plrcnf / boardcnf / materials, a ground on the level terrain ([notes](docs/physics.md)) |
 | `src/replay` | replay / Guide files (`Replay_N.dat`, `Guide.dat`): loader, sampling between ticks, the drawn pose ([format](docs/formats-replay.md)) |
 | `src/render` | OpenGL loader, shader programs, math, the game-to-GL coordinate change |
 | `src/viewer` | the SDL3 track viewer (terrain, objects, sky, overlays) |
