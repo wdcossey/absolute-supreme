@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "shader_state.hpp"
 #include "srdd.hpp"
@@ -55,6 +56,14 @@ struct BackendCaps {
   bool fillModeNonSolid = false;       // setPolygonMode points / lines
   uint32_t sampleCounts = 1;           // MSAA sample counts the frame buffer can have, a bit per count (1 | 2 | 4 | 8 ...)
   float maxAnisotropy = 1.0f;          // 1 = no anisotropic filtering
+};
+
+// The overlay (FPS, frame times, stats): a triangle list in window (swapchain) pixels, top-left origin,
+// textured from the font atlas (overlayAtlas in overlay.hpp; u, v in 0..1) and multiplied by rgba
+// (R in the low byte). The back end draws it over each presented image, after the game frame.
+struct OverlayVertex {
+  float x, y, u, v;
+  uint32_t rgba;
 };
 
 // How frames are presented: FIFO waits for the vertical blank (vsync), MAILBOX replaces the waiting
@@ -135,6 +144,14 @@ class Backend {
   virtual bool present(const Scissor* dst, const Scissor* src, K count) = 0;
   // Takes effect at the next present (the swapchain is rebuilt if the mode changes).
   virtual void setPresentMode(PresentMode mode) = 0;
+  // The size of what present draws into (the swapchain), or false while there is none (minimised).
+  virtual bool windowExtent(uint32_t& width, uint32_t& height) const = 0;
+  // Drawn at every present until replaced; count 0 turns it off. The vertices are copied.
+  virtual void setOverlay(const OverlayVertex* vertices, uint32_t count) = 0;
+  // Debug capture of the next presented image (overlay included), RGBA8 rows top first. armCapture asks
+  // for one; takeCapture hands it over once a present has made it.
+  virtual void armCapture() = 0;
+  virtual bool takeCapture(std::vector<uint32_t>& rgba, uint32_t& width, uint32_t& height) = 0;
   // A clear of colour and/or depth (nullptr = leave it) limited to rect.
   virtual void clear(const Rect& rect, const float* rgba, const float* depth) = 0;
   // Sets up a draw and returns room for its vertices (and u32 indices if indices > 0); the core fills

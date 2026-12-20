@@ -9,4 +9,5 @@ EXPORTS
   srDDGetLastStatus
   srDDSetOption
   srDDQuery
+  srDDCaptureFrame
   srDD@SRDD_NAME@GetLastError=srDDGetLastStatus

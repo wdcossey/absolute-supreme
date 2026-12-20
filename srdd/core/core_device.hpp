@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "backend.hpp"
+#include "overlay.hpp"
 #include "srdd.hpp"
 
 namespace srdd {
@@ -73,6 +74,8 @@ class CoreDevice final : public Device {
   static CoreDevice* newest();
   // srDDQuery: settings in effect (e.g. "samples"), then whatever the back end answers.
   std::string query(const std::string& key) const;
+  // srDDCaptureFrame: the last presented image if one was captured (true), else asks for the next.
+  bool captureFrame(std::vector<uint32_t>& rgba, uint32_t& width, uint32_t& height);
 
  private:
   // A texture sr.dll knows: Texture::driverHandle (+0x68) points at one.
@@ -101,6 +104,7 @@ class CoreDevice final : public Device {
 
   bool drawState(K primitive, DrawState& out);
   PresentMode presentMode() const;  // from VSync and the game's swap interval
+  void updateOverlay();             // before each present
   bool readBack();
 
   CoreTexture* lookup(Texture* texture);  // the handle at +0x68, or nullptr (also for a stale one)
@@ -137,6 +141,12 @@ class CoreDevice final : public Device {
   unsigned long uploads_ = 0, subUploads_ = 0;  // textures created by bindTexture; texSubImage / texImage updates
   unsigned long long uploadedBytes_ = 0;
   Statistics stats_ = {};
+  // The overlay, and the counters at the previous flip (per-frame numbers)
+  Overlay overlay_;
+  std::vector<OverlayVertex> overlayVertices_;
+  bool overlayShown_ = false;
+  unsigned long drawsAtFlip_ = 0, trianglesAtFlip_ = 0, uploadsAtFlip_ = 0;
+  size_t pipelinesAtFlip_ = 0;
 
   // State from sr.dll
   ClearValues clear_ = {};

@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <string>
 
 #include "srdd.hpp"
@@ -18,6 +19,8 @@ using SetOptionFn = int(__cdecl*)(const char* key, const char* value);
 using QueryFn = int(__cdecl*)(const char* key, char* out, int size);
 extern SetOptionFn g_setOption;
 extern QueryFn g_query;
+using CaptureFn = int(__cdecl*)(uint32_t* pixels, int maxPixels, int* width, int* height);
+extern CaptureFn g_capture;  // srDDCaptureFrame: the presented image, overlay included
 bool setOption(const char* key, const char* value);
 std::string query(const char* key);  // the driver's log, srDD_<name>.log next to the DLL
 void check(bool ok, const char* format, ...);

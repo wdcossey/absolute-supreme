@@ -21,6 +21,7 @@ set(SRDD_DEFINES WIN32_LEAN_AND_MEAN NOMINMAX)
 # ---- The shared core: everything that does not depend on the graphics API ----
 add_library(srdd_core STATIC
   core/config.cpp
+  core/overlay.cpp
   core/core_device.cpp
   core/exports.cpp
   core/log.cpp
@@ -83,7 +84,7 @@ if(SRDD_BACKEND_VULKAN)
   set(CMAKE_COMPILE_WARNING_AS_ERROR ${SRDD_SAVED_WERROR})
 
   set(SRDD_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
-  set(SRDD_SHADERS srdd.vert srdd.frag fullscreen.vert depth_copy.frag)
+  set(SRDD_SHADERS srdd.vert srdd.frag fullscreen.vert depth_copy.frag overlay.vert overlay.frag)
   set(SRDD_SHADER_HEADERS)
   set(SRDD_SHADER_SOURCES)
   foreach(shader ${SRDD_SHADERS})
@@ -105,6 +106,7 @@ if(SRDD_BACKEND_VULKAN)
     vulkan/vulkan_backend.cpp
     vulkan/vulkan_draw.cpp
     vulkan/vulkan_texture.cpp
+    vulkan/vulkan_overlay.cpp
     vulkan/shaders.cpp
     vulkan/vk.cpp
     ${SRDD_SHADER_HEADERS}

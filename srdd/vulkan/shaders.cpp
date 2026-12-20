@@ -6,6 +6,8 @@ namespace {
 #include "srdd.frag.h"
 #include "fullscreen.vert.h"
 #include "depth_copy.frag.h"
+#include "overlay.vert.h"
+#include "overlay.frag.h"
 }  // namespace
 
 Code vertex() {
@@ -22,6 +24,14 @@ Code fullscreen() {
 
 Code depthCopy() {
   return {kSpirv_depth_copy_frag, sizeof(kSpirv_depth_copy_frag)};
+}
+
+Code overlayVertex() {
+  return {kSpirv_overlay_vert, sizeof(kSpirv_overlay_vert)};
+}
+
+Code overlayFragment() {
+  return {kSpirv_overlay_frag, sizeof(kSpirv_overlay_frag)};
 }
 
 }  // namespace srdd::shaders

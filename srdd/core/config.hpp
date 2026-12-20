@@ -7,12 +7,15 @@
 
 namespace srdd {
 
+enum class OverlayMode { Off, Fps, Graph, Stats };  // what the overlay shows (see overlay.hpp)
+
 enum class VSync { On, Off, Mailbox, Game };  // FIFO, IMMEDIATE, MAILBOX, the game's swap interval
 
 struct RendererConfig {
   uint32_t antiAliasing = 8;  // MSAA samples for the frame buffer: 0 (off), 2, 4, 8 (16 if the GPU has it); clamped to the device
   uint32_t anisotropy = 16;   // anisotropic filtering 0 (off) .. 16, clamped to the device; only where the game filters linearly
   VSync vsync = VSync::On;    // the game asks for swap interval 0 (uncapped), so the setting decides
+  OverlayMode overlay = OverlayMode::Off;
 };
 
 // The settings in use. Read from Supreme.ini on first use.
@@ -26,5 +29,6 @@ bool applyConfigValue(RendererConfig& config, const std::string& key, const std:
 std::string describeConfig(const RendererConfig& config);
 
 const char* vsyncName(VSync vsync);  // "on", "off", "mailbox", "game"
+const char* overlayName(OverlayMode mode);  // "off", "fps", "graph", "stats"
 
 }  // namespace srdd

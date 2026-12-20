@@ -418,6 +418,11 @@ bool VulkanBackend::createDeviceObjects() {
     VLOG("ERROR: could not create the helper shaders, layouts or sampler");
     return false;
   }
+  if (!createOverlayDevice()) {
+    setStatus(kStatusFailed, "could not create the overlay pipeline layout");
+    VLOG("ERROR: could not create the overlay shaders or layout");
+    return false;
+  }
   if (!createDefaultTexture()) {
     setStatus(kStatusFailed, "could not create the default texture");
     VLOG("ERROR: could not create the default texture");
@@ -432,6 +437,7 @@ void VulkanBackend::destroyDeviceObjects() {
   recording_ = false;
   inPass_ = false;
   completed(submitSerial_);
+  destroyOverlayDevice();
   const std::vector<TextureObject*> all(textures_.begin(), textures_.end());  // destroyTexture erases from the set
   for (TextureObject* t : all) destroyTextureNow(t);
   textures_.clear();
@@ -573,7 +579,8 @@ bool VulkanBackend::createSwapchain() {
   }
 
   VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-  if (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+  if (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;  // overlay
+  if (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;  // capture
   VkFormatProperties fp = {};
   vkGetPhysicalDeviceFormatProperties(physical_, chosen.format, &fp);
   const bool blit = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0;
@@ -619,6 +626,7 @@ bool VulkanBackend::createSwapchain() {
   format_ = chosen.format;
   extent_ = extent;
   blitToSwapchain_ = blit;
+  swapCopySource_ = (usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
   vkGetSwapchainImagesKHR(device_, swapchain_, &count, nullptr);
   images_.resize(count);
   vkGetSwapchainImagesKHR(device_, swapchain_, &count, images_.data());
@@ -627,6 +635,10 @@ bool VulkanBackend::createSwapchain() {
   for (VkSemaphore& s : presentReady_) {
     VkSemaphoreCreateInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     vkCreateSemaphore(device_, &si, nullptr, &s);
+  }
+  if (!(usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) || !createOverlayTargets()) {
+    destroyOverlayTargets();
+    VLOG("WARNING: no overlay on this swapchain (the images cannot be drawn into)");
   }
   VLOG("swapchain %ux%u, %u images, %s, %s%s (game buffer %lux%lu%s)", extent_.width, extent_.height, count,
        formatName(format_), presentModeName(presentMode_), blitToSwapchain_ ? "" : ", NO BLIT SUPPORT: frames are not shown",
@@ -641,6 +653,7 @@ void VulkanBackend::destroySwapchain() {
     if (s) vkDestroySemaphore(device_, s, nullptr);
   }
   presentReady_.clear();
+  destroyOverlayTargets();
   images_.clear();
   if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
   swapchain_ = VK_NULL_HANDLE;
@@ -1346,8 +1359,11 @@ bool VulkanBackend::acquireAndBlit(const Scissor* dst, const Scissor* src, K cou
   imageBarrier(cmd, colour_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
-  imageBarrier(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT,
-               0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+  if (!recordOverlay(cmd)) {
+    imageBarrier(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT,
+                 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+  }
+  recordCapture(cmd);
   return true;
 }
 
@@ -1409,8 +1425,10 @@ bool VulkanBackend::present(const Scissor* dst, const Scissor* src, K count) {
   bool presented = false;
   if (submitted && shown) {
     presentImage();
+    finishCapture();
     presented = true;
   } else {
+    captureRecorded_ = false;
     if (shown) recreate_ = true;  // the acquired image is lost with the failed submit
     if (!IsWindow(hwnd_) || IsIconic(hwnd_) || !swapchain_) Sleep(10);  // nothing to show: do not spin
   }

@@ -145,6 +145,41 @@ CoreDevice::~CoreDevice() {
   VLOG("device destroyed");
 }
 
+void CoreDevice::updateOverlay() {
+  const RendererConfig& c = config();
+  uint32_t width = 0, height = 0;
+  if (c.overlay != OverlayMode::Off && backend_->windowExtent(width, height)) {
+    OverlayStats s;
+    s.draws = draws_ - drawsAtFlip_;
+    s.triangles = triangles_ - trianglesAtFlip_;
+    s.uploads = uploads_ + subUploads_ - uploadsAtFlip_;
+    s.pipelines = backend_->pipelineCount();
+    s.newPipelines = s.pipelines >= pipelinesAtFlip_ ? s.pipelines - pipelinesAtFlip_ : 0;
+    s.samples = samples_;
+    s.anisotropy = std::max<uint32_t>(1, std::min(c.anisotropy, static_cast<uint32_t>(backend_->caps().maxAnisotropy)));
+    const std::string present = backend_->query("present");
+    s.present = present.c_str();
+    s.bufferWidth = open_.width;
+    s.bufferHeight = open_.height;
+    overlay_.build(c.overlay, s, width, height, overlayVertices_);
+    backend_->setOverlay(overlayVertices_.data(), static_cast<uint32_t>(overlayVertices_.size()));
+    overlayShown_ = true;
+  } else if (overlayShown_) {
+    backend_->setOverlay(nullptr, 0);
+    overlayShown_ = false;
+  }
+  drawsAtFlip_ = draws_;
+  trianglesAtFlip_ = triangles_;
+  uploadsAtFlip_ = uploads_ + subUploads_;
+  pipelinesAtFlip_ = backend_->pipelineCount();
+}
+
+bool CoreDevice::captureFrame(std::vector<uint32_t>& rgba, uint32_t& width, uint32_t& height) {
+  if (backend_->takeCapture(rgba, width, height)) return true;
+  backend_->armCapture();
+  return false;
+}
+
 PresentMode CoreDevice::presentMode() const {
   switch (config().vsync) {
     case VSync::Off: return PresentMode::Immediate;
@@ -462,6 +497,8 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
   }
   if (!windowOpen_) return;
   backend_->setPresentMode(presentMode());
+  overlay_.frame();
+  updateOverlay();
   if (backend_->present(dst, src, count)) {
     ++framesPresented_;
   } else {

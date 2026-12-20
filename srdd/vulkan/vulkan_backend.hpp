@@ -9,6 +9,7 @@
 // vulkan_backend.cpp: context, swapchain, target, frames, present, read-back
 // vulkan_draw.cpp:    pipelines, push constants, draws and clears
 // vulkan_texture.cpp: textures, samplers, descriptor sets
+// vulkan_overlay.cpp: the overlay over the presented image, frame capture
 #pragma once
 
 #include <string>
@@ -47,6 +48,10 @@ class VulkanBackend final : public Backend {
   void beginFrame() override;
   bool present(const Scissor* dst, const Scissor* src, K count) override;
   void setPresentMode(PresentMode mode) override;
+  bool windowExtent(uint32_t& width, uint32_t& height) const override;
+  void setOverlay(const OverlayVertex* vertices, uint32_t count) override;
+  void armCapture() override { captureArmed_ = true; }
+  bool takeCapture(std::vector<uint32_t>& rgba, uint32_t& width, uint32_t& height) override;
   void clear(const Rect& rect, const float* rgba, const float* depth) override;
   bool beginDraw(const DrawState& state, uint32_t vertices, uint32_t indices, DrawBuffers& out) override;
   void endDraw() override;
@@ -158,6 +163,16 @@ class VulkanBackend final : public Backend {
   VkSampler sampler(K modes, uint32_t anisotropy);
   bool bindTextures(const DrawState& state);
 
+  // Overlay and capture (vulkan_overlay.cpp)
+  bool createOverlayDevice();      // shaders, layout (device lifetime)
+  void destroyOverlayDevice();
+  bool createOverlayTargets();     // views, pass, framebuffers, pipeline (swapchain lifetime)
+  void destroyOverlayTargets();
+  bool ensureFont();
+  bool recordOverlay(VkCommandBuffer cmd);  // swapchain image TRANSFER_DST -> PRESENT_SRC, overlay drawn
+  void recordCapture(VkCommandBuffer cmd);  // PRESENT_SRC image -> captureBuffer_
+  void finishCapture();                     // after the submit
+
   BackendCaps caps_;
 
   // Context
@@ -236,6 +251,23 @@ class VulkanBackend final : public Backend {
   uint32_t imageIndex_ = 0;
   uint64_t submitSerial_ = 0;     // last submit
   uint64_t completedSerial_ = 0;  // all submits up to this one are done
+
+  // Overlay (swapchain images) and capture
+  std::vector<OverlayVertex> overlay_;
+  VkShaderModule overlayVertex_ = VK_NULL_HANDLE, overlayFragment_ = VK_NULL_HANDLE;
+  VkPipelineLayout overlayLayout_ = VK_NULL_HANDLE;
+  VkDescriptorPool overlayPool_ = VK_NULL_HANDLE;
+  VkDescriptorSet fontSet_ = VK_NULL_HANDLE;
+  TextureObject* font_ = nullptr;  // not in textures_ (not one of the game's)
+  VkRenderPass overlayPass_ = VK_NULL_HANDLE;
+  VkPipeline overlayPipeline_ = VK_NULL_HANDLE;
+  std::vector<VkImageView> swapViews_;
+  std::vector<VkFramebuffer> swapFramebuffers_;
+  bool swapCopySource_ = false;  // swapchain images have TRANSFER_SRC (capture)
+  bool captureArmed_ = false, captureRecorded_ = false, captureReady_ = false;
+  Buffer captureBuffer_;
+  std::vector<uint32_t> captured_;
+  uint32_t capturedWidth_ = 0, capturedHeight_ = 0;
 
   // Read-back (bufferOp spans): colour then depth, copied from the target
   Buffer readback_;

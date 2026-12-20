@@ -207,6 +207,87 @@ void vsyncTests(Device* device, const OpenInfo& open, HWND hwnd) {
   check(refused && back == "fifo", "VSync sometimes is refused; back on: %s", back.c_str());
 }
 
+// The image presented by one flip of a frame cleared to grey, via srDDCaptureFrame (arm, flip, take).
+bool presentedGrey(Device* device, Painter& p, std::vector<uint32_t>& rgba, int& width, int& height) {
+  int w = 0, h = 0;
+  g_capture(nullptr, 0, &w, &h);  // arms (or drops a stale capture, then arms on the next call)
+  g_capture(nullptr, 0, &w, &h);
+  p.begin(0.5f, 0.5f, 0.5f);
+  p.end();
+  device->flipFrame(nullptr, nullptr, 0);
+  if (g_capture(nullptr, 0, &width, &height) != 2 || width <= 0 || height <= 0) return false;  // size first
+  rgba.assign(static_cast<size_t>(width) * height, 0);
+  // The first call handed the capture over and failed for size; capture again with room.
+  g_capture(nullptr, 0, &w, &h);
+  p.begin(0.5f, 0.5f, 0.5f);
+  p.end();
+  device->flipFrame(nullptr, nullptr, 0);
+  return g_capture(rgba.data(), static_cast<int>(rgba.size()), &width, &height) == 0;
+}
+
+// Pixels in the top-left w x h corner that are not the game's grey.
+int cornerChanges(const std::vector<uint32_t>& rgba, int width, int w, int h, int* bright) {
+  int changed = 0, white = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const uint32_t px = rgba[static_cast<size_t>(y) * width + x];
+      if (!matches(px, {128, 128, 128}, 6)) ++changed;
+      if ((px & 0xff) > 150 && (px >> 8 & 0xff) > 150 && (px >> 16 & 0xff) > 150) ++white;
+    }
+  }
+  if (bright) *bright = white;
+  return changed;
+}
+
+void overlayTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  if (!g_capture) {
+    note("SKIP: no srDDCaptureFrame");
+    return;
+  }
+  Painter p(device, open, hwnd);
+  std::vector<uint32_t> rgba;
+  int width = 0, height = 0;
+  setOption("Overlay", "off");
+  const bool offOk = presentedGrey(device, p, rgba, width, height);
+  int offBright = 0;
+  const int off = offOk ? cornerChanges(rgba, width, 200, 60, &offBright) : -1;
+  const int farOff = offOk ? cornerChanges(rgba, width, width, height, nullptr) : -1;
+  check(offOk && off == 0 && farOff == 0, "Overlay off: the presented %dx%d image is the game's grey everywhere (%d other pixels)",
+        width, height, farOff);
+
+  setOption("Overlay", "fps");
+  const bool fpsOk = presentedGrey(device, p, rgba, width, height);
+  int fpsBright = 0;
+  const int fps = fpsOk ? cornerChanges(rgba, width, 200, 60, &fpsBright) : -1;
+  // Away from the corner the frame is untouched.
+  int rest = 0;
+  for (int y = height / 2; y < height; ++y) {
+    for (int x = width / 2; x < width; ++x) rest += !matches(rgba[static_cast<size_t>(y) * width + x], {128, 128, 128}, 6);
+  }
+  check(fpsOk && fps > 500 && fpsBright > 40 && rest == 0,
+        "Overlay fps: %d pixels changed in the top-left corner (%d white text pixels), none elsewhere (%d)", fps, fpsBright, rest);
+
+  setOption("Overlay", "stats");
+  const bool statsOk = presentedGrey(device, p, rgba, width, height);
+  int statsBright = 0;
+  const int stats = statsOk ? cornerChanges(rgba, width, width / 2, height / 2, &statsBright) : -1;
+  char dump[MAX_PATH] = {};
+  if (statsOk && GetEnvironmentVariableA("SRDD_OVERLAY_DUMP", dump, MAX_PATH)) {  // raw RGBA, for a look at the layout
+    FILE* f = nullptr;
+    if (fopen_s(&f, dump, "wb") == 0 && f) {
+      fwrite(&width, 4, 1, f);
+      fwrite(&height, 4, 1, f);
+      fwrite(rgba.data(), 4, rgba.size(), f);
+      fclose(f);
+    }
+  }
+  check(statsOk && stats > fps && statsBright > fpsBright * 2, "Overlay stats: a bigger panel (%d pixels, %d text pixels)", stats,
+        statsBright);
+  const bool refused = !setOption("Overlay", "everything");
+  setOption("Overlay", "off");
+  check(refused, "Overlay everything is refused");
+}
+
 }  // namespace
 
 void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
@@ -218,6 +299,7 @@ void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
   msaaTests(device, open, hwnd);
   anisotropyTests(device, open, hwnd);
   vsyncTests(device, open, hwnd);
+  overlayTests(device, open, hwnd);
 }
 
 }  // namespace harness

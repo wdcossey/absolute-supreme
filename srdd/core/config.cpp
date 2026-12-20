@@ -74,6 +74,17 @@ bool applyConfigValue(RendererConfig& c, const std::string& keyIn, const std::st
     }
     return true;
   }
+  if (key == "overlay") {
+    if (v == "off" || v == "0" || v == "no" || v == "false") c.overlay = OverlayMode::Off;
+    else if (v == "fps" || v == "1" || v == "on" || v == "yes" || v == "true") c.overlay = OverlayMode::Fps;
+    else if (v == "graph") c.overlay = OverlayMode::Graph;
+    else if (v == "stats") c.overlay = OverlayMode::Stats;
+    else {
+      error = "Overlay = \"" + value + "\": use off, fps, graph or stats";
+      return false;
+    }
+    return true;
+  }
   error = "unknown setting \"" + trim(keyIn) + "\"";
   return false;
 }
@@ -87,10 +98,19 @@ const char* vsyncName(VSync v) {
   }
 }
 
+const char* overlayName(OverlayMode m) {
+  switch (m) {
+    case OverlayMode::Fps: return "fps";
+    case OverlayMode::Graph: return "graph";
+    case OverlayMode::Stats: return "stats";
+    default: return "off";
+  }
+}
+
 std::string describeConfig(const RendererConfig& c) {
   char text[256];
-  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s", c.antiAliasing, c.anisotropy,
-           vsyncName(c.vsync));
+  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s, Overlay %s", c.antiAliasing,
+           c.anisotropy, vsyncName(c.vsync), overlayName(c.overlay));
   return text;
 }
 

@@ -1,10 +1,14 @@
-// The six srDD exports sr.dll looks up by name (spec 1.3), plus the harness's status export.
+// The six srDD exports sr.dll looks up by name (spec 1.3), plus the harness's exports (status,
+// settings, queries, frame capture).
 // Shared by every back end; srDD.def.in keeps the names undecorated.
 #include <windows.h>
 
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <new>
+#include <string>
+#include <vector>
 
 #include "backend.hpp"
 #include "config.hpp"
@@ -102,6 +106,21 @@ int __cdecl srDDQuery(const char* key, char* out, int size) {
   const std::string answer = device ? device->query(key) : std::string();
   if (answer.empty()) return 1;
   snprintf(out, static_cast<size_t>(size), "%s", answer.c_str());
+  return 0;
+}
+
+// Debug capture of the presented image (overlay included), for the harness: 0 = copied (RGBA8, rows top
+// first, *width x *height), 1 = none yet (one is armed: flip, then call again), 2 = too small or no device.
+int __cdecl srDDCaptureFrame(uint32_t* pixels, int maxPixels, int* width, int* height) {
+  srdd::CoreDevice* device = srdd::CoreDevice::newest();
+  if (!device || !width || !height) return 2;
+  std::vector<uint32_t> rgba;
+  uint32_t w = 0, h = 0;
+  if (!device->captureFrame(rgba, w, h)) return 1;
+  *width = static_cast<int>(w);
+  *height = static_cast<int>(h);
+  if (!pixels || maxPixels < 0 || rgba.size() > static_cast<size_t>(maxPixels)) return 2;
+  memcpy(pixels, rgba.data(), rgba.size() * 4);
   return 0;
 }
 

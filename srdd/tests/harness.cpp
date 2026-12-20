@@ -33,6 +33,7 @@ int g_failed = 0;
 std::string g_logPath;
 SetOptionFn g_setOption = nullptr;
 QueryFn g_query = nullptr;
+CaptureFn g_capture = nullptr;
 
 bool setOption(const char* key, const char* value) {
   return g_setOption && g_setOption(key, value) == 0;
@@ -117,6 +118,7 @@ bool load(Driver& d) {
   }
   g_setOption = reinterpret_cast<SetOptionFn>(GetProcAddress(d.module, "srDDSetOption"));
   g_query = reinterpret_cast<QueryFn>(GetProcAddress(d.module, "srDDQuery"));
+  g_capture = reinterpret_cast<CaptureFn>(GetProcAddress(d.module, "srDDCaptureFrame"));
   const bool all = d.apiVersion && d.name && d.configure && d.deviceCount && d.deviceName && d.initDevice;
   check(all, "the six srDD exports resolve by undecorated name");
   return all;
