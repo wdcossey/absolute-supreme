@@ -1,0 +1,529 @@
+// Render tests: drive the driver the way sr.dll does (state slots, VertexArrayInfo, drawElements /
+// drawArrays) and read the result back through bufferOp, the frame buffer access sr.dll itself uses.
+// The off-screen frame buffer is the game's buffer size, so pixel coordinates are exact.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#include "harness.hpp"
+
+using namespace srdd;
+
+namespace harness {
+namespace {
+
+// srShader words (spec 3.10).
+constexpr K kDepthLess = 1, kDepthLessEqual = 3, kDepthAlways = 7;
+constexpr K kDither = 1u << 24;
+
+K shaderWord(K depthFunc, bool depthWrite, bool colourWrite, K src, K dst, bool alphaTest = false) {
+  return depthFunc | (depthWrite ? 8u : 0u) | (colourWrite ? 16u : 0u) | dst << 5 | 1u << 10 /* modulate */ | src << 13 |
+         (alphaTest ? 1u << 23 : 0u) | kDither;
+}
+const K kOpaque = shaderWord(kDepthLessEqual, true, true, 1, 0);  // sr.dll's default without texturing
+
+struct Rgb {
+  int r, g, b;
+};
+
+bool matches(K pixel, Rgb c, int tolerance = 3) {
+  const int r = static_cast<int>(pixel & 0xff), g = static_cast<int>((pixel >> 8) & 0xff),
+            b = static_cast<int>((pixel >> 16) & 0xff);
+  return std::abs(r - c.r) <= tolerance && std::abs(g - c.g) <= tolerance && std::abs(b - c.b) <= tolerance;
+}
+
+// Client-side geometry, as sr.dll's callers build it: separate arrays plus a VertexArrayInfo.
+struct Mesh {
+  std::vector<float> position;  // x y z w
+  std::vector<float> colour;    // r g b a
+  std::vector<float> specular;  // r g b fog
+  std::vector<float> uv;
+  VertexArrayInfo info = {};
+
+  void add(float x, float y, float z, const float rgba[4], float u = 0, float v = 0) {
+    position.insert(position.end(), {x, y, z, 1.0f});
+    colour.insert(colour.end(), rgba, rgba + 4);
+    uv.insert(uv.end(), {u, v});
+  }
+  const VertexArrayInfo* arrays() {
+    info = {};
+    info.mask = 1 | 2 | 16;
+    info.vertexCount = static_cast<K>(position.size() / 4);
+    info.clip = 0x3f;
+    info.components[0] = 4, info.type[0] = 1, info.stride[0] = 16, info.data[0] = position.data();
+    info.components[1] = 4, info.type[1] = 1, info.stride[1] = 16, info.data[1] = colour.data();
+    info.components[4] = 2, info.type[4] = 1, info.stride[4] = 8, info.data[4] = uv.data();
+    if (!specular.empty()) {
+      info.mask |= 4 | 8;  // the Renderer path: specular float4, fog = specular + 12 (spec 4.3)
+      info.components[2] = 4, info.type[2] = 1, info.stride[2] = 16, info.data[2] = specular.data();
+      info.components[3] = 1, info.type[3] = 1, info.stride[3] = 16, info.data[3] = specular.data() + 3;
+    }
+    return &info;
+  }
+};
+
+const float kRed[4] = {1, 0, 0, 1}, kGreen[4] = {0, 1, 0, 1}, kBlue[4] = {0, 0, 1, 1}, kYellow[4] = {1, 1, 0, 1};
+
+class Painter {
+ public:
+  Painter(Device* d, const OpenInfo& open, HWND hwnd) : d_(d), w_(open.width), h_(open.height), hwnd_(hwnd) {}
+
+  // A frame as sr.dll starts one: beginFrame, view state, clear.
+  void begin(float r, float g, float b) {
+    pump();
+    d_->beginFrame();
+    reset();
+    clear(r, g, b, 3);
+  }
+  void reset() {
+    const ViewPort viewport = {0, 0, w_, h_, 0.0, 1.0};
+    d_->setViewPort(&viewport);
+    const Scissor all = {0, 0, w_, h_};
+    d_->setScissor(&all);
+    projection(identity());
+    d_->setCullMode(0);
+    d_->setPolygonMode(2);
+    d_->setPolygonOffset(0);
+    shader(kOpaque);
+  }
+  void clear(float r, float g, float b, K flags, double depth = 1.0) {
+    ClearValues values = {};
+    values.r = r, values.g = g, values.b = b, values.a = 1.0f, values.depth = depth;
+    d_->setClearValues(&values);
+    const BufferFlags f = {flags};
+    d_->clearBuffers(&f);
+  }
+  void end() {
+    d_->endFrame();
+    d_->flushFrame();
+    RECT client = {};
+    GetClientRect(hwnd_, &client);
+    const Scissor dst = {0, 0, static_cast<K>(client.right), static_cast<K>(client.bottom)};
+    const Scissor src = {0, 0, w_, h_};
+    d_->flipFrame(&dst, &src, 1);
+    Statistics stats;
+    d_->getStatistics(&stats);
+  }
+  void shader(K bits) {
+    const Shader s = {bits};
+    d_->setShader(&s);
+  }
+  static Matrix4 identity() { return {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}}; }
+  void projection(const Matrix4& m, K type = 4) { d_->setProjectionMatrix(&m, type); }
+
+  // Triangles (prim 5) with u32 indices: the common sr.dll draw.
+  void draw(Mesh& mesh, const std::vector<unsigned long>& indices, K primitive = 5) {
+    d_->setVertexArrayInfo(mesh.arrays());
+    d_->drawElements(primitive, static_cast<K>(indices.size()), 2, indices.data());
+  }
+  // A screen-filling quad (two triangles) at depth z, in NDC with the identity projection.
+  void quad(float x0, float y0, float x1, float y1, float z, const float rgba[4]) {
+    Mesh m;
+    m.add(x0, y0, z, rgba, 0, 1);
+    m.add(x0, y1, z, rgba, 0, 0);
+    m.add(x1, y1, z, rgba, 1, 0);
+    m.add(x1, y0, z, rgba, 1, 1);
+    draw(m, {0, 1, 2, 0, 2, 3});
+  }
+  void fill(float z, const float rgba[4]) { quad(-1, -1, 1, 1, z, rgba); }
+
+  K pixel(K x, K y) {
+    K p = 0;
+    const BufferCommand read = {0, 2, &p, x, y, 1};
+    if (d_->bufferOp(&read) != kOk) return 0xdeadbeef;
+    return p;
+  }
+  float depth(K x, K y) {
+    float z = -1.0f;
+    const BufferCommand read = {1, 2, &z, x, y, 1};
+    d_->bufferOp(&read);
+    return z;
+  }
+  K width() const { return w_; }
+  K height() const { return h_; }
+  Device* device() const { return d_; }
+
+ private:
+  Device* d_;
+  K w_, h_;
+  HWND hwnd_;
+};
+
+const char* hex(K p) {  // a read-back RGBA8 pixel (R in the low byte) as RRGGBB
+  static char buffers[4][16];
+  static int next = 0;
+  char* b = buffers[next++ & 3];
+  snprintf(b, 16, "%02lx%02lx%02lx", p & 0xff, (p >> 8) & 0xff, (p >> 16) & 0xff);  // RRGGBB
+  return b;
+}
+
+}  // namespace
+
+void drawTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  printf("geometry (phase 2)\n");
+  Painter p(device, open, hwnd);
+
+  // 1. A coloured triangle through drawElements, identity projection: NDC y up, top-left buffer origin.
+  {
+    p.begin(0, 0, 0);
+    Mesh m;
+    m.add(-0.5f, -0.5f, 0, kRed);
+    m.add(0.0f, 0.5f, 0, kRed);
+    m.add(0.5f, -0.5f, 0, kRed);
+    p.draw(m, {0, 1, 2});
+    const K centre = p.pixel(320, 240), apex = p.pixel(320, 130), above = p.pixel(320, 110), base = p.pixel(320, 350),
+            corner = p.pixel(10, 10);
+    check(matches(centre, {255, 0, 0}) && matches(apex, {255, 0, 0}) && matches(base, {255, 0, 0}),
+          "drawElements: red triangle drawn (centre %s, near the apex %s, near the base %s)", hex(centre), hex(apex), hex(base));
+    check(matches(above, {0, 0, 0}) && matches(corner, {0, 0, 0}),
+          "drawElements: apex (NDC y +0.5) at buffer row 120, nothing above it or in the corner (%s, %s)", hex(above), hex(corner));
+    p.end();
+  }
+
+  // 2. Projection: a known matrix moves the triangle; a GL frustum divides by w and gives GL depth.
+  {
+    p.begin(0, 0, 0);
+    Matrix4 shift = Painter::identity();
+    shift.m[0] = 0.5f;  // x' = 0.5 x + 0.5 w (row-major, clip = M v)
+    shift.m[3] = 0.5f;
+    p.projection(shift, 6);
+    Mesh m;
+    m.add(-0.5f, -0.5f, 0, kGreen);
+    m.add(0.0f, 0.5f, 0, kGreen);
+    m.add(0.5f, -0.5f, 0, kGreen);
+    p.draw(m, {0, 1, 2});
+    const K right = p.pixel(480, 240), left = p.pixel(160, 240), middle = p.pixel(320, 240);
+    check(matches(right, {0, 255, 0}) && matches(left, {0, 0, 0}) && matches(middle, {0, 0, 0}),
+          "projection row-major: x' = x/2 + 1/2 puts the triangle at x = 480 (480: %s, 320: %s, 160: %s)", hex(right),
+          hex(middle), hex(left));
+    p.end();
+
+    p.begin(0, 0, 0);
+    // glFrustum(-1, 1, -1, 1, 1, 10), row-major with column vectors.
+    const float n = 1, f = 10;
+    Matrix4 frustum = {{n, 0, 0, 0, 0, n, 0, 0, 0, 0, -(f + n) / (f - n), -2 * f * n / (f - n), 0, 0, -1, 0}};
+    p.projection(frustum, 6);
+    Mesh q;  // a small quad around eye-space (0.5, 0, -2): NDC x 0.25 -> pixel 400; depth 0.5556
+    q.add(0.4f, -0.1f, -2, kYellow);
+    q.add(0.4f, 0.1f, -2, kYellow);
+    q.add(0.6f, 0.1f, -2, kYellow);
+    q.add(0.6f, -0.1f, -2, kYellow);
+    p.draw(q, {0, 1, 2, 0, 2, 3});
+    const K at = p.pixel(400, 240), off = p.pixel(320, 240);
+    const float z = p.depth(400, 240);
+    check(matches(at, {255, 255, 0}) && matches(off, {0, 0, 0}), "perspective: eye (0.5, 0, -2) lands at pixel 400 (%s; 320: %s)",
+          hex(at), hex(off));
+    check(std::fabs(z - 0.5556f) < 0.002f, "perspective: GL depth (z_ndc + 1) / 2 = 0.5556 in the depth buffer (read %.4f)", z);
+    p.end();
+  }
+
+  // 3. Winding and culling: front faces are clockwise on screen (GL glFrontFace(GL_CW), D3DCULL_CCW).
+  {
+    Mesh m;
+    m.add(0.0f, 0.5f, 0, kRed);    // top
+    m.add(0.5f, -0.5f, 0, kRed);   // bottom right
+    m.add(-0.5f, -0.5f, 0, kRed);  // bottom left: top -> right -> left is clockwise on screen
+    const std::vector<unsigned long> cw = {0, 1, 2}, ccw = {0, 2, 1};
+    bool ok[4];
+    K seen[4];
+    const K modes[4] = {1, 1, 2, 2};
+    const std::vector<unsigned long>* order[4] = {&cw, &ccw, &cw, &ccw};
+    for (int i = 0; i < 4; ++i) {
+      p.begin(0, 0, 0);
+      p.device()->setCullMode(modes[i]);
+      p.draw(m, *order[i]);
+      seen[i] = p.pixel(320, 240);
+      const bool drawn = matches(seen[i], {255, 0, 0});
+      ok[i] = (i == 0 || i == 3) ? drawn : matches(seen[i], {0, 0, 0});
+      p.end();
+    }
+    check(ok[0] && ok[1], "cull mode 1 (back): the clockwise triangle is drawn (%s), the counter-clockwise one culled (%s)",
+          hex(seen[0]), hex(seen[1]));
+    check(ok[2] && ok[3], "cull mode 2 (front): the clockwise triangle is culled (%s), the counter-clockwise one drawn (%s)",
+          hex(seen[2]), hex(seen[3]));
+  }
+
+  // 4. Depth: test and write from the shader word.
+  {
+    p.begin(0, 0, 0);
+    p.shader(shaderWord(kDepthLess, true, true, 1, 0));
+    p.fill(0.5f, kGreen);   // depth 0.75
+    p.fill(-0.5f, kRed);    // depth 0.25: nearer, passes
+    p.fill(0.8f, kBlue);    // depth 0.9: farther, fails
+    const K first = p.pixel(320, 240);
+    const float z = p.depth(320, 240);
+    p.shader(shaderWord(kDepthAlways, false, true, 1, 0));
+    p.fill(0.9f, kYellow);  // always passes, writes no depth
+    const K always = p.pixel(320, 240);
+    const float z2 = p.depth(320, 240);
+    p.shader(shaderWord(kDepthLess, true, true, 1, 0));
+    p.fill(0.0f, kGreen);   // depth 0.5 vs 0.25: fails, so depth write was really off
+    const K last = p.pixel(320, 240);
+    check(matches(first, {255, 0, 0}) && std::fabs(z - 0.25f) < 0.001f,
+          "depth less + write: the nearest of three quads wins (%s), depth buffer 0.25 (%.4f)", hex(first), z);
+    check(matches(always, {255, 255, 0}) && std::fabs(z2 - 0.25f) < 0.001f && matches(last, {255, 255, 0}),
+          "depth always without write: drawn over (%s), depth stays 0.25 (%.4f), a farther quad still fails (%s)",
+          hex(always), z2, hex(last));
+    p.end();
+  }
+
+  // 5. Scissor: draws and clears stay inside it (top-left origin, right/bottom exclusive).
+  {
+    p.begin(0, 0, 0);
+    const Scissor box = {100, 50, 300, 150};
+    p.device()->setScissor(&box);
+    p.clear(0, 0, 1, 1);
+    const K clearedIn = p.pixel(100, 50), clearedEdge = p.pixel(299, 149), clearedOut = p.pixel(300, 150),
+            clearedLeft = p.pixel(99, 100);
+    p.fill(0.0f, kRed);
+    const K drawnIn = p.pixel(200, 100), drawnOut = p.pixel(200, 200), drawnRight = p.pixel(300, 100);
+    check(matches(clearedIn, {0, 0, 255}) && matches(clearedEdge, {0, 0, 255}) && matches(clearedOut, {0, 0, 0}) &&
+              matches(clearedLeft, {0, 0, 0}),
+          "scissor (100,50)-(300,150): the clear stays inside (%s %s | %s %s)", hex(clearedIn), hex(clearedEdge),
+          hex(clearedOut), hex(clearedLeft));
+    check(matches(drawnIn, {255, 0, 0}) && matches(drawnOut, {0, 0, 0}) && matches(drawnRight, {0, 0, 0}),
+          "scissor: a full-screen quad is cut to it (%s | %s %s)", hex(drawnIn), hex(drawnOut), hex(drawnRight));
+    p.end();
+  }
+
+  // 6. A viewport sub-rectangle (top-left origin): the top-right quadrant.
+  {
+    p.begin(0, 0, 0);
+    const ViewPort quadrant = {320, 0, 320, 240, 0.0, 1.0};
+    p.device()->setViewPort(&quadrant);
+    p.fill(0.0f, kGreen);
+    const K in0 = p.pixel(320, 0), in1 = p.pixel(639, 239), in2 = p.pixel(480, 120);
+    const K outLeft = p.pixel(319, 120), outBelow = p.pixel(480, 240), outFar = p.pixel(160, 360);
+    check(matches(in0, {0, 255, 0}) && matches(in1, {0, 255, 0}) && matches(in2, {0, 255, 0}),
+          "viewport (320,0 320x240): fills the top-right quadrant (%s %s %s)", hex(in0), hex(in1), hex(in2));
+    check(matches(outLeft, {0, 0, 0}) && matches(outBelow, {0, 0, 0}) && matches(outFar, {0, 0, 0}),
+          "viewport: nothing outside it (%s %s %s)", hex(outLeft), hex(outBelow), hex(outFar));
+    p.end();
+  }
+
+  // 7. Blending, alpha test, colour write.
+  {
+    const float halfRed[4] = {1, 0, 0, 0.5f}, clearGreen[4] = {0, 1, 0, 0}, opaqueGreen[4] = {0, 1, 0, 1},
+                halfGreen[4] = {0, 1, 0, 0.5f};
+    p.begin(0, 0, 1);
+    p.shader(shaderWord(kDepthAlways, false, true, 2, 5));  // src alpha, 1 - src alpha
+    p.fill(0, halfRed);
+    const K alpha = p.pixel(320, 240);
+    p.shader(shaderWord(kDepthAlways, false, true, 1, 1));  // one, one
+    p.fill(0, kGreen);
+    const K additive = p.pixel(320, 240);
+    check(matches(alpha, {128, 0, 128}), "blend src alpha / 1 - src alpha: half red over blue = %s (80 00 80)", hex(alpha));
+    check(matches(additive, {128, 255, 128}), "blend one / one: + green = %s (80 ff 80)", hex(additive));
+    p.end();
+
+    p.begin(0, 0, 1);
+    p.shader(shaderWord(kDepthAlways, false, true, 1, 0, true));  // alpha test, no blending
+    p.quad(-1, -1, 0, 1, 0, clearGreen);                           // left half: alpha 0, discarded
+    p.quad(0, -1, 1, 1, 0, halfGreen);                             // right half: alpha 0.5, drawn
+    const K discarded = p.pixel(160, 240), kept = p.pixel(480, 240);
+    check(matches(discarded, {0, 0, 255}) && matches(kept, {0, 255, 0}),
+          "alpha test: alpha 0 discarded (%s), alpha 0.5 drawn (%s)", hex(discarded), hex(kept));
+    p.shader(shaderWord(kDepthAlways, false, true, 3, 4, true));  // 1 - src alpha source: alpha 1 is discarded
+    p.quad(-1, -1, 0, 1, 0, opaqueGreen);
+    const K discardedOne = p.pixel(160, 240);
+    check(matches(discardedOne, {0, 0, 255}), "alpha test with a 1 - src alpha source: alpha 1 discarded (%s)", hex(discardedOne));
+    p.shader(shaderWord(kDepthAlways, false, false, 1, 0));  // colour write off
+    p.fill(0, kRed);
+    const K masked = p.pixel(160, 240);
+    check(matches(masked, {0, 0, 255}), "colour write off: nothing changes (%s)", hex(masked));
+    p.end();
+  }
+
+  // 8. Byte colours: a constant colour (stride 0, Dust_Model) and a per-vertex array.
+  {
+    p.begin(0, 0, 0);
+    std::vector<float> position = {-1, -1, 0, 1, -1, 1, 0, 1, 1, 1, 0, 1, 1, -1, 0, 1};
+    std::vector<float> uv = {0, 1, 0, 0, 1, 0, 1, 1};
+    const unsigned char orange[4] = {255, 128, 0, 255};
+    VertexArrayInfo info = {};
+    info.mask = 0x12;  // what the game sends: diffuse + uv0, position bit clear (positions are always used)
+    info.vertexCount = 4;
+    info.clip = 0x3f;
+    info.components[0] = 4, info.type[0] = 1, info.stride[0] = 16, info.data[0] = position.data();
+    info.components[1] = 4, info.type[1] = 0, info.stride[1] = 0, info.data[1] = orange;
+    info.components[4] = 2, info.type[4] = 1, info.stride[4] = 8, info.data[4] = uv.data();
+    const unsigned long indices[6] = {0, 1, 2, 0, 2, 3};
+    p.device()->setVertexArrayInfo(&info);
+    p.device()->drawElements(5, 6, 2, indices);
+    const K constant = p.pixel(320, 240);
+    check(matches(constant, {255, 128, 0}),
+          "mask 0x12 as in-game (no position bit), ubyte constant colour (stride 0): ff8000 drawn as ff8000 (%s)",
+          hex(constant));
+    const unsigned char perVertex[16] = {0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255};
+    info.stride[1] = 4;
+    info.data[1] = perVertex;
+    p.device()->setVertexArrayInfo(&info);
+    p.device()->drawElements(5, 6, 2, indices);
+    const K bytes = p.pixel(320, 240);
+    check(matches(bytes, {0, 0, 255}), "ubyte colour array: byte 0 is red, byte 2 blue (%s)", hex(bytes));
+    p.end();
+  }
+
+  // 9. Other primitives and index types, and drawArrays.
+  {
+    p.begin(0, 0, 0);
+    Mesh strip;  // a quad on the left as a triangle strip, u16 indices
+    strip.add(-1, -1, 0, kRed);
+    strip.add(-1, 1, 0, kRed);
+    strip.add(0, -1, 0, kRed);
+    strip.add(0, 1, 0, kRed);
+    const unsigned short s16[4] = {0, 1, 2, 3};
+    p.device()->setVertexArrayInfo(strip.arrays());
+    p.device()->drawElements(3, 4, 1, s16);
+    Mesh fan;  // a quad on the right as a fan, u8 indices
+    fan.add(0, -1, 0, kGreen);
+    fan.add(0, 1, 0, kGreen);
+    fan.add(1, 1, 0, kGreen);
+    fan.add(1, -1, 0, kGreen);
+    const unsigned char f8[4] = {0, 1, 2, 3};
+    p.device()->setVertexArrayInfo(fan.arrays());
+    p.device()->drawElements(4, 4, 0, f8);
+    const K left = p.pixel(160, 240), right = p.pixel(480, 240);
+    check(matches(left, {255, 0, 0}) && matches(right, {0, 255, 0}), "triangle strip with u16 indices (%s), fan with u8 indices (%s)",
+          hex(left), hex(right));
+    Mesh list;  // drawArrays from vertex 3: a triangle in the middle
+    list.add(9, 9, 0, kRed);
+    list.add(9, 9, 0, kRed);
+    list.add(9, 9, 0, kRed);
+    list.add(-0.2f, -0.2f, 0, kBlue);
+    list.add(0.0f, 0.2f, 0, kBlue);
+    list.add(0.2f, -0.2f, 0, kBlue);
+    p.device()->setVertexArrayInfo(list.arrays());
+    p.device()->drawArrays(5, 3, 3);
+    const K middle = p.pixel(320, 240);
+    check(matches(middle, {0, 0, 255}), "drawArrays(list, first 3, 3) (%s)", hex(middle));
+    p.end();
+  }
+
+  // 10. Polygon offset (ZBIAS): a positive offset pulls an equal-depth quad in front.
+  {
+    p.begin(0, 0, 0);
+    p.shader(shaderWord(kDepthLess, true, true, 1, 0));
+    p.fill(0.0f, kGreen);
+    p.fill(0.0f, kRed);  // same depth, LESS: fails
+    const K without = p.pixel(320, 240);
+    p.device()->setPolygonOffset(4);
+    p.fill(0.0f, kBlue);
+    const K with = p.pixel(320, 240);
+    check(matches(without, {0, 255, 0}) && matches(with, {0, 0, 255}),
+          "polygon offset: equal depth fails LESS (%s), offset 4 passes (%s)", hex(without), hex(with));
+    p.end();
+  }
+
+  // 11. Specular add and vertex fog (factor in specular.w / the fog array, colour from setFogColor).
+  {
+    p.begin(0, 0, 0);
+    const float darkRed[4] = {0.25f, 0, 0, 1};
+    Mesh m;
+    m.add(-1, -1, 0, darkRed);
+    m.add(-1, 1, 0, darkRed);
+    m.add(1, 1, 0, darkRed);
+    m.add(1, -1, 0, darkRed);
+    m.specular = {0, 0.5f, 0, 1, 0, 0.5f, 0, 1, 0, 0.5f, 0, 1, 0, 0.5f, 0, 1};
+    p.shader(shaderWord(kDepthAlways, false, true, 1, 0) | 1u << 12);  // specular on
+    p.draw(m, {0, 1, 2, 0, 2, 3});
+    const K specular = p.pixel(320, 240);
+    for (int i = 0; i < 4; ++i) m.specular[i * 4 + 3] = 0.25f;  // fog factor 0.25: 75 % fog colour
+    const Vector4 fog = {0, 0, 1, 1};
+    p.device()->setFogColor(&fog);
+    p.shader(shaderWord(kDepthAlways, false, true, 1, 0) | 1u << 8);  // fog on, no specular
+    p.draw(m, {0, 1, 2, 0, 2, 3});
+    const K fogged = p.pixel(320, 240);
+    p.shader(shaderWord(kDepthAlways, false, true, 1, 0) | 2u << 8);  // black fog
+    p.draw(m, {0, 1, 2, 0, 2, 3});
+    const K black = p.pixel(320, 240);
+    check(matches(specular, {64, 128, 0}), "specular add: 40 00 00 + 00 80 00 = %s", hex(specular));
+    check(matches(fogged, {16, 0, 191}) && matches(black, {16, 0, 0}),
+          "fog factor 0.25: blue fog %s (10 00 bf), black fog (mode 2) %s (10 00 00)", hex(fogged), hex(black));
+    p.end();
+  }
+}
+
+void textureTests(Device*, const OpenInfo&, HWND) {}
+
+void windowTests(Device* device, const OpenInfo& open, HWND hwnd, InitDeviceFn initDevice) {
+  printf("window state\n");
+  Painter p(device, open, hwnd);
+  LARGE_INTEGER freq, t0, t1;
+  QueryPerformanceFrequency(&freq);
+  auto ms = [&]() { return 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(freq.QuadPart); };
+
+  // Minimised: frames are drawn but not shown, and every call returns promptly.
+  ShowWindow(hwnd, SW_MINIMIZE);
+  pump();
+  double worst = 0;
+  for (int i = 0; i < 10; ++i) {
+    QueryPerformanceCounter(&t0);
+    p.begin(0, 1, 0);
+    p.fill(0, kRed);
+    p.end();
+    QueryPerformanceCounter(&t1);
+    worst = std::max(worst, ms());
+  }
+  check(worst < 250.0, "minimised: 10 frames, the slowest took %.1f ms (nothing blocks)", worst);
+  ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+  pump();
+  bool restored = true;
+  for (int i = 0; i < 4; ++i) {
+    p.begin(0, 0, 0);
+    p.fill(0, i & 1 ? kGreen : kBlue);
+    restored = restored && matches(p.pixel(320, 240), i & 1 ? Rgb{0, 255, 0} : Rgb{0, 0, 255});
+    p.end();
+  }
+  check(restored, "restored: frames are drawn and presented again");
+
+  // A second device whose window is destroyed in the middle of a frame (closed from outside).
+  WNDCLASSW wc = {};
+  wc.lpfnWndProc = DefWindowProcW;
+  wc.hInstance = GetModuleHandleW(nullptr);
+  wc.lpszClassName = L"srDDVulkanHarnessClose";
+  RegisterClassW(&wc);
+  HWND doomed = CreateWindowExW(0, wc.lpszClassName, L"srDD_Vulkan harness (closing)", WS_OVERLAPPEDWINDOW, 80, 80, 336,
+                                279, nullptr, nullptr, wc.hInstance, nullptr);
+  ShowWindow(doomed, SW_SHOWNOACTIVATE);
+  pump();
+  Device* second = initDevice(0);
+  const OpenInfo small = {320, 240, -1};
+  OpenResult result = {};
+  const bool up = second && second->createContext(static_cast<K>(reinterpret_cast<UINT_PTR>(doomed))) == kOk &&
+                  second->openWindow(&small, &result) == kOk;
+  check(up, "second device on another window");
+  if (up) {
+    Painter q(second, small, doomed);
+    q.begin(0, 0, 1);
+    q.fill(0, kRed);
+    q.end();
+    QueryPerformanceCounter(&t0);
+    q.begin(0, 0, 1);
+    q.fill(0, kRed);
+    DestroyWindow(doomed);  // mid-frame
+    pump();
+    q.fill(0, kGreen);
+    q.end();
+    for (int i = 0; i < 5; ++i) {  // sr.dll keeps calling flipFrame (it only checks isWindowOpen)
+      q.begin(0, 0, 0);
+      q.fill(0, kGreen);
+      q.end();
+    }
+    QueryPerformanceCounter(&t1);
+    const double frames = ms();
+    QueryPerformanceCounter(&t0);
+    second->closeWindow();
+    second->deleteContext();
+    QueryPerformanceCounter(&t1);
+    check(frames < 1000.0 && ms() < 1000.0,
+          "window destroyed mid-frame: 6 more frames in %.1f ms, closeWindow + deleteContext in %.1f ms (no hang)", frames, ms());
+  }
+  delete second;
+  if (IsWindow(doomed)) DestroyWindow(doomed);
+  pump();
+}
+
+}  // namespace harness

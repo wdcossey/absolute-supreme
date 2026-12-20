@@ -19,13 +19,13 @@
 #include <string>
 #include <vector>
 
+#include "harness.hpp"
 #include "srdd.hpp"
 
 using namespace srdd;
 
-namespace {
+namespace harness {
 
-constexpr int kSkip = 77;
 int g_passed = 0;
 int g_failed = 0;
 
@@ -47,6 +47,14 @@ void note(const char* format, ...) {
   printf("\n");
   va_end(args);
 }
+
+}  // namespace harness
+
+using namespace harness;
+
+namespace {
+
+constexpr int kSkip = 77;
 
 bool terminated(const char (&s)[64]) {
   return memchr(s, 0, sizeof(s)) != nullptr;
@@ -307,7 +315,7 @@ void interfaceTests(Driver& d) {
   delete device;  // slot 0, flags 1: what sr.dll's scanDevices does
   check(true, "slot 0: device deleted through the scalar deleting destructor");
   const std::string log = readFile(logPath(d));
-  check(log.find("call counts for this device") != std::string::npos && log.find("further calls are only counted") != std::string::npos,
+  check(log.find("call counts (") != std::string::npos && log.find("further calls are only counted") != std::string::npos,
         "srDD_Vulkan.log next to the DLL has the call counts (%s)", logPath(d).c_str());
 }
 
@@ -318,13 +326,17 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
   return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-void pump() {
+}  // namespace
+
+void harness::pump() {
   MSG msg;
   while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
   }
 }
+
+namespace {
 
 void setClientSize(HWND hwnd, int width, int height) {
   RECT r = {0, 0, width, height};
@@ -495,6 +507,8 @@ int renderTests(Driver& d, bool fullscreen) {
     device->flipFrame(&rect, &rect, 1);
   }
   colourFrames(device, open, hwnd, "windowed 640x480");
+  drawTests(device, open, hwnd);
+  textureTests(device, open, hwnd);
 
   LARGE_INTEGER t0, t1, freq;
   QueryPerformanceFrequency(&freq);
@@ -511,6 +525,8 @@ int renderTests(Driver& d, bool fullscreen) {
   setClientSize(hwnd, 800, 600);
   frame(device, open, hwnd, {0, 0, 0}, false);  // may only notice the resize here
   colourFrames(device, open, hwnd, "after resizing the window to 800x600");
+
+  windowTests(device, open, hwnd, d.initDevice);
 
   // A mode change, the way sr.dll does it: closeWindow, then openWindow again.
   device->closeWindow();

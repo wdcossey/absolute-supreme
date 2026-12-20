@@ -30,7 +30,9 @@
   X(vkGetPhysicalDeviceSurfaceSupportKHR)        \
   X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR)   \
   X(vkGetPhysicalDeviceSurfaceFormatsKHR)        \
-  X(vkGetPhysicalDeviceSurfacePresentModesKHR)
+  X(vkGetPhysicalDeviceSurfacePresentModesKHR)   \
+  X(vkGetPhysicalDeviceFeatures)                 \
+  X(vkGetPhysicalDeviceFormatProperties)
 
 #define SRDD_VK_DEVICE_FUNCTIONS(X)   \
   X(vkDestroyDevice)                  \
@@ -65,7 +67,51 @@
   X(vkBindBufferMemory)               \
   X(vkMapMemory)                      \
   X(vkUnmapMemory)                    \
-  X(vkInvalidateMappedMemoryRanges)
+  X(vkInvalidateMappedMemoryRanges)   \
+  X(vkFlushMappedMemoryRanges)        \
+  X(vkCreateImage)                    \
+  X(vkDestroyImage)                   \
+  X(vkGetImageMemoryRequirements)     \
+  X(vkBindImageMemory)                \
+  X(vkCreateImageView)                \
+  X(vkDestroyImageView)               \
+  X(vkCreateRenderPass)               \
+  X(vkDestroyRenderPass)              \
+  X(vkCreateFramebuffer)              \
+  X(vkDestroyFramebuffer)             \
+  X(vkCreateShaderModule)             \
+  X(vkDestroyShaderModule)            \
+  X(vkCreatePipelineLayout)           \
+  X(vkDestroyPipelineLayout)          \
+  X(vkCreatePipelineCache)            \
+  X(vkDestroyPipelineCache)           \
+  X(vkCreateGraphicsPipelines)        \
+  X(vkDestroyPipeline)                \
+  X(vkCreateDescriptorSetLayout)      \
+  X(vkDestroyDescriptorSetLayout)     \
+  X(vkCreateDescriptorPool)           \
+  X(vkDestroyDescriptorPool)          \
+  X(vkResetDescriptorPool)            \
+  X(vkAllocateDescriptorSets)         \
+  X(vkUpdateDescriptorSets)           \
+  X(vkCreateSampler)                  \
+  X(vkDestroySampler)                 \
+  X(vkCmdBeginRenderPass)             \
+  X(vkCmdEndRenderPass)               \
+  X(vkCmdBindPipeline)                \
+  X(vkCmdBindVertexBuffers)           \
+  X(vkCmdBindIndexBuffer)             \
+  X(vkCmdBindDescriptorSets)          \
+  X(vkCmdDraw)                        \
+  X(vkCmdDrawIndexed)                 \
+  X(vkCmdSetViewport)                 \
+  X(vkCmdSetScissor)                  \
+  X(vkCmdSetDepthBias)                \
+  X(vkCmdPushConstants)               \
+  X(vkCmdClearAttachments)            \
+  X(vkCmdClearDepthStencilImage)      \
+  X(vkCmdBlitImage)                   \
+  X(vkCmdCopyBufferToImage)
 
 #define SRDD_VK_DECLARE(name) extern PFN_##name name;
 extern PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr;
