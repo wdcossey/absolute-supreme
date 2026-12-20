@@ -43,7 +43,9 @@ struct GenericPhysics {
   float landing_reacting_time = 0.5f;                  // +0xb4 landing prediction: seconds ahead ...
   float landing_prediction_offset = 0.8f;              // +0xb8 ... and this much lower
   float landing_start_height = 5.0f;                   // +0xc4 predict only this high above the snow
+  float fall_end_speed = 0.5f;                         // +0xf4 a fall ends below this speed ...
   float fall_impulse_limit = 700.0f;                   // +0xf8 landing impact that makes the rider fall
+  float fall_wait_time = 2.5f;                         // +0xfc ... after this long on the ground
   float fall_friction_factor_fluid = 10.0f;            // +0x100 fluid friction while fallen
   float fall_friction_factor_norm = 6.0f;              // +0x104 Coulomb factor while fallen
   float spin_scale = 1.0f;                             // +0x118 take-off spin impulse (times m)

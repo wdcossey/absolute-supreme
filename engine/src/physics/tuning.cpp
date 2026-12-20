@@ -50,7 +50,9 @@ GenericPhysics GenericPhysics::parse(const config::Segment& root) {
   SUPREME_KEY(landing_reacting_time);
   SUPREME_KEY(landing_prediction_offset);
   SUPREME_KEY(landing_start_height);
+  SUPREME_KEY(fall_end_speed);
   SUPREME_KEY(fall_impulse_limit);
+  SUPREME_KEY(fall_wait_time);
   SUPREME_KEY(fall_friction_factor_fluid);
   SUPREME_KEY(fall_friction_factor_norm);
   SUPREME_KEY(spin_scale);

@@ -294,6 +294,7 @@ void RiderPhysics::step(const RiderInput& in, const Ground* ground) {
     body_.addAngularMomentum(column(r1, 0) * (m * in.flip * generic_.flip_scale));
     body_.clampAngularMomentum(limit);
   }
+  if (in.push != 0.0f) body_.addImpulse(column(r1, 2) * (m * in.push));
 
   // 6. The snapshot the next tick (and the animation) reads.
   body_.orthonormalize();

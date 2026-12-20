@@ -93,6 +93,7 @@ struct RiderInput {
   float jump = 0.0f;        // +0x80: > 0 on the tick of the take-off: jump strength 0..1
   float spin = 0.0f;        // +0x64: spin amount at take-off, -1..1
   float flip = 0.0f;        // +0x68: flip amount at take-off, -1..1
+  float push = 0.0f;        // start push (FUN_1009dda0): an impulse of m * push (m/s) along the nose
 };
 
 struct RiderSettings {

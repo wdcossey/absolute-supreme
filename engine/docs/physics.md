@@ -215,6 +215,63 @@ at Material_Physics +0x20 friction_factor, +0x24 fluid_friction_factor, +0x28
 direction_friction_factor, +0x2c snow_depth_player, all default 1 except snow depth 0; FUN_100c2ec0).
 The ice_* keys of plrgencnf are read but their use is not traced.
 
+## Input: devices and the player controller
+
+### Devices (Supreme.exe) [C]
+
+Each device object is updated once a tick and leaves the same fields for the controller: +0x04 / +0x05
+(crouch / start-push request), +0x06 (air control), +0x07 (trick), +0x08 (jump charge), +0x0c (steering),
++0x18 (spin / flip charge rate, 0.01), +0x28 / +0x2c (stick x / y, -1..1, y forward positive).
+
+**Keyboard** (`Input_Keyboard`, vtable 0x46d80c, Update 0x40e1f0). The key table (pointer at 0x4889c4,
++0x14, then +0x238) has seven keys; the menu labels (Main_Menu's `TEXT_ID_BUTTON_*` strings) and the
+default bindings:
+
+| Key | Label | Default | Effect |
+|---|---|---|---|
+| 0 | Sharpen / Boost | Ctrl | full steering instead of half; +0x06 (air control) |
+| 1 | Jump | Shift | +0x08 (charge while held); while held, steering target 0.3 x if key 0 is held, else 0 |
+| 2 | Trick | Alt | +0x07 |
+| 3 / 4 | Left / Right | arrows | x = -1 / +1 |
+| 5 | Crouch / Jump forward | Up | y = +1 |
+| 6 | Slow down / Backflip | Down | y = -1 |
+
+The steering moves towards its target (x * 0.5, or x with key 0) by 0.03 a tick (a full half turn in
+0.17 s). +0x04 = +0x05 = (y > 0.2).
+
+**Joystick** (`Joystick_Input`, vtable 0x46d864, Update 0x40e9c0): x, y = clamp(1.25 * axis, -1, 1);
++0x06 = +0x07 = button 2 (device table +0x14), +0x08 = button 1 (+0x10). Steering: with button 1 held
+sign(X) * max(0, |X| - 0.8) * 1.1 (only the outer fifth of the stick steers while charging a jump), else
+(clamp(-Y, 0, 1) + 1) / 2 * X, so pulling the stick back turns up to twice as hard. +0x04 = +0x05 =
+Y > 0.2. So on a pad button 1 (Square on a DualSense) is the jump charge and button 2 (Cross) is air
+control and trick together; the D-pad is never read.
+
+### The controller (FUN_10095f40) [C unless marked]
+
+It fills the request object the physics reads:
+
+- +0x24 steer = device steering, times squat_control_factor (0.4) while crouched; +0x28 canting =
+  +0x24 * 0.5 (the replays' control value); +0x2c = y (negated in switch stance, player +0x39);
+  +0x38 crouch only while riding, with +0x04 and faster than squat_speed_limit; +0x97 air control =
+  +0x06.
+- The state (+0x18, the animation state ids): 1 riding; jump pressed on the snow: 3 charge (timer +
+  0.01 a tick; spin +0x64 moves towards x and flip +0x68 towards -y by the device rate, nothing while
+  |x| or |y| <= 0.2). On release: charged 0.08 s or more: 5 take-off with power = lerp(jump_init_
+  magnitude_factor, 1, min(t / jump_max_load_time, 1)); shorter: 4 hop with power 0.7 and no spin or
+  flip. 5 / 4 go to 6 once airborne, or back to 1 after 0.5 s on the snow. 6 (in the air) to 8 (landing)
+  when a landing is predicted or the jump is pressed; 8 back to 1. 10 start push: +0x05 slower than
+  start_push_speed_limit; after 0.5 s an impulse of m * start_push_impulse_speed along the nose. 11
+  fall: the head in the snow, or a landing impact * 60 above fall_impulse_limit; a stumble (state 2)
+  above tumble_impulse_limit.
+- The jump: once the power is set, the push (+0x7c) runs while its timer (+0x78, +0.01 a tick) is
+  within jump_move_time_len; then +0x80 = the power (the impulse tick) and the power is cleared.
+
+`physics::KeyboardDevice`, `physics::joystickDevice` and `physics::Controller` implement this. Not
+decoded, so simplified [I]: the landing state's exit (0.25 s), state 7 for leaving the snow without a
+jump, the stumble, the end of a fall (back on the feet after fall_wait_time once slower than
+fall_end_speed; the game's own recovery is not traced), the trick ids picked by the trick key, and the
+switch stance.
+
 ## Constants and where they come from
 
 `plrgencnf.txt` (Data/Characters, Generic_Config at physics +0x1fc, reader FUN_100904f0). "Default" is the
@@ -243,6 +300,7 @@ game's value for a missing key [C]; "shipped" is the 1.035 file.
 | landing_reacting_time / _prediction_offset | +0xb4 / +0xb8 | 0.5 / 0.8 | | landing target prediction |
 | landing_start_height | +0xc4 | 5 | 2.8 | predict from this clearance up |
 | fall_impulse_limit / tumble_impulse_limit | +0xf8 / +0x140 | 700 / 200 | | landing impact: fall / stumble |
+| fall_end_speed / fall_wait_time | +0xf4 / +0xfc | 0.5 / 2.5 | | the end of a fall |
 | fall_friction_factor_fluid / _norm | +0x100 / +0x104 | 10 / 6 | 7.5 / 8 | ground friction, fallen |
 | spin_scale / flip_scale | +0x118 / +0x11c | 1 / 2.5 | 1 / 2.5 | take-off angular impulses |
 | jump_init_magnitude_factor / jump_max_load_time | +0x120 / +0x124 | 0.6 / 2 | 0.4 / 0.85 | jump power from the charge time |
