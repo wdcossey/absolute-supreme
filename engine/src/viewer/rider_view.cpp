@@ -383,6 +383,10 @@ void RiderView::setLegIk(bool on) {
 
 void RiderView::advance(float seconds) {
   if (!character_) return;
+  if (replay_) {
+    if (!replayPaused_) seekReplay(replaySeconds() + static_cast<double>(seconds) * replaySpeed_);
+    return;
+  }
   pending_ += seconds;
   int ticks = 0;
   while (pending_ >= kTick && ticks < 50) {  // at most half a second per frame
@@ -395,6 +399,10 @@ void RiderView::advance(float seconds) {
 }
 
 void RiderView::evaluate() {
+  if (replay_) {
+    evaluateReplay();
+    return;
+  }
   anim::Character& ch = *character_;
   const anim::BlendPose& pose = machine_->pose();
   const anim::RiderAnimations& anims = *ch.animations;
@@ -429,22 +437,100 @@ void RiderView::evaluate() {
   if (riderGpu_.vbo) updateVertices(riderGpu_, ch.mesh);
 }
 
+// ---- replay playback ----------------------------------------------------------------------------
+
+void RiderView::setReplay(std::shared_ptr<const replay::Replay> replay, std::string label) {
+  if (replay && replay->playableFrames() == 0) replay = nullptr;
+  replay_ = std::move(replay);
+  replayLabel_ = std::move(label);
+  replayTick_ = 0;
+  replayPaused_ = false;
+  replaySpeed_ = 1.0f;
+  if (character_) evaluate();
+  updateStatus();
+}
+
+void RiderView::seekReplay(double seconds) {
+  if (!replay_) return;
+  const double last = static_cast<double>(replay_->playableFrames() - 1);
+  replayTick_ = std::clamp(seconds / replay::kTickSeconds, 0.0, last);
+  if (character_) evaluate();
+  updateStatus();
+}
+
+void RiderView::stepReplay(int ticks) {
+  if (!replay_) return;
+  seekReplay((std::floor(replayTick_ + 1e-6) + ticks) * replay::kTickSeconds);
+}
+
+void RiderView::setReplayPaused(bool paused) {
+  replayPaused_ = paused;
+  updateStatus();
+}
+
+void RiderView::setReplaySpeed(float speed) {
+  replaySpeed_ = std::clamp(speed, 1.0f / 64.0f, 16.0f);
+  updateStatus();
+}
+
+model::Affine RiderView::placement() const {
+  if (replay_) return replayPlacement_;
+  model::Affine a;
+  a.r = frame_;
+  a.t = riderPosition();
+  if (ik_ && ikBones_) a.t.y -= footOut_.bodyOffset;
+  return a;
+}
+
+// The Ghost_Player's frame (Supreme_Game FUN_1008dcd0): the two recorded poses around the playback
+// position blended per bone, the leg IK with the recorded (interpolated) amounts, the mirror, then the
+// model placed at the interpolated position. The recorded position already includes the IK's body
+// offset and the model drop, so nothing is added here.
+void RiderView::evaluateReplay() {
+  anim::Character& ch = *character_;
+  const anim::RiderAnimations& anims = *ch.animations;
+  const replay::Sample s = replay::sample(*replay_, replayTick_);
+  anim::LocalPose local;
+  replay::evaluatePose(s, anims.slots, local);
+  const bool mirrored = replay::flipped(s);
+  anim::WorldPose world;
+  if (ik_ && ikBones_) {
+    const float scale = ch.player.uniformScale;
+    world = anim::applyLegIk(anims.skeleton, *ikBones_, ikConfig_, local, s.legLeft / scale, s.legRight / scale, true);
+  } else {
+    world = anim::worldPose(anims.skeleton, local, true);
+  }
+  if (mirrored) anim::flipOutput(world, 2);
+  board_ = ch.boardTransform(world, mirrored);
+  ch.applyPose(world);
+  if (riderGpu_.vbo) updateVertices(riderGpu_, ch.mesh);
+  // The game's renderer turns the model with frame i + 1's rotation; the interpolated one (the game's
+  // own getter, FUN_1009f070) is smoother when playing slowly and differs by at most one tick.
+  for (std::size_t i = 0; i < 9; ++i) replayPlacement_.r.m[i] = s.rotation.m[i];
+  replayPlacement_.t = {s.position.x, s.position.y, s.position.z};
+}
+
 void RiderView::updateStatus() {
   if (!character_) return;
   status_ = character_->player.name + " on " + character_->boardConfigFile + (ik_ ? "" : " | IK off");
+  if (replay_) {
+    char buf[256];
+    std::snprintf(buf, sizeof buf, " | %s \"%s\" %.2f / %.2f s, race clock %.2f s, x%g%s", replayLabel_.c_str(),
+                  replay_->name.c_str(), replaySeconds(), replay_->duration(), replay_->raceTime(replayTick_),
+                  static_cast<double>(replaySpeed_), replayPaused_ ? " (paused)" : "");
+    status_ += buf;
+    return;
+  }
   if (trick_ != 0) status_ += " | trick " + std::to_string(trick_) + " " + std::string(anim::trickName(trick_));
 }
 
 void RiderView::draw(const Mat4& viewProj, const ObjectsView::Lighting& light) {
   if (!character_) return;
   // Model space -> game: the slope frame, pelvis rideHeight (+ hop) above the ground point; the IK's
-  // body offset moves it in world y (snapshot +0x30 -= m).
-  model::Affine placement;
-  placement.r = frame_;
-  placement.t = riderPosition();
-  if (ik_ && ikBones_) placement.t.y -= footOut_.bodyOffset;
-  const Mat4 riderModel = toRender(placement);
-  const Mat4 boardModel = toRender(placement * board_);
+  // body offset moves it in world y (snapshot +0x30 -= m). A replay places it where it was recorded.
+  const model::Affine where = placement();
+  const Mat4 riderModel = toRender(where);
+  const Mat4 boardModel = toRender(where * board_);
 
   program_.use();
   program_.set("uViewProj", viewProj);

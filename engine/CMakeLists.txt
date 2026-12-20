@@ -46,7 +46,7 @@ supreme_warnings(supreme_core)
 # SUPREME_TEST_LIBS. This keeps modules independent of each other's build edits.
 set(SUPREME_TEST_SOURCES "")
 set(SUPREME_TEST_LIBS "")
-foreach(module level model anim render)
+foreach(module level model anim render replay)
   if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/module.cmake)
     include(${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/module.cmake)
   endif()
@@ -67,7 +67,7 @@ if(SUPREME_ENGINE_VIEWER)
     src/viewer/sky_view.cpp
     src/viewer/sky_view.hpp
   )
-  target_link_libraries(supreme_viewer PRIVATE supreme_core supreme_render supreme_level supreme_model supreme_anim SDL3::SDL3-static)
+  target_link_libraries(supreme_viewer PRIVATE supreme_core supreme_render supreme_level supreme_model supreme_anim supreme_replay SDL3::SDL3-static)
   supreme_warnings(supreme_viewer)
   if(WIN32)
     set_target_properties(supreme_viewer PROPERTIES WIN32_EXECUTABLE ON)

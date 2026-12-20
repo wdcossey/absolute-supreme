@@ -3,6 +3,10 @@
 // and board, driven by the morph state machine with simple explicit inputs (riding with a slowly
 // oscillating carve; tricks on request, with a hop so the grab happens in the air). The leg IK
 // (anim/leg_ik.hpp) adapts the feet to the terrain and the snow under the rider; it can be switched off.
+//
+// With a replay set (setReplay), the rider instead plays the recording: position, rotation, the
+// recorded animation blend and leg IK amounts, interpolated between the 100 Hz frames like the game's
+// Ghost_Player (replay/replay.hpp).
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,6 +23,7 @@
 #include "render/gl.hpp"
 #include "render/math.hpp"
 #include "render/shader.hpp"
+#include "replay/replay.hpp"
 #include "viewer/objects_view.hpp"
 
 namespace supreme::viewer {
@@ -52,6 +57,21 @@ class RiderView {
   void setLegIk(bool on);
   bool legIk() const { return ik_; }
 
+  // ---- replay playback ----
+  // Plays a replay (nullptr: back to the rider at the start); the label names it in the status line.
+  // Starts at the beginning, unpaused, at normal speed.
+  void setReplay(std::shared_ptr<const replay::Replay> replay, std::string label = {});
+  bool replaying() const { return replay_ != nullptr; }
+  void seekReplay(double seconds);  // playback position in seconds from the first frame
+  void stepReplay(int ticks);       // move by whole ticks (frames)
+  double replaySeconds() const { return replayTick_ * replay::kTickSeconds; }
+  void setReplayPaused(bool paused);
+  bool replayPaused() const { return replayPaused_; }
+  void setReplaySpeed(float speed);  // 1 = real time
+  float replaySpeed() const { return replaySpeed_; }
+  // The rider's model frame in game space (position = pelvis), for a chase camera.
+  model::Affine placement() const;
+
   bool loaded() const { return character_ != nullptr; }
   int current() const { return current_; }
   const std::string& status() const { return status_; }
@@ -74,6 +94,7 @@ class RiderView {
   void tick();
   void tickFeet();
   void evaluate();
+  void evaluateReplay();
   void updateStatus();
   model::Vec3 riderPosition() const;  // model origin in game space, before the IK's body offset
 
@@ -109,6 +130,14 @@ class RiderView {
   model::Mat3 frame_;
   model::Vec3 ground_;
   model::Affine board_;  // board frame -> model space of the current pose
+
+  // Replay playback.
+  std::shared_ptr<const replay::Replay> replay_;
+  std::string replayLabel_;
+  double replayTick_ = 0;  // playback position in ticks (the game's float frame position)
+  float replaySpeed_ = 1.0f;
+  bool replayPaused_ = false;
+  model::Affine replayPlacement_;  // model -> game for the current replay sample
 
   std::unique_ptr<model::TextureResolver> resolver_;
   std::map<std::string, gl::GLuint> textureCache_;
