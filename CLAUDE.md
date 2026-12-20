@@ -73,7 +73,7 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder |
 | `stock_fixes` | `[Fixes] StockData`: built-in key overrides for mistakes in the shipped data, fed to `file_redirect` (a `--file` override of the same key wins). Now: shadow-map paths (#1) |
 | `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play` |
-| `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook |
+| `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook. `Widescreen = pillarbox`: 4:3 planes kept, `srGERD::setViewPort` to a centred 4:3 rect and black bars, via HMG_3DE's imports of `srGERD::clear` / `flipFrame` (races and menus) |
 | `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
 | `iat` / `config` / `log` | import patching, ini reader (with overrides), `Supreme.log` |
@@ -96,6 +96,11 @@ old name of `[CD] Redirect` and is still read.
   4:3 planes. `Scene::Set_Plane(left, bottom, right, top, distance)`: watch the argument order.
   Menus set theirs from `Supreme/mainmenu/Init.txt` (`plane_min_u` …). The menus are flat 4:3 art, so we
   stretch them; widening leaves uncleared side bands.
+- **Viewport / clears (sr.dll):** `srGERD` keeps a viewport and a scissor; `openWindowInternal` sets
+  both to the full window and nothing in the game calls `setViewPort` / `setScissor` afterwards.
+  `srDD_DirectX7` uses viewport ∩ scissor as the D3D viewport, and `srGERD::clear` clears the *scissor*
+  rect. `Scene::Begin_Frame` (once per scene) clears depth only, never colour (hence the uncleared
+  side bands in widened menus); `Scene::End_Frame` calls `flipFrame`.
 - **"Widescreen" radio button** in Supreme.exe (`Widescreen_Selection_Radio_Button::Select`) is a stub
   that only logs.
 - **Instant play `-p`:** WinMain checks that lpCmdLine starts with `-p`. Then it reads optional
