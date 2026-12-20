@@ -38,6 +38,18 @@ struct MaterialMap {
 // trailing bytes.
 MaterialMap decodeMaterialMap(std::span<const std::uint8_t> file);
 
+// The two materials and weights at a world point, as the game's gameplay lookups read them
+// (Supreme_Game FUN_10050c60 / FUN_10050ca0 / FUN_10050ce0, e.g. the rider's snow softness in
+// FUN_1008e5d0): level 0, texel column = round(x / worldSizeX * width), row = round(z / worldSizeZ *
+// height) (round to nearest, ties to even, like fistp), each clamped to the map. The patch returns
+// w0 | w1 << 8 | m0 << 16 | m1 << 24 with w1 = 255 - w0 for patch types 0, 2 and 3 (type 1 stores its own
+// w1, which the decoder drops; it is 255 - w0 in practice, so we use that). worldSize = terrain cells * pixel size (Ground +4/+8, FUN_100b96b0).
+struct MaterialSample {
+  int m0 = 0, m1 = 0;
+  float w0 = 1.0f, w1 = 0.0f;  // weights / 255
+};
+MaterialSample sampleMaterial(const MaterialMap& map, float worldSizeX, float worldSizeZ, float x, float z);
+
 // Level n of the material map is named base + n for n > 0 (Material_Map.bin1 ...).
 std::string materialMapPath(const std::string& base, int level);
 // Expected patch counts: level 0 = trunc(grid * material_map_scale) / 16, level n = ceil(p0 / 2^n).
@@ -50,6 +62,9 @@ struct MaterialConfig {
   float textureU = 0.1f, textureV = 0.1f;  // texture repeats per world unit
   float uOffset = 0, vOffset = 0;          // texture_u_offset, texture_v_offset
   float uOffsetDelta = 0, vOffsetDelta = 0;  // texture_u/v_offset_delta: scroll per time unit
+  // snow_depth_player (physics base FUN_100c2ec0, +0x2c, default 0): how deep the rider's feet sink
+  // (leg IK, anim/leg_ik.hpp). Shipped: 0.6 for powder, 0 elsewhere.
+  float snowDepthPlayer = 0;
   ConfigDoc config;                        // the whole file (friction, sounds, ...)
 };
 

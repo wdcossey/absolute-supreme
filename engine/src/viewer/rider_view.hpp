@@ -1,14 +1,17 @@
 #pragma once
 // An animated rider standing at the course start: the rider's skinned mesh (CPU skinning every frame)
 // and board, driven by the morph state machine with simple explicit inputs (riding with a slowly
-// oscillating carve; tricks on request, with a hop so the grab happens in the air).
+// oscillating carve; tricks on request, with a hop so the grab happens in the air). The leg IK
+// (anim/leg_ik.hpp) adapts the feet to the terrain and the snow under the rider; it can be switched off.
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "anim/character.hpp"
+#include "anim/leg_ik.hpp"
 #include "anim/morph.hpp"
 #include "core/vfs.hpp"
 #include "level/level.hpp"
@@ -45,6 +48,10 @@ class RiderView {
 
   void draw(const render::Mat4& viewProj, const ObjectsView::Lighting& light);
 
+  // Leg IK on/off (on by default). Off shows the plain animation, as before the IK existed.
+  void setLegIk(bool on);
+  bool legIk() const { return ik_; }
+
   bool loaded() const { return character_ != nullptr; }
   int current() const { return current_; }
   const std::string& status() const { return status_; }
@@ -65,12 +72,23 @@ class RiderView {
   void upload(GpuMesh& gpu, const model::Mesh& mesh, const model::MaterialList& materials, bool dynamic);
   void updateVertices(GpuMesh& gpu, const model::Mesh& mesh) const;
   void tick();
+  void tickFeet();
   void evaluate();
   void updateStatus();
+  model::Vec3 riderPosition() const;  // model origin in game space, before the IK's body offset
 
+  const level::Level& level_;
   anim::CharacterLoader loader_;
   anim::MorphConfig morphConfig_;
   anim::GenericTuning tuning_;
+
+  // Leg IK.
+  bool ik_ = true;
+  anim::LegIkConfig ikConfig_;
+  std::optional<anim::LegIkBones> ikBones_;
+  anim::FootAdapter feet_;
+  anim::FootOutput footOut_;
+  model::Vec3 boardBottom_;  // middle of the board's running surface, board frame (unscaled)
 
   int current_ = -1;
   std::unique_ptr<anim::Character> character_;

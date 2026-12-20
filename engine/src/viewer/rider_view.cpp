@@ -8,9 +8,12 @@
 #include <set>
 #include <utility>
 
+#include "anim/leg_ik.hpp"
+#include "anim/math.hpp"
 #include "anim/pose.hpp"
 #include "anim/rider.hpp"
 #include "core/image.hpp"
+#include "level/materials.hpp"
 #include "core/strings.hpp"
 
 namespace supreme::viewer {
@@ -80,6 +83,29 @@ model::Vec3 normalized(model::Vec3 v) {
   return l > 0.0f ? v * (1.0f / l) : v;
 }
 
+anim::Vec3 toAnim(model::Vec3 v) { return {v.x, v.y, v.z}; }
+anim::Mat3 toAnim(const model::Mat3& m) {
+  anim::Mat3 r;
+  for (int i = 0; i < 9; ++i) r.m[i] = m.m[static_cast<std::size_t>(i)];
+  return r;
+}
+
+// Snow softness under a point: the material map's two materials weighted by their snow_depth_player.
+float softnessAt(const level::Level& level, float x, float z) {
+  const auto& map = level.materialMaps[0];
+  if (!map) return 0.0f;
+  const level::Terrain& t = level.terrain;
+  const float worldX = static_cast<float>(t.width()) * t.pixelSize();
+  const float worldZ = static_cast<float>(t.height()) * t.pixelSize();
+  const level::MaterialSample s = level::sampleMaterial(*map, worldX, worldZ, x, z);
+  auto depth = [&](int id) {
+    const auto& mats = level.landMaterials.materials;
+    return id >= 0 && static_cast<std::size_t>(id) < mats.size() ? mats[static_cast<std::size_t>(id)].config.snowDepthPlayer
+                                                                 : 0.0f;
+  };
+  return s.w0 * depth(s.m0) + s.w1 * depth(s.m1);
+}
+
 }  // namespace
 
 void RiderView::GpuMesh::destroy() {
@@ -91,7 +117,7 @@ void RiderView::GpuMesh::destroy() {
 }
 
 RiderView::RiderView(const GameFs& fs, const level::Level& level)
-    : loader_(fs), resolver_(std::make_unique<model::TextureResolver>(fs)), program_(kVs, kFs) {
+    : level_(level), loader_(fs), resolver_(std::make_unique<model::TextureResolver>(fs)), program_(kVs, kFs) {
   if (auto text = fs.readText("data/characters/morph_cnf.txt")) {
     try {
       morphConfig_ = anim::MorphConfig::parse(config::parse(*text));
@@ -100,7 +126,9 @@ RiderView::RiderView(const GameFs& fs, const level::Level& level)
   }
   if (auto text = fs.readText("data/characters/plrgencnf.txt")) {
     try {
-      tuning_ = anim::GenericTuning::parse(config::parse(*text));
+      const config::Segment root = config::parse(*text);
+      tuning_ = anim::GenericTuning::parse(root);
+      feet_.setTuning(anim::FootTuning::parse(root));
     } catch (const config::ParseError&) {
     }
   }
@@ -232,6 +260,13 @@ bool RiderView::select(int index) {
   time_ = pending_ = 0;
   trick_ = 0;
   hop_ = 0;
+  ikBones_ = anim::LegIkBones::find(character_->animations->skeleton, ikConfig_);
+  feet_.reset();
+  footOut_ = {};
+  // Middle of the board's running surface in the board frame (y down: the largest y).
+  const model::Mesh& boardMesh = character_->board.mesh;
+  boardBottom_ = {(boardMesh.boundsMin.x + boardMesh.boundsMax.x) * 0.5f, boardMesh.boundsMax.y,
+                  (boardMesh.boundsMin.z + boardMesh.boundsMax.z) * 0.5f};
   upload(riderGpu_, character_->mesh, character_->materials, true);
   upload(boardGpu_, character_->board.mesh, character_->board.materials, false);
   evaluate();
@@ -298,7 +333,52 @@ void RiderView::tick() {
     hop_ = 0;
   }
   machine_->tick(input_);
+  tickFeet();
   time_ += kTick;
+}
+
+model::Vec3 RiderView::riderPosition() const {
+  const model::Vec3 down{frame_(0, 1), frame_(1, 1), frame_(2, 1)};
+  return ground_ - down * (rideHeight_ + hop_);
+}
+
+// The foot adapter's half of the tick (Supreme_Game FUN_1008d770 after the pose is evaluated): the
+// tick's own pose (mirrored, like the game's Frame at that point), the feet over the real terrain and
+// the snow softness under the rider.
+void RiderView::tickFeet() {
+  const anim::Character& ch = *character_;
+  if (!ikBones_) return;
+  const anim::BlendPose& pose = machine_->pose();
+  const anim::WorldPose world = anim::evaluateWorld(pose, *ch.animations, true);
+  const float scale = ch.player.uniformScale;
+
+  anim::FootInput in;
+  in.adapt = machine_->flag7() && !input_.airborne;
+  in.tremor = !input_.airborne && !input_.flag98;
+  in.switchStance = machine_->flipped();
+  in.leftFoot = world[ikBones_->left.ankle].translation * scale;
+  in.rightFoot = world[ikBones_->right.ankle].translation * scale;
+  in.rotation = toAnim(frame_);
+  const model::Vec3 position = riderPosition();
+  in.position = toAnim(position);
+  in.edgeFactor = anim::boardEdgeFactor(toAnim(ch.point(ch.lfoot, world)), toAnim(ch.point(ch.rfoot, world)),
+                                        toAnim(ch.point(ch.boardTriangle, world)));
+  in.boardWidth = ch.boardWidth();
+  in.softness = softnessAt(level_, position.x, position.z);
+  // The viewer's rider does not move: give the adapter the speed the animation is driven with,
+  // straight along the board.
+  in.forward = {frame_(0, 2), frame_(1, 2), frame_(2, 2)};
+  in.velocity = in.forward * input_.speed;
+  in.speed = input_.speed;
+  in.acceleration = 0.0f;
+  const level::Terrain& terrain = level_.terrain;
+  footOut_ = feet_.tick(in, [&terrain](float x, float z) { return static_cast<float>(terrain.sample(x, z)); });
+}
+
+void RiderView::setLegIk(bool on) {
+  ik_ = on;
+  if (character_) evaluate();
+  updateStatus();
 }
 
 void RiderView::advance(float seconds) {
@@ -317,31 +397,52 @@ void RiderView::advance(float seconds) {
 void RiderView::evaluate() {
   anim::Character& ch = *character_;
   const anim::BlendPose& pose = machine_->pose();
-  const anim::WorldPose world = anim::evaluateWorld(pose, *ch.animations, true);
-  ch.applyPose(world);
+  const anim::RiderAnimations& anims = *ch.animations;
+  anim::LocalPose local;
+  anim::evaluate(pose, anims.slots, local);
+  anim::WorldPose world = anim::worldPose(anims.skeleton, local, true);
+  if (pose.flipped) anim::flipOutput(world, 2);
   board_ = ch.boardTransform(world, pose.flipped);
-  // On the snow, the board's lowest point carries the rider; in a trick the height stays where it was.
+  const bool ik = ik_ && ikBones_;
+  // The ride height comes from the animation's own pose (in a trick it stays where it was). Without
+  // the IK the board's lowest point carries the rider. With it, the middle of the running surface
+  // does: the IK lifts the feet of an edged board by half its width times the edge (FUN_1008e5d0),
+  // which brings the lower edge down onto the snow.
   if (trick_ == 0) {
-    float lowest = -1e9f;
-    for (const model::Vec3& p : ch.board.mesh.positions) lowest = std::max(lowest, board_.apply(p).y);
-    rideHeight_ = lowest;
+    if (ik) {
+      rideHeight_ = board_.apply(boardBottom_).y;
+    } else {
+      float lowest = -1e9f;
+      for (const model::Vec3& p : ch.board.mesh.positions) lowest = std::max(lowest, board_.apply(p).y);
+      rideHeight_ = lowest;
+    }
   }
+  // Leg IK before the mirror, like the renderer FUN_1008dcd0 (amounts in file units).
+  if (ik) {
+    const float scale = ch.player.uniformScale;
+    world = anim::applyLegIk(anims.skeleton, *ikBones_, ikConfig_, local, footOut_.legLeft / scale,
+                             footOut_.legRight / scale, true);
+    if (pose.flipped) anim::flipOutput(world, 2);
+    board_ = ch.boardTransform(world, pose.flipped);
+  }
+  ch.applyPose(world);
   if (riderGpu_.vbo) updateVertices(riderGpu_, ch.mesh);
 }
 
 void RiderView::updateStatus() {
   if (!character_) return;
-  status_ = character_->player.name + " on " + character_->boardConfigFile;
+  status_ = character_->player.name + " on " + character_->boardConfigFile + (ik_ ? "" : " | IK off");
   if (trick_ != 0) status_ += " | trick " + std::to_string(trick_) + " " + std::string(anim::trickName(trick_));
 }
 
 void RiderView::draw(const Mat4& viewProj, const ObjectsView::Lighting& light) {
   if (!character_) return;
-  // Model space -> game: the slope frame, pelvis rideHeight (+ hop) above the ground point.
+  // Model space -> game: the slope frame, pelvis rideHeight (+ hop) above the ground point; the IK's
+  // body offset moves it in world y (snapshot +0x30 -= m).
   model::Affine placement;
   placement.r = frame_;
-  const model::Vec3 down{frame_(0, 1), frame_(1, 1), frame_(2, 1)};
-  placement.t = ground_ - down * (rideHeight_ + hop_);
+  placement.t = riderPosition();
+  if (ik_ && ikBones_) placement.t.y -= footOut_.bodyOffset;
   const Mat4 riderModel = toRender(placement);
   const Mat4 boardModel = toRender(placement * board_);
 

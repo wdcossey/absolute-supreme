@@ -1,5 +1,6 @@
 #include "level/materials.hpp"
 
+#include <cmath>
 #include <string>
 
 #include "core/bytes.hpp"
@@ -77,6 +78,25 @@ MaterialMap decodeMaterialMap(std::span<const std::uint8_t> file) {
   return m;
 }
 
+MaterialSample sampleMaterial(const MaterialMap& map, float worldSizeX, float worldSizeZ, float x, float z) {
+  MaterialSample s;
+  if (map.width <= 0 || map.height <= 0 || !(worldSizeX > 0.0f) || !(worldSizeZ > 0.0f)) return s;
+  auto texel = [](float inv, float p, int n) {
+    const float f = std::nearbyint(inv * p * static_cast<float>(n));
+    if (!(f >= 0.0f)) return 0;  // also NaN
+    if (f >= static_cast<float>(n)) return n - 1;
+    return static_cast<int>(f);
+  };
+  const int col = texel(1.0f / worldSizeX, x, map.width);
+  const int row = texel(1.0f / worldSizeZ, z, map.height);
+  const std::size_t i = map.index(col, row);
+  s.m0 = map.m0[i];
+  s.m1 = map.m1[i];
+  s.w0 = static_cast<float>(map.w0[i]) * (1.0f / 255.0f);
+  s.w1 = static_cast<float>(255 - map.w0[i]) * (1.0f / 255.0f);
+  return s;
+}
+
 std::string materialMapPath(const std::string& base, int level) {
   return level > 0 ? base + std::to_string(level) : base;
 }
@@ -99,6 +119,7 @@ MaterialConfig readMaterialConfig(const config::Segment& s, ConfigDoc doc) {
   c.vOffset = readFloat(s, "texture_v_offset", c.vOffset);
   c.uOffsetDelta = readFloat(s, "texture_u_offset_delta", c.uOffsetDelta);
   c.vOffsetDelta = readFloat(s, "texture_v_offset_delta", c.vOffsetDelta);
+  c.snowDepthPlayer = readFloat(s, "snow_depth_player", c.snowDepthPlayer);
   c.config = std::move(doc);
   return c;
 }

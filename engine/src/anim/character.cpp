@@ -1,5 +1,6 @@
 #include "anim/character.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <optional>
@@ -125,6 +126,17 @@ model::Affine Character::boardTransform(const WorldPose& pose, bool flipped) con
     t.r(row, 2) *= s.z;
   }
   return t;
+}
+
+float Character::boardWidth() const {
+  const model::Mesh& m = board.mesh;
+  if (m.positions.empty()) return 0.0f;
+  float lo = m.positions.front().x, hi = lo;
+  for (const model::Vec3& p : m.positions) {
+    lo = std::min(lo, p.x);
+    hi = std::max(hi, p.x);
+  }
+  return (hi - lo) * player.boardScale.x * player.uniformScale;
 }
 
 // ---- CharacterLoader ------------------------------------------------------------------------------

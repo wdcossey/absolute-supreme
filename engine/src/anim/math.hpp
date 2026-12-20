@@ -21,6 +21,9 @@ constexpr Vec3 operator-(Vec3 a, Vec3 b) noexcept { return {a.x - b.x, a.y - b.y
 constexpr Vec3 operator*(Vec3 a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
 constexpr float dot(Vec3 a, Vec3 b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline float length(Vec3 a) noexcept { return std::sqrt(dot(a, a)); }
+constexpr Vec3 cross(Vec3 a, Vec3 b) noexcept {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
 
 // a * (1 - t) + b * t, the game's V3_S_Mul_V3_S_Mul_Add(a, 1 - t, b, t).
 constexpr Vec3 lerp(Vec3 a, Vec3 b, float t) noexcept { return a * (1.0f - t) + b * t; }
@@ -45,6 +48,10 @@ constexpr Mat3 operator*(const Mat3& a, const Mat3& b) noexcept {
       r.m[3 * row + col] =
           a.m[3 * row] * b.m[col] + a.m[3 * row + 1] * b.m[3 + col] + a.m[3 * row + 2] * b.m[6 + col];
   return r;
+}
+
+constexpr Mat3 transpose(const Mat3& a) noexcept {
+  return {{a.m[0], a.m[3], a.m[6], a.m[1], a.m[4], a.m[7], a.m[2], a.m[5], a.m[8]}};
 }
 
 constexpr Vec3 operator*(const Mat3& a, Vec3 v) noexcept {

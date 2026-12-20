@@ -104,6 +104,10 @@ struct Character {
   model::Vec3 point(const BoundSkin& p, const WorldPose& pose) const;
   // Board frame -> model space for a pose, including board_scale * uniform_scale.
   model::Affine boardTransform(const WorldPose& pose, bool flipped) const;
+  // The board's width across (board frame x) in game units, scaled like the drawn board: the game's
+  // board +0x48 (FUN_1007bbb0: twice the bounding-box x of the centred, rotated, scaled mesh), which the
+  // leg IK reads. Here the mesh's x extent times board_scale.x * uniform_scale.
+  float boardWidth() const;
 };
 
 // Loads riders, caching the animation sets (two bone configs serve every rider).

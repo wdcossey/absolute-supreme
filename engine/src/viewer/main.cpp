@@ -3,18 +3,19 @@
 //
 //   supreme_viewer --game <GAME_DIR> [--level village/tracks/easy/day] [--detail 2]
 //                  [--screenshot out.png] [--size 1600x900] [--eye x,y,z --look x,y,z]
-//                  [--rider NAME] [--trick ID] [--anim-time SECONDS]
+//                  [--rider NAME] [--trick ID] [--anim-time SECONDS] [--no-ik]
 //
 // --level matches the first level whose "env/type/difficulty/weather" name contains the text
 // (case-insensitive). --eye/--look take game coordinates (Y down). --screenshot renders one frame,
 // writes it as a PNG and exits. --rider picks the rider standing at the start (player name or
 // character folder, e.g. Karl), --trick starts trick 1..16 at once, and --anim-time advances the
 // animation by that many seconds before the first frame (so a screenshot can show mid-trick).
+// --no-ik starts with the rider's leg IK off.
 //
 // Keys: right mouse drag = look, WASD = move, Q/E = down/up, Shift = fast, Ctrl = slow,
 // PageUp/PageDown = previous/next level, Home = back to the start, F fog, H baked shadows,
 // K sky, M object meshes, O object markers, P AI paths, G fences, X wireframe, +/- exposure,
-// R next rider, T next trick, V rider on/off, Esc = quit.
+// R next rider, T next trick, V rider on/off, I leg IK on/off, Esc = quit.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -52,6 +53,7 @@ struct Options {
   std::string rider;
   int trick = 0;
   float animTime = 0;
+  bool legIk = true;
 };
 
 bool parseVec3(const char* s, Vec3& out) { return std::sscanf(s, "%f,%f,%f", &out.x, &out.y, &out.z) == 3; }
@@ -73,6 +75,7 @@ struct Viewer {
   std::unique_ptr<viewer::RiderView> rider;  // refers to scene->level(): reset before the scene
   int riderIndex = -1;
   bool showRider = true;
+  bool legIk = true;
   render::FlyCamera camera;
   viewer::ViewSettings view;
   std::string status;
@@ -112,6 +115,7 @@ struct Viewer {
     else if (!options.rider.empty()) ok = rider->select(options.rider);
     if (!ok) ok = rider->select(0);
     if (!ok) rider->nextRider();
+    rider->setLegIk(legIk);
   }
 
   void resetCamera() {
@@ -137,6 +141,7 @@ int main(int argc, char** argv) {
     else if (a == "--rider") opt.rider = next();
     else if (a == "--trick") opt.trick = std::atoi(next());
     else if (a == "--anim-time") opt.animTime = static_cast<float>(std::atof(next()));
+    else if (a == "--no-ik") opt.legIk = false;
   }
   if (opt.gameDir.empty()) {
     if (const char* env = SDL_getenv("SUPREME_GAME_DIR")) opt.gameDir = env;
@@ -161,6 +166,7 @@ int main(int argc, char** argv) {
 
   Viewer v;
   v.options = opt;
+  v.legIk = opt.legIk;
   if (opt.gameDir.empty()) return fail("No game folder. Start with --game <folder with Supreme.exe> or set SUPREME_GAME_DIR.");
   v.fs = std::make_unique<GameFs>(opt.gameDir);
   v.levels = level::findLevels(*v.fs);
@@ -229,6 +235,10 @@ int main(int argc, char** argv) {
               break;
             case SDLK_T: if (v.rider) v.rider->nextTrick(); break;
             case SDLK_V: v.showRider = !v.showRider; break;
+            case SDLK_I:
+              v.legIk = !v.legIk;
+              if (v.rider) v.rider->setLegIk(v.legIk);
+              break;
             default: break;
           }
           break;
