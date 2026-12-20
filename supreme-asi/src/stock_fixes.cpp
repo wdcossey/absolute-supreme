@@ -28,7 +28,17 @@ struct KeyFix {
 //    missing everywhere. Only where the course's own map is missing, Easy's map for the same
 //    weather stands in: all three Alpine courses share one mountain, and Medium's own maps differ
 //    from Easy's in under 0.2% of texels.
+//  - Village Easy day / cloudy ship maps of the wrong size (320x1088, Hard's; the terrain needs
+//    448x1536), and the engine drops a wrong-size map: no baked shadows (issue #23). No correct
+//    map ships, so these point at a file that doesn't exist yet: the game then generates the map
+//    from the level's sun and objects and saves it there on the first run (one new file per
+//    weather, added next to the shipped one). Its generator reproduces the shipped maps closely
+//    (maps it made for Alpine match the shipped Easy ones in 84-96% of shadowed texels).
 constexpr KeyFix kFixes[] = {
+    {"data/levels/village/tracks/easy/day/level_data.txt", "shadow_map_file",
+     "\"data/levels/village/tracks/easy/day/shadow_generated.qua\""},
+    {"data/levels/village/tracks/easy/cloudy/level_data.txt", "shadow_map_file",
+     "\"data/levels/village/tracks/easy/cloudy/shadow_generated.qua\""},
     {"data/levels/village/tracks/hard/day/level_data.txt", "shadow_map_file",
      "\"data/levels/village/tracks/hard/day/shadow.qua\""},
     {"data/levels/village/tracks/hard/cloudy/level_data.txt", "shadow_map_file",
@@ -76,7 +86,7 @@ int addStockDataFixes(const std::wstring& gameDir, std::map<RelativePath, FileOv
     o.keys[fix.key] = fix.value;
     ++added;
   }
-  SLOG("Stock data fixes: %d of %d applied, %d not needed on this install (shadow maps, issue #1)", added,
+  SLOG("Stock data fixes: %d of %d applied, %d not needed on this install (shadow maps, issues #1 and #23)", added,
        static_cast<int>(std::size(kFixes)), notNeeded);
   return added;
 }
