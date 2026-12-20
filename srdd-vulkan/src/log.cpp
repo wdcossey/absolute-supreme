@@ -4,6 +4,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 
 namespace srdd::log {
 namespace {
@@ -14,6 +15,11 @@ HANDLE g_file = INVALID_HANDLE_VALUE;
 bool g_tried = false;
 LARGE_INTEGER g_start = {}, g_frequency = {};
 wchar_t g_dir[MAX_PATH] = {};
+// A hard cap, whatever logs: past it lines are dropped (one notice says so). The per-call warnings are
+// rate-limited anyway (VulkanDevice::warn); this only guards against a bug in that.
+constexpr long long kMaxBytes = 32ll << 20;
+long long g_written = 0;
+bool g_full = false;
 
 void open() {
   g_tried = true;
@@ -63,7 +69,17 @@ void line(const char* format, ...) {
     AcquireSRWLockExclusive(&g_lock);
   }
   if (!g_tried) open();
-  if (g_file != INVALID_HANDLE_VALUE) {
+  if (g_file != INVALID_HANDLE_VALUE && !g_full) {
+    if (g_written + length + 32 > kMaxBytes) {
+      g_full = true;
+      static const char kNotice[] = "[log limit of 32 MB reached: further lines are dropped]\n";
+      length = static_cast<int>(sizeof(kNotice) - 1);
+      memcpy(text, kNotice, sizeof(kNotice));
+      DWORD w = 0;
+      WriteFile(g_file, text, static_cast<DWORD>(length), &w, nullptr);
+      ReleaseSRWLockExclusive(&g_lock);
+      return;
+    }
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     const double seconds = static_cast<double>(now.QuadPart - g_start.QuadPart) / static_cast<double>(g_frequency.QuadPart);
@@ -73,6 +89,7 @@ void line(const char* format, ...) {
     DWORD written = 0;
     WriteFile(g_file, stamp, static_cast<DWORD>(stampLength), &written, nullptr);
     WriteFile(g_file, text, static_cast<DWORD>(length), &written, nullptr);
+    g_written += stampLength + length;
   }
   ReleaseSRWLockExclusive(&g_lock);
 }
