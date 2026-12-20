@@ -1,7 +1,9 @@
 // Textures, samplers, palettes and descriptor sets.
 // A 1x1 white texture is bound wherever sr.dll binds nothing, so the shader always has two samplers.
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "log.hpp"
 #include "vk_util.hpp"
@@ -143,15 +145,43 @@ bool VulkanDevice::bindTextures() {
 // sr.dll uploads in bindTexture (spec 3.5): a texture whose +0x68 handle is NULL gets an image with
 // every level from firstLevel to lastLevel. Info flag 0x20 lets sr.dll free its pixel copy right after
 // the bind, so the levels are read there and then. texSubImage re-sends a rectangle; texImage (never
-// called by sr.dll 1.42) a whole level. getTextureFormats offers RGBA8 only, so every texture arrives
-// as RGBA8 with tightly packed rows; sr.dll expands palettised and 16-bit images itself.
+// called by sr.dll 1.42) a whole level.
+//
+// The pixels are in the format getTextureFormats listed at Texture.formatIndex: sr.dll's createNewTexture
+// converts every image into it (srColorSurface on the matched format, filled by the texture's
+// getMipmapData), and allocTextureData sizes the levels with that format's bytes per pixel. Texture.format
+// (+0x04) describes the *source* image (16-bit, 24-bit, L8, palettised, ...), not the data: GL's bindTexture
+// ignores it and picks its upload format from formatIndex alone. This driver lists RGBA8 only, so the data
+// is always RGBA8; the source format is only counted for the log.
 
 namespace {
 
-uint32_t levelSize(K size, K level, K first) {
+constexpr K kTextureFormats = 1;  // getTextureFormats: RGBA8
+
+// Level sizes as sr.dll computes them (width >> n, height >> n, no clamping to 1: a level can be 0 bytes).
+K srLevelSize(K size, K level, K first) {
   const K shift = level - first;
-  const K s = shift < 32 ? size >> shift : 0;
+  return shift < 32 ? size >> shift : 0;
+}
+
+// Vulkan's mip sizes (clamped to 1).
+uint32_t levelSize(K size, K level, K first) {
+  const K s = srLevelSize(size, level, first);
   return static_cast<uint32_t>(s ? s : 1);
+}
+
+std::string describe(const PixelFormat& f) {
+  char text[96];
+  const K bytes = f.bytesPerPixelMinus1 + 1;
+  if (f.type == 3) {
+    snprintf(text, sizeof(text), "palettised, %u-bit index, %lu byte(s)", f.redBits, bytes);
+  } else if (f.type == 2) {
+    snprintf(text, sizeof(text), "luminance L%u@%u A%u@%u, %lu byte(s)", f.redBits, f.redShift, f.alphaBits, f.alphaShift, bytes);
+  } else {
+    snprintf(text, sizeof(text), "type %lu, R%u@%u G%u@%u B%u@%u A%u@%u, %lu byte(s)", f.type, f.redBits, f.redShift, f.greenBits,
+             f.greenShift, f.blueBits, f.blueShift, f.alphaBits, f.alphaShift, bytes);
+  }
+  return text;
 }
 
 }  // namespace
@@ -160,7 +190,8 @@ VulkanDevice::TextureObject* VulkanDevice::lookup(Texture* t) {
   auto* obj = static_cast<TextureObject*>(t->driverHandle);
   if (!obj) return nullptr;
   if (!textures_.count(obj) || obj->owner != t) {
-    VLOG("texture %p: stale handle %p (from an earlier context), uploading again", static_cast<void*>(t), static_cast<void*>(obj));
+    warn("stale texture handle", "texture %p: stale handle %p (from an earlier context), uploading again",
+         static_cast<void*>(t), static_cast<void*>(obj));
     t->driverHandle = nullptr;
     return nullptr;
   }
@@ -168,15 +199,25 @@ VulkanDevice::TextureObject* VulkanDevice::lookup(Texture* t) {
 }
 
 VulkanDevice::TextureObject* VulkanDevice::upload(Texture* t) {
-  if (t->formatIndex != 0 || t->format.bytesPerPixelMinus1 != 3 || t->format.type != 0) {
-    VLOG("texture %p: format %lu (type %lu, %lu bytes) is not the RGBA8 this driver offered; drawn white",
-         static_cast<void*>(t), t->formatIndex, t->format.type, t->format.bytesPerPixelMinus1 + 1);
+  if (t->formatIndex >= kTextureFormats) {
+    warn("texture format index", "texture %p: format index %lu is not in the list this driver gave (%lu entries); drawn white",
+         static_cast<void*>(t), t->formatIndex, kTextureFormats);
     return nullptr;
   }
   if (t->width == 0 || t->height == 0 || t->width > 16384 || t->height > 16384 || t->lastLevel < t->firstLevel ||
       t->lastLevel >= 12) {
-    VLOG("texture %p: unusable size %lux%lu, levels %lu-%lu", static_cast<void*>(t), t->width, t->height, t->firstLevel,
-         t->lastLevel);
+    warn("texture size", "texture %p: unusable size %lux%lu, levels %lu-%lu; drawn white", static_cast<void*>(t), t->width,
+         t->height, t->firstLevel, t->lastLevel);
+    return nullptr;
+  }
+  // sr.dll's allocation, if it says (Texture.bytes = allocTextureData's size): never read past it.
+  unsigned long long expected = 0;
+  for (K level = t->firstLevel; level <= t->lastLevel; ++level) {
+    expected += 4ull * srLevelSize(t->width, level, t->firstLevel) * srLevelSize(t->height, level, t->firstLevel);
+  }
+  if (t->bytes && t->bytes < expected) {
+    warn("texture bytes", "texture %p: %lux%lu levels %lu-%lu needs %llu bytes as RGBA8 but sr.dll allocated %lu; drawn white",
+         static_cast<void*>(t), t->width, t->height, t->firstLevel, t->lastLevel, expected, t->bytes);
     return nullptr;
   }
   if (!beginRecording()) return nullptr;
@@ -193,6 +234,7 @@ VulkanDevice::TextureObject* VulkanDevice::upload(Texture* t) {
   }
   textures_.insert(obj);
   t->driverHandle = obj;
+  ++sourceFormats_[describe(t->format)];
 
   // A new image is not used by anything recorded yet, so it goes into the upload command buffer, which
   // runs before this frame's drawing.
@@ -203,9 +245,11 @@ VulkanDevice::TextureObject* VulkanDevice::upload(Texture* t) {
   VkBufferImageCopy copies[12] = {};
   uint32_t n = 0;
   VkBuffer staging = VK_NULL_HANDLE;
+  uint32_t lastTexel = 0xffffffffu;  // the first texel of the last level that had pixels
   for (K level = t->firstLevel; level <= t->lastLevel; ++level) {
     const uint32_t w = levelSize(t->width, level, t->firstLevel), h = levelSize(t->height, level, t->firstLevel);
-    if (!t->levels[level]) {
+    const bool empty = srLevelSize(t->width, level, t->firstLevel) == 0 || srLevelSize(t->height, level, t->firstLevel) == 0;
+    if (!t->levels[level] && !empty) {
       ++missing;
       continue;
     }
@@ -214,7 +258,15 @@ VulkanDevice::TextureObject* VulkanDevice::upload(Texture* t) {
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * h * 4;
     void* p = allocate(bytes, 16, buffer, offset);
     if (!p) break;
-    memcpy(p, t->levels[level], static_cast<size_t>(bytes));
+    if (empty) {
+      // The tail of a non-square chain: sr.dll has 0 bytes for it (one side reached 0), Vulkan needs at
+      // least 1x1. Repeat the last real level's colour.
+      auto* texels = static_cast<uint32_t*>(p);
+      for (VkDeviceSize i = 0; i < bytes / 4; ++i) texels[i] = lastTexel;
+    } else {
+      memcpy(p, t->levels[level], static_cast<size_t>(bytes));
+      memcpy(&lastTexel, t->levels[level], 4);
+    }
     if (n && buffer != staging) {  // the ring moved to another chunk: flush what is gathered
       vkCmdCopyBufferToImage(cmd, staging, obj->image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, n, copies);
       n = 0;
@@ -231,7 +283,8 @@ VulkanDevice::TextureObject* VulkanDevice::upload(Texture* t) {
                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   obj->initialised = missing == 0;
   if (missing) {
-    VLOG("texture %p: %lu of %u levels had no pixels at the first bind", static_cast<void*>(t), missing, obj->levels);
+    warn("texture levels missing", "texture %p: %lu of %u levels had no pixels at the first bind", static_cast<void*>(t),
+         missing, obj->levels);
   }
   ++uploads_;
   uploadedBytes_ += t->bytes;
@@ -240,7 +293,8 @@ VulkanDevice::TextureObject* VulkanDevice::upload(Texture* t) {
 
 void VulkanDevice::uploadLevels(TextureObject* obj, Texture* t, K level, K x0, K y0, K x1, K y1) {
   if (level < obj->firstLevel || level >= obj->firstLevel + obj->levels || !t->levels[level]) return;
-  const uint32_t w = levelSize(obj->width, level, obj->firstLevel), h = levelSize(obj->height, level, obj->firstLevel);
+  // The level's rows as sr.dll lays them out: pitch = (width >> n) * 4, height >> n rows.
+  const K w = srLevelSize(obj->width, level, obj->firstLevel), h = srLevelSize(obj->height, level, obj->firstLevel);
   x1 = std::min<K>(x1, w);
   y1 = std::min<K>(y1, h);
   if (x0 >= x1 || y0 >= y1) return;
@@ -250,7 +304,6 @@ void VulkanDevice::uploadLevels(TextureObject* obj, Texture* t, K level, K x0, K
   VkDeviceSize offset;
   auto* p = static_cast<unsigned char*>(allocate(static_cast<VkDeviceSize>(rw) * rh * 4, 16, buffer, offset));
   if (!p) return;
-  // Rows of the level are tightly packed (pitch = level width * 4), as GL's texSubImage reads them.
   const auto* src = static_cast<const unsigned char*>(t->levels[level]);
   for (uint32_t row = 0; row < rh; ++row) {
     memcpy(p + static_cast<size_t>(row) * rw * 4, src + (static_cast<size_t>(y0 + row) * w + x0) * 4, static_cast<size_t>(rw) * 4);

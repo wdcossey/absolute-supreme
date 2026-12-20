@@ -116,6 +116,24 @@ void VulkanDevice::logSummary(const char* when) {
   for (int slot = 0; slot < kSlotCount; ++slot) {
     if (calls_[slot]) VLOG("  %2d %-22s %10lu%s", slot, kSlotNames[slot], calls_[slot], kImplemented[slot] ? "" : "  (no-op)");
   }
+  if (!sourceFormats_.empty()) {
+    VLOG("  textures uploaded by source format (sr.dll converted them to RGBA8):");
+    for (const auto& [format, count] : sourceFormats_) VLOG("    %-48s %10lu", format.c_str(), count);
+  }
+  for (const auto& [key, count] : warnings_) {
+    if (count > kWarnLines) VLOG("  warning \"%s\": %lu times (the first %lu logged)", key.c_str(), count, kWarnLines);
+  }
+}
+
+void VulkanDevice::warn(const char* key, const char* format, ...) {
+  unsigned long& n = warnings_[key];
+  if (++n > kWarnLines) return;
+  char text[512];
+  va_list list;
+  va_start(list, format);
+  vsnprintf(text, sizeof(text), format, list);
+  va_end(list);
+  VLOG("WARNING: %s%s", text, n == kWarnLines ? "  [further ones are only counted]" : "");
 }
 
 void VulkanDevice::vkError(const char* what, VkResult result) {
@@ -275,8 +293,9 @@ void VulkanDevice::getTextureFormats(PixelFormatList* list) {
   trace(3, nullptr);
   if (!list) return;
   // RGBA8 only. sr.dll converts every image to the best match in this list (evaluateTexturePixelFormat
-  // -> srPixelConvert, which has readers for direct, luminance and colour-index sources), so palettised
-  // images (the sky) arrive expanded and the palette slots are never needed.
+  // picks it, createNewTexture converts into it through srPixelConvert, which reads direct, luminance and
+  // colour-index sources), so 16-bit, 24-bit, L8 and palettised images (the sky) all arrive as RGBA8 and
+  // the palette slots are never needed. Texture.format still describes the source image (texture.cpp).
   static PixelFormat formats[] = {kRgba8};
   list->formats = formats;
   list->count = 1;
@@ -1594,7 +1613,7 @@ void VulkanDevice::update(const Update* u) {
         u->gamma[0], u->gamma[1], u->gamma[2], u->antiAlias);
   if ((u->changed & 2) && u->swapInterval != swapInterval_) {
     swapInterval_ = u->swapInterval;
-    VLOG("swap interval %lu requested; this driver always presents with FIFO (vsync) for now", swapInterval_);
+    warn("swap interval", "swap interval %lu requested; this driver always presents with FIFO (vsync) for now", swapInterval_);
   }
 }
 

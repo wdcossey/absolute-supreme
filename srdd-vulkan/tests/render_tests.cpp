@@ -5,7 +5,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <vector>
+
+#include <share.h>
 
 #include "harness.hpp"
 
@@ -596,7 +599,136 @@ void textureTests(Device* device, const OpenInfo& open, HWND hwnd) {
     check(sub.driverHandle == nullptr, "deleteTexture clears the handle");
   }
 
-  // 5. A format the driver did not offer is not uploaded; it draws white, not garbage.
+  // 5. Source formats as the game sends them (in-game counts: 24-bit 485k binds, 16-bit 138k, palettised
+  //    4.8k, L8 3). sr.dll converts every image to the listed RGBA8 and passes the *source* format at
+  //    +0x04, with formatIndex 0. The driver must use formatIndex and the RGBA8 data, never reinterpret
+  //    the pixels by +0x04. Each source image is converted here the way srPixelConvert does (bits
+  //    replicated up to 8, no alpha = opaque, indices through the palette bound just before).
+  {
+    struct Source {
+      const char* name;
+      PixelFormat format;
+      std::vector<unsigned char> pixels;  // 2x2, little-endian pixels in the source format
+    };
+    auto pack = [](std::initializer_list<unsigned> values, int bytes) {
+      std::vector<unsigned char> out;
+      for (unsigned v : values) {
+        for (int b = 0; b < bytes; ++b) out.push_back(static_cast<unsigned char>(v >> (8 * b)));
+      }
+      return out;
+    };
+    const K palette[4] = {0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffff80};  // 0xAARRGGBB
+    Palette pal = {const_cast<K*>(palette), 4, nullptr};
+    const Source sources[] = {
+        {"RGB565", {5, 11, 6, 5, 5, 0, 0, 0, 0, 1}, pack({0xf800, 0x07e0, 0x001f, 0x8410}, 2)},
+        {"ARGB1555", {5, 10, 5, 5, 5, 0, 1, 15, 0, 1}, pack({0xfc00, 0x83e0, 0x801f, 0xc210}, 2)},
+        {"ARGB4444", {4, 8, 4, 4, 4, 0, 4, 12, 0, 1}, pack({0xff00, 0xf0f0, 0xf00f, 0xf888}, 2)},
+        {"RGB888 (24-bit)", {8, 16, 8, 8, 8, 0, 0, 0, 0, 2}, pack({0xff0000, 0x00ff00, 0x0000ff, 0x808080}, 3)},
+        {"L8", {8, 0, 0, 0, 0, 0, 0, 0, 2, 0}, pack({0x00, 0x40, 0x80, 0xff}, 1)},
+        {"8-bit palettised", {8, 0, 0, 0, 0, 0, 0, 0, 3, 0}, pack({0, 1, 2, 3}, 1)},
+    };
+    auto expand = [](unsigned v, unsigned bits) -> int {
+      if (bits == 0) return 255;
+      v &= (1u << bits) - 1;
+      unsigned out = 0;
+      for (int shift = 8 - static_cast<int>(bits); shift > -static_cast<int>(bits); shift -= static_cast<int>(bits)) {
+        out |= shift >= 0 ? v << shift : v >> -shift;
+      }
+      return static_cast<int>(out & 0xff);
+    };
+    for (const Source& s : sources) {
+      const PixelFormat& f = s.format;
+      const int bpp = static_cast<int>(f.bytesPerPixelMinus1 + 1);
+      std::vector<K> converted(4);
+      Rgb want[4];
+      for (int i = 0; i < 4; ++i) {
+        unsigned v = 0;
+        for (int b = 0; b < bpp; ++b) v |= static_cast<unsigned>(s.pixels[i * bpp + b]) << (8 * b);
+        int r, g, b, a;
+        if (f.type == 3) {
+          const K c = palette[v & 0xff];
+          a = static_cast<int>(c >> 24), r = static_cast<int>((c >> 16) & 0xff), g = static_cast<int>((c >> 8) & 0xff),
+          b = static_cast<int>(c & 0xff);
+        } else if (f.type == 2) {
+          r = g = b = expand(v >> f.redShift, f.redBits);
+          a = expand(v >> f.alphaShift, f.alphaBits);
+        } else {
+          r = expand(v >> f.redShift, f.redBits), g = expand(v >> f.greenShift, f.greenBits),
+          b = expand(v >> f.blueShift, f.blueBits), a = expand(v >> f.alphaShift, f.alphaBits);
+        }
+        converted[i] = static_cast<K>(r | g << 8 | b << 16 | a << 24);
+        want[i] = {r, g, b};
+      }
+      Texture t;
+      makeTexture(t, 2, 2, 1);
+      t.format = f;  // the source format, as sr.dll's evaluateTexturePixelFormat stores it
+      t.levels[0] = converted.data();
+      p.begin(0, 0, 0);
+      if (f.type == 3) device->bindPalette(&pal);  // changeTexture binds the palette first
+      device->bindTexture(0, &t);
+      p.shader(replace);
+      p.fill(0, white);
+      bool ok = t.driverHandle != nullptr;
+      char texels[64] = {};
+      const K at[4][2] = {{160, 120}, {480, 120}, {160, 360}, {480, 360}};
+      for (int i = 0; i < 4; ++i) {
+        const K got = p.pixel(at[i][0], at[i][1]);
+        ok = ok && matches(got, want[i]);
+        snprintf(texels + strlen(texels), sizeof(texels) - strlen(texels), "%s%s", i ? " " : "", hex(got));
+      }
+      check(ok, "source format %s (type %lu, %d byte(s)) sent as RGBA8: uploaded, 4 texels right (%s)", s.name, f.type, bpp, texels);
+      p.end();
+      device->deleteTexture(&t);
+    }
+    if (pal.driverHandle) device->deletePalette(&pal);
+  }
+
+  // 6. A non-square chain whose last level is 0 bytes in sr.dll (4x1: 4x1, 2x0, 1x0 by sr.dll's sizes).
+  {
+    std::vector<K> l0(4, rgba(255, 128, 0));
+    Texture strip;
+    makeTexture(strip, 4, 1, 3);
+    strip.bytes = 16;  // what allocTextureData gives: 4x1x4 + 2x0x4 + 1x0x4
+    strip.levels[0] = l0.data();
+    strip.levels[1] = l0.data() + 4;  // sr.dll's pointers into a 0-byte tail
+    strip.levels[2] = l0.data() + 4;
+    p.begin(0, 0, 0);
+    device->bindTexture(0, &strip);
+    p.shader(replace);
+    p.fill(0, white);
+    const K got = p.pixel(320, 240);
+    check(strip.driverHandle != nullptr && matches(got, {255, 128, 0}),
+          "4x1 with levels 0-2 (sr.dll's last two levels are 0 bytes): uploaded without reading past the data (%s)", hex(got));
+    p.end();
+    device->deleteTexture(&strip);
+  }
+
+  // 7. Per-call warnings are rate-limited: 200 binds of a texture that cannot be uploaded log at most 5 lines.
+  {
+    Texture bad;
+    makeTexture(bad, 4, 4, 1);
+    bad.formatIndex = 7;
+    std::vector<K> pixels(16, rgba(1, 2, 3));
+    bad.levels[0] = pixels.data();
+    p.begin(0, 0, 0);
+    for (int i = 0; i < 200; ++i) device->bindTexture(0, &bad);
+    device->bindTexture(0, nullptr);
+    p.end();
+    char path[MAX_PATH] = {};
+    GetModuleFileNameA(GetModuleHandleA("srDD_Vulkan.dll"), path, MAX_PATH);
+    if (char* slash = strrchr(path, '\\')) strcpy_s(slash + 1, MAX_PATH - (slash + 1 - path), "srDD_Vulkan.log");
+    int lines = 0;
+    if (FILE* log = _fsopen(path, "rb", _SH_DENYNO)) {  // the driver has it open for writing
+      char line[1024];
+      while (fgets(line, sizeof(line), log)) {
+        if (strstr(line, "format index 7")) ++lines;
+      }
+      fclose(log);
+    }
+    check(lines >= 1 && lines <= 5, "200 binds of an unusable texture: %d warning line(s) in srDD_Vulkan.log (at most 5)", lines);
+  }
+
+  // 8. A format the driver did not offer is not uploaded; it draws white, not garbage.
   {
     Texture bad;
     makeTexture(bad, 4, 4, 1);

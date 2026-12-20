@@ -11,6 +11,8 @@
 // texture.cpp:       textures, samplers, palettes, descriptor sets
 #pragma once
 
+#include <map>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -142,6 +144,12 @@ class VulkanDevice final : public Device {
 
   // Call accounting: every slot is counted; the first few calls of each are logged.
   bool trace(int slot, const char* format, ...);
+  // A warning that can repeat per call: the first kWarnLines of each key are logged, the rest counted
+  // and reported in the summary, so the log cannot grow without bound.
+  void warn(const char* key, const char* format, ...);
+  static constexpr unsigned long kWarnLines = 5;
+  std::map<std::string, unsigned long> warnings_;
+  std::map<std::string, unsigned long> sourceFormats_;  // textures per source format (Texture +0x04)
   void logSummary(const char* when);
 
   // Context (vulkan_device.cpp)
