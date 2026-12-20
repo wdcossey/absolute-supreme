@@ -45,6 +45,9 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
   flip and `bufferOp` colour reads use the resolved picture. Depth reads under MSAA return sample 0 of
   each pixel (a full-screen pass copies it to an R32F image; a multisampled image cannot be copied to a
   buffer). The sample count is chosen at `openWindow`.
+- **Anisotropic filtering** (`AnisotropicFiltering`, default 16x as on the dxwrapper path, clamped to the
+  device): on every sampler whose minification filter the game set to linear; nearest-filtered textures
+  and the game's mag/min/mip and wrap modes are left as they are. Samplers are cached by mode and level.
 - **Geometry** (`setVertexArrayInfo`, `drawElements`, `drawArrays`): the client arrays are converted
   into one 40-byte vertex format in a per-frame ring buffer during the call (float or byte colours,
   stride-0 constants, specular with the fog factor, two UV sets; positions are always read, as DX7 does).

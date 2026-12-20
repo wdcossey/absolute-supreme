@@ -62,6 +62,8 @@ std::unique_ptr<Backend> createBackend(Diagnostics& diagnostics) {
 
 std::string VulkanBackend::query(const std::string& key) const {
   if (key == "sampleCounts") return std::to_string(caps_.sampleCounts);
+  if (key == "maxAnisotropy") return std::to_string(static_cast<int>(caps_.maxAnisotropy));
+  if (key == "lastSampler") return lastSampler_ ? *lastSampler_ : std::string();
   if (key == "depthReadback") return samples_ > 1 ? (depthCopyPipeline_ ? "msaa-copy" : "none") : "direct";
   return std::string();
 }
@@ -231,6 +233,8 @@ bool VulkanBackend::createDevice() {
   VkPhysicalDeviceFeatures features = {};
   features.fillModeNonSolid = supported.fillModeNonSolid;  // setPolygonMode points / lines
   fillModeNonSolid_ = supported.fillModeNonSolid == VK_TRUE;
+  features.samplerAnisotropy = supported.samplerAnisotropy;  // AnisotropicFiltering
+  samplerAnisotropy_ = supported.samplerAnisotropy == VK_TRUE;
 
   uint32_t extensionCount = 0;
   vkEnumerateDeviceExtensionProperties(physical_, nullptr, &extensionCount, nullptr);
@@ -306,6 +310,7 @@ bool VulkanBackend::createDevice() {
   driverVersionString(properties_, caps_.driverVersion, sizeof(caps_.driverVersion));
   caps_.fillModeNonSolid = fillModeNonSolid_;
   caps_.sampleCounts = properties_.limits.framebufferColorSampleCounts & properties_.limits.framebufferDepthSampleCounts;
+  caps_.maxAnisotropy = samplerAnisotropy_ ? std::max(1.0f, properties_.limits.maxSamplerAnisotropy) : 1.0f;
   {
     VkFormatProperties fp = {};
     vkGetPhysicalDeviceFormatProperties(physical_, depthFormat_, &fp);
@@ -423,6 +428,8 @@ void VulkanBackend::destroyDeviceObjects() {
   white_ = nullptr;
   for (auto& [modes, s] : samplers_) vkDestroySampler(device_, s, nullptr);
   samplers_.clear();
+  samplerInfo_.clear();
+  lastSampler_ = nullptr;
   destroyPipelines();
   destroyReadback();
   if (pipelineCache_) vkDestroyPipelineCache(device_, pipelineCache_, nullptr);

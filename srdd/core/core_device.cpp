@@ -660,6 +660,10 @@ bool CoreDevice::drawState(K primitive, DrawState& s) {
     s.textures[i] = bound_[i] ? bound_[i]->gpu : nullptr;
     s.samplerModes[i] = texParms_[i].modes;
   }
+  // Anisotropic filtering: the setting, clamped to the device. The back end applies it only where the
+  // game asked for a linear minification filter, so nearest-filtered textures stay as they were.
+  const uint32_t deviceMax = static_cast<uint32_t>(backend_->caps().maxAnisotropy);
+  s.anisotropy = std::max<uint32_t>(1, std::min(config().anisotropy, deviceMax));
   return true;
 }
 

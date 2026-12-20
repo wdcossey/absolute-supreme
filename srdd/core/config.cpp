@@ -54,13 +54,22 @@ bool applyConfigValue(RendererConfig& c, const std::string& keyIn, const std::st
     c.antiAliasing = n <= 1 ? 0 : static_cast<uint32_t>(n);
     return true;
   }
+  if (key == "anisotropicfiltering") {
+    if (v == "off" || v == "no" || v == "false") n = 0;
+    else if (!parseNumber(v, n) || n > 16) {
+      error = "AnisotropicFiltering = \"" + value + "\": use 0 (off) to 16";
+      return false;
+    }
+    c.anisotropy = n <= 1 ? 0 : static_cast<uint32_t>(n);
+    return true;
+  }
   error = "unknown setting \"" + trim(keyIn) + "\"";
   return false;
 }
 
 std::string describeConfig(const RendererConfig& c) {
   char text[256];
-  snprintf(text, sizeof(text), "AntiAliasing %u", c.antiAliasing);
+  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u", c.antiAliasing, c.anisotropy);
   return text;
 }
 

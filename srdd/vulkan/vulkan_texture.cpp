@@ -59,12 +59,16 @@ void VulkanBackend::destroyTexture(BackendTexture* t) {
   }
 }
 
-VkSampler VulkanBackend::sampler(K modes) {
+VkSampler VulkanBackend::sampler(K modes, uint32_t anisotropy) {
   modes &= 0x3ff0;  // bits 4-13 (spec 3.7); 0-3 are ignored by both stock drivers
-  if (const auto it = samplers_.find(modes); it != samplers_.end()) return it->second;
+  const bool linearMin = ((modes >> 6) & 3) != 0;
+  // Anisotropic filtering only where the game filters linearly: nearest stays nearest.
+  if (!linearMin || !samplerAnisotropy_) anisotropy = 1;
+  const K key = modes | static_cast<K>(anisotropy) << 16;
+  if (const auto it = samplers_.find(key); it != samplers_.end()) return it->second;
   VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
   si.magFilter = ((modes >> 4) & 3) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-  si.minFilter = ((modes >> 6) & 3) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+  si.minFilter = linearMin ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
   const K mip = (modes >> 8) & 3;
   si.mipmapMode = mip == 2 ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
   si.addressModeU = ((modes >> 10) & 3) == 1 ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
@@ -72,21 +76,28 @@ VkSampler VulkanBackend::sampler(K modes) {
   si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
   si.minLod = 0.0f;
   si.maxLod = mip ? VK_LOD_CLAMP_NONE : 0.25f;  // no mipmapping: the first level only (GL's non-mip filters)
+  si.anisotropyEnable = anisotropy > 1 ? VK_TRUE : VK_FALSE;
+  si.maxAnisotropy = static_cast<float>(anisotropy);
   VkSampler s = VK_NULL_HANDLE;
   const VkResult r = vkCreateSampler(device_, &si, nullptr, &s);
   if (r != VK_SUCCESS) {
     vkError("vkCreateSampler", r);
     return VK_NULL_HANDLE;
   }
-  samplers_[modes] = s;
+  samplers_[key] = s;
+  char text[96];
+  snprintf(text, sizeof(text), "modes 0x%lx, anisotropyEnable %d, maxAnisotropy %.0f", modes, si.anisotropyEnable,
+           si.maxAnisotropy);
+  samplerInfo_[s] = text;
   return s;
 }
 
 bool VulkanBackend::bindTextures(const DrawState& state) {
   TextureObject* t[2] = {state.textures[0] ? state.textures[0] : white_, state.textures[1] ? state.textures[1] : white_};
   VkImageView views[2] = {t[0]->image.view, t[1]->image.view};
-  VkSampler samplers[2] = {sampler(state.samplerModes[0]), sampler(state.samplerModes[1])};
+  VkSampler samplers[2] = {sampler(state.samplerModes[0], state.anisotropy), sampler(state.samplerModes[1], state.anisotropy)};
   if (!samplers[0] || !samplers[1]) return false;
+  lastSampler_ = &samplerInfo_[samplers[0]];  // for srDDQuery("lastSampler")
   t[0]->usedSerial = t[1]->usedSerial = submitSerial_ + 1;  // the submit this command buffer goes into
   const bool same = boundSet_ && memcmp(views, setViews_, sizeof(views)) == 0 && memcmp(samplers, setSamplers_, sizeof(samplers)) == 0;
   if (same && !texturesDirty_) return true;

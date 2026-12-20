@@ -54,6 +54,7 @@ struct BackendCaps {
   char driverVersion[64] = "";
   bool fillModeNonSolid = false;       // setPolygonMode points / lines
   uint32_t sampleCounts = 1;           // MSAA sample counts the frame buffer can have, a bit per count (1 | 2 | 4 | 8 ...)
+  float maxAnisotropy = 1.0f;          // 1 = no anisotropic filtering
 };
 
 struct WindowParams {
@@ -90,6 +91,7 @@ struct DrawState {
   Vector4 fogColour = {};    // zero for black fog
   BackendTexture* textures[2] = {};  // nullptr = nothing bound (sample white)
   K samplerModes[2] = {};    // TexParms.modes per stage
+  uint32_t anisotropy = 1;   // max anisotropy for samplers whose minification filter is linear (1 = off)
 };
 
 struct DrawBuffers {

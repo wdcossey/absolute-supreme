@@ -153,7 +153,7 @@ class VulkanBackend final : public Backend {
   // Textures (vulkan_texture.cpp)
   bool createDefaultTexture();
   void destroyTextureNow(TextureObject* object);
-  VkSampler sampler(K modes);
+  VkSampler sampler(K modes, uint32_t anisotropy);
   bool bindTextures(const DrawState& state);
 
   BackendCaps caps_;
@@ -166,6 +166,7 @@ class VulkanBackend final : public Backend {
   VkPhysicalDeviceProperties properties_ = {};
   VkPhysicalDeviceMemoryProperties memory_ = {};
   bool fillModeNonSolid_ = false;
+  bool samplerAnisotropy_ = false;
   bool negativeViewport_ = false;  // VK_KHR_maintenance1: flip y with a negative viewport height
   VkFormat depthFormat_ = VK_FORMAT_UNDEFINED;
   bool depthSampled_ = false;  // the depth format can be sampled (MSAA depth read-back)
@@ -189,7 +190,9 @@ class VulkanBackend final : public Backend {
   VkPipelineLayout singlePipelineLayout_ = VK_NULL_HANDLE;
   VkSampler nearestSampler_ = VK_NULL_HANDLE;
   std::unordered_map<uint32_t, VkPipeline> pipelines_;
-  std::unordered_map<K, VkSampler> samplers_;
+  std::unordered_map<K, VkSampler> samplers_;  // by modes | anisotropy << 16
+  std::unordered_map<VkSampler, std::string> samplerInfo_;  // its creation info, for srDDQuery
+  const std::string* lastSampler_ = nullptr;  // stage 0's sampler in the last draw
   TextureObject* white_ = nullptr;  // bound where no texture is
   std::unordered_set<TextureObject*> textures_;
   std::vector<Deferred> deferred_;

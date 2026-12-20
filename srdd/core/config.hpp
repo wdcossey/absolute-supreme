@@ -9,6 +9,7 @@ namespace srdd {
 
 struct RendererConfig {
   uint32_t antiAliasing = 8;  // MSAA samples for the frame buffer: 0 (off), 2, 4, 8 (16 if the GPU has it); clamped to the device
+  uint32_t anisotropy = 16;   // anisotropic filtering 0 (off) .. 16, clamped to the device; only where the game filters linearly
 };
 
 // The settings in use. Read from Supreme.ini on first use.

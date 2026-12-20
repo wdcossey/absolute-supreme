@@ -80,6 +80,101 @@ void msaaTests(Device* device, const OpenInfo& open, HWND hwnd) {
   check(refused && query("samples") == onSamples, "AntiAliasing 3 / lots and an unknown key are refused");
 }
 
+// A floor receding to the horizon with vertical stripes (they vary along u only): far away v changes fast
+// and u slowly, so an isotropic filter picks a coarse mip level where the stripes are grey; anisotropic
+// filtering keeps them. Returns the contrast (max - min red) along row y.
+int stripeContrast(Painter& p, Texture& t, K y) {
+  p.begin(0, 0, 0);
+  p.device()->bindTexture(0, &t);
+  p.shader((shaderWord(kDepthAlways, false, true, 1, 0) & ~(3u << 10)) | 1u << 15);  // env 0: texture colour
+  // Positions in clip space (identity projection): the far edge has w = 40, so the floor is perspective.
+  std::vector<float> position = {-1, -1, 0, 1, -40, 40 * 0.8f, 0, 40, 40, 40 * 0.8f, 0, 40, 1, -1, 0, 1};
+  std::vector<float> colour(16, 1.0f);
+  std::vector<float> uv = {0, 0, 0, 64, 4, 64, 4, 0};
+  VertexArrayInfo info = {};
+  info.mask = 1 | 2 | 16;
+  info.vertexCount = 4;
+  info.clip = 0x3f;
+  info.components[0] = 4, info.type[0] = 1, info.stride[0] = 16, info.data[0] = position.data();
+  info.components[1] = 4, info.type[1] = 1, info.stride[1] = 16, info.data[1] = colour.data();
+  info.components[4] = 2, info.type[4] = 1, info.stride[4] = 8, info.data[4] = uv.data();
+  const unsigned long indices[6] = {0, 1, 2, 0, 2, 3};
+  p.device()->setVertexArrayInfo(&info);
+  p.device()->drawElements(5, 6, 2, indices);
+  std::vector<K> row(p.width());
+  const BufferCommand read = {0, 2, row.data(), 0, y, p.width()};
+  int lo = 255, hi = 0;
+  if (p.device()->bufferOp(&read) == kOk) {
+    for (K x = p.width() / 4; x < p.width() * 3 / 4; ++x) {
+      const int r = static_cast<int>(row[x] & 0xff);
+      lo = std::min(lo, r);
+      hi = std::max(hi, r);
+    }
+  }
+  p.device()->bindTexture(0, nullptr);
+  p.end();
+  return hi - lo;
+}
+
+void anisotropyTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  Painter p(device, open, hwnd);
+  // 64x64 with 2-texel black/white stripes along u, and its mip chain (box filtered, as sr.dll builds it).
+  std::vector<std::vector<K>> levels;
+  for (K size = 64; size >= 1; size /= 2) {
+    std::vector<K> level(size * size);
+    for (K y = 0; y < size; ++y) {
+      for (K x = 0; x < size; ++x) {
+        K v;
+        if (size == 64) {
+          v = (x / 2) % 2 ? 255 : 0;
+        } else {
+          const std::vector<K>& up = levels.back();
+          const K w = size * 2;
+          v = ((up[(2 * y) * w + 2 * x] & 0xff) + (up[(2 * y) * w + 2 * x + 1] & 0xff) + (up[(2 * y + 1) * w + 2 * x] & 0xff) +
+               (up[(2 * y + 1) * w + 2 * x + 1] & 0xff) + 2) / 4;
+        }
+        level[y * size + x] = v | v << 8 | v << 16 | 0xffu << 24;
+      }
+    }
+    levels.push_back(level);
+  }
+  PixelFormatList formats = {};
+  device->getTextureFormats(&formats);
+  Texture t = {};
+  t.format = formats.formats[0];
+  t.width = t.height = 64;
+  t.lastLevel = static_cast<K>(levels.size() - 1);
+  for (size_t i = 0; i < levels.size(); ++i) {
+    t.levels[i] = levels[i].data();
+    t.bytes += static_cast<K>(levels[i].size() * 4);
+  }
+  const TexParms trilinear = {1u << 4 | 1u << 6 | 2u << 8, 0.0f};  // linear mag and min, linear mipmaps, repeat
+  device->setTextureParameters(0, &trilinear);
+
+  const K y = 120;  // far away: v changes many texels per pixel row
+  setOption("AnisotropicFiltering", "0");
+  const int off = stripeContrast(p, t, y);
+  const std::string offSampler = query("lastSampler");
+  setOption("AnisotropicFiltering", "16");
+  const int on = stripeContrast(p, t, y);
+  const std::string onSampler = query("lastSampler");
+  const std::string deviceMax = query("maxAnisotropy");
+  check(onSampler.find("anisotropyEnable 1") != std::string::npos && offSampler.find("anisotropyEnable 0") != std::string::npos,
+        "AnisotropicFiltering 16: sampler created with %s (device max %s); 0: %s", onSampler.c_str(), deviceMax.c_str(),
+        offSampler.c_str());
+  check(on > off + 64, "AnisotropicFiltering: far stripes keep their contrast (16x: %d, off: %d of 255)", on, off);
+
+  // Nearest filtering is left alone (the game's own filter modes are honoured).
+  const TexParms nearest = {0, -1234567.0f};
+  device->setTextureParameters(0, &nearest);
+  stripeContrast(p, t, y);
+  check(query("lastSampler").find("anisotropyEnable 0") != std::string::npos, "AnisotropicFiltering: a nearest-filtered texture gets none (%s)",
+        query("lastSampler").c_str());
+  device->deleteTexture(&t);
+  const bool refused = !setOption("AnisotropicFiltering", "17") && !setOption("AnisotropicFiltering", "-1");
+  check(refused, "AnisotropicFiltering 17 / -1 are refused");
+}
+
 }  // namespace
 
 void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
@@ -89,6 +184,7 @@ void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
     return;
   }
   msaaTests(device, open, hwnd);
+  anisotropyTests(device, open, hwnd);
 }
 
 }  // namespace harness
