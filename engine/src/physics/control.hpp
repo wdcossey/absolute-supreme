@@ -4,6 +4,11 @@
 //
 //   Keys / stick  ->  DeviceState (Input_Keyboard::Update 0x40e1f0, Joystick_Input::Update 0x40e9c0)
 //                 ->  Controller (FUN_10095f40 and its state machine)  ->  RiderInput + a morph state id
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "physics/rider.hpp"
 #include "physics/tuning.hpp"
 
@@ -96,6 +101,28 @@ class Controller {
   bool fallOver_ = false;
   bool pushed_ = false;     // the start push impulse was given
   bool jumpHeld_ = false;   // the jump button was down last tick
+};
+
+// Scripted keys for headless runs (the viewer's --ride-input): comma-separated events
+//   name[=value]@time[+duration]
+// name: steer (-1 left, 0 none, 1 right), jump, trick, sharpen (or boost), forward (or crouch), back.
+// "name=value@t" holds the value from t on (until the next event of that name); "+duration" holds it
+// only that long; "name@t" is a 0.25 s press. Times in seconds of simulation.
+class InputScript {
+ public:
+  // nullopt (and the reason in error) for a malformed script.
+  static std::optional<InputScript> parse(std::string_view text, std::string& error);
+  Keys at(double seconds) const;
+  bool empty() const noexcept { return events_.empty(); }
+
+ private:
+  enum Control { kSteer, kJump, kTrick, kSharpen, kForward, kBack, kControlCount };
+  struct Event {
+    Control control;
+    float value;
+    double start, duration;  // duration < 0: until the next event
+  };
+  std::vector<Event> events_;  // in script order
 };
 
 }  // namespace supreme::physics

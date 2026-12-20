@@ -5,6 +5,7 @@
 //                  [--screenshot out.png] [--size 1600x900] [--eye x,y,z --look x,y,z]
 //                  [--rider NAME] [--trick ID] [--anim-time SECONDS] [--no-ik]
 //                  [--replay 0..4|guide] [--replay-time SECONDS]
+//                  [--ride] [--ride-input SCRIPT] [--ride-time SECONDS]
 //
 // --level matches the first level whose "env/type/difficulty/weather" name contains the text
 // (case-insensitive). --eye/--look take game coordinates (Y down). --screenshot renders one frame,
@@ -14,6 +15,11 @@
 // --no-ik starts with the rider's leg IK off. --replay plays the course's Replay_N.dat or Guide.dat
 // (on the rider the game uses for it, Vincent or Guide, unless --rider is given) with a chase camera;
 // --replay-time jumps to that many seconds into it (for screenshots).
+// --ride puts the rider on the physics at the course start: arrows steer (Left / Right) and crouch /
+// push (Up) or slow down (Down), Shift jumps (hold to charge; arrows while charging pick a spin or
+// flip), Ctrl sharpens the turn and gives air control, Alt is the trick key, Backspace restarts.
+// --ride-input scripts the keys instead (physics::InputScript, e.g. "forward@0.2+1,steer=-1@2,jump@5")
+// and --ride-time simulates that many seconds before the first frame (for screenshots).
 //
 // Keys: right mouse drag = look, WASD = move, Q/E = down/up, Shift = fast, Ctrl = slow,
 // PageUp/PageDown = previous/next level, Home = back to the start, F fog, H baked shadows,
@@ -29,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +47,8 @@
 #include "render/gl.hpp"
 #include "render/math.hpp"
 #include "replay/replay.hpp"
+#include "physics/control.hpp"
+#include "viewer/ride.hpp"
 #include "viewer/rider_view.hpp"
 #include "viewer/scene.hpp"
 
@@ -62,6 +71,9 @@ struct Options {
   bool legIk = true;
   std::string replay;       // "", "0".."4" or "guide"
   float replayTime = 0;
+  bool ride = false;
+  std::string rideInput;
+  float rideTime = 0;
 };
 
 // Replay choices: Replay_0..4.dat, then Guide.dat.
@@ -85,6 +97,7 @@ struct Viewer {
   std::vector<level::LevelRef> levels;
   int current = -1;
   std::unique_ptr<viewer::Scene> scene;
+  std::unique_ptr<viewer::RideSession> ride;  // refers to rider and the level: reset before them
   std::unique_ptr<viewer::RiderView> rider;  // refers to scene->level(): reset before the scene
   int riderIndex = -1;
   bool showRider = true;
@@ -104,6 +117,7 @@ struct Viewer {
       const std::uint64_t t0 = SDL_GetTicks();
       level::Level lvl = level::loadLevel(*fs, levels[static_cast<std::size_t>(index)]);
       auto next = std::make_unique<viewer::Scene>(*fs, std::move(lvl), options.detail);
+      ride.reset();
       rider.reset();
       scene = std::move(next);
       loadRider();
@@ -134,6 +148,15 @@ struct Viewer {
     if (!ok) ok = rider->select(0);
     if (!ok) rider->nextRider();
     rider->setLegIk(legIk);
+    startRide();
+  }
+
+  // --ride: a physics session on the current rider (again after a rider change).
+  void startRide() {
+    ride.reset();
+    if (!options.ride || !rider || !rider->loaded()) return;
+    ride = std::make_unique<viewer::RideSession>(*fs, scene->level(), *rider);
+    chaseReset = true;
   }
 
   void resetCamera() {
@@ -193,7 +216,7 @@ struct Viewer {
 
   // Chase camera behind and above the replay rider, heading smoothed over about a third of a second.
   void updateChase(float dt) {
-    if (!rider || !rider->replaying() || !chase) return;
+    if (!rider || !(rider->replaying() || ride) || !chase) return;
     const model::Affine p = rider->placement();
     Vec3 forward{p.r(0, 2), 0.0f, p.r(2, 2)};
     const float len = std::sqrt(forward.x * forward.x + forward.z * forward.z);
@@ -239,6 +262,9 @@ int main(int argc, char** argv) {
     else if (a == "--no-ik") opt.legIk = false;
     else if (a == "--replay") opt.replay = next();
     else if (a == "--replay-time") opt.replayTime = static_cast<float>(std::atof(next()));
+    else if (a == "--ride") opt.ride = true;
+    else if (a == "--ride-input") opt.rideInput = next(), opt.ride = true;
+    else if (a == "--ride-time") opt.rideTime = static_cast<float>(std::atof(next())), opt.ride = true;
   }
   if (opt.gameDir.empty()) {
     if (const char* env = SDL_getenv("SUPREME_GAME_DIR")) opt.gameDir = env;
@@ -269,6 +295,12 @@ int main(int argc, char** argv) {
     else if (opt.replay.size() == 1 && opt.replay[0] >= '0' && opt.replay[0] <= '4') v.replayChoice = opt.replay[0] - '0';
     else return fail("--replay takes 0..4 or guide");
   }
+  std::optional<physics::InputScript> script;
+  if (!opt.rideInput.empty()) {
+    std::string error;
+    script = physics::InputScript::parse(opt.rideInput, error);
+    if (!script) return fail("--ride-input: " + error);
+  }
   if (opt.gameDir.empty()) return fail("No game folder. Start with --game <folder with Supreme.exe> or set SUPREME_GAME_DIR.");
   v.fs = std::make_unique<GameFs>(opt.gameDir);
   v.levels = level::findLevels(*v.fs);
@@ -285,7 +317,26 @@ int main(int argc, char** argv) {
   if (opt.haveEye) v.camera.position = render::fromGame(opt.eye.x, opt.eye.y, opt.eye.z);
   if (opt.haveLook) v.camera.lookTowards(render::fromGame(opt.look.x, opt.look.y, opt.look.z));
   if (opt.haveEye || opt.haveLook) v.chase = false;
-  if (v.rider) {
+  // Keys for one ride tick: the script, else the keyboard.
+  auto rideKeys = [&](double seconds) {
+    if (script) return script->at(seconds);
+    const bool* k = SDL_GetKeyboardState(nullptr);
+    physics::Keys keys;
+    keys.sharpen = k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL];
+    keys.jump = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+    keys.trick = k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT];
+    keys.left = k[SDL_SCANCODE_LEFT];
+    keys.right = k[SDL_SCANCODE_RIGHT];
+    keys.forward = k[SDL_SCANCODE_UP];
+    keys.backward = k[SDL_SCANCODE_DOWN];
+    return keys;
+  };
+  if (v.ride) {
+    const long long ticks = std::llround(static_cast<double>(opt.rideTime) / physics::kTickSeconds);
+    for (long long i = 0; i < ticks && v.ride; ++i) v.ride->tick(rideKeys(v.ride->seconds()));
+    v.updateChase(10.0f);
+    std::printf("%s\n", v.ride->status().c_str());
+  } else if (v.rider) {
     if (v.rider->replaying()) {
       v.rider->seekReplay(opt.replayTime);
     } else {
@@ -298,6 +349,7 @@ int main(int argc, char** argv) {
   std::uint64_t last = SDL_GetTicksNS(), fpsTimer = last;
   int frames = 0;
   float fps = 0;
+  double ridePending = 0;
   while (running) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -331,7 +383,10 @@ int main(int argc, char** argv) {
               v.chaseReset = true;
               break;
             case SDLK_SPACE: if (v.rider) v.rider->setReplayPaused(!v.rider->replayPaused()); break;
-            case SDLK_BACKSPACE: if (v.rider) v.rider->seekReplay(0); break;
+            case SDLK_BACKSPACE:
+              if (v.ride) v.ride->restart();
+              else if (v.rider) v.rider->seekReplay(0);
+              break;
             case SDLK_LEFTBRACKET:
               if (v.rider && v.rider->replayPaused()) v.rider->stepReplay(-1);
               else if (v.rider) v.rider->setReplaySpeed(v.rider->replaySpeed() * 0.5f);
@@ -354,6 +409,7 @@ int main(int argc, char** argv) {
               if (v.rider) {
                 v.rider->nextRider();
                 v.riderIndex = v.rider->current();
+                v.startRide();
               }
               break;
             case SDLK_T: if (v.rider) v.rider->nextTrick(); break;
@@ -384,6 +440,14 @@ int main(int argc, char** argv) {
     if (keys[SDL_SCANCODE_E]) move += Vec3{0, 1, 0};
     if (keys[SDL_SCANCODE_Q]) move += Vec3{0, -1, 0};
     if (move.x != 0 || move.y != 0 || move.z != 0) v.chase = false;
+    if (v.ride && opt.screenshot.empty()) {
+      // The physics at its fixed 100 Hz, at most a quarter of a second per frame.
+      ridePending = std::min(ridePending + static_cast<double>(dt), 0.25);
+      while (ridePending >= physics::kTickSeconds) {
+        v.ride->tick(rideKeys(v.ride->seconds()));
+        ridePending -= physics::kTickSeconds;
+      }
+    }
     v.camera.position += move * (speed * dt);
 
     int w = 0, h = 0;
@@ -421,12 +485,13 @@ int main(int argc, char** argv) {
       const Vec3 p = v.camera.position;
       char title[768];
       std::snprintf(title, sizeof title, "Supreme viewer | %s | %s | %.0f fps | game x %.0f y %.0f z %.0f | PgUp/PgDn level, R/T rider/trick, L replay, RMB look, WASD/QE",
-                    v.status.c_str(), v.rider ? v.rider->status().c_str() : "no rider", static_cast<double>(fps),
+                    v.status.c_str(), v.ride ? v.ride->status().c_str() : v.rider ? v.rider->status().c_str() : "no rider", static_cast<double>(fps),
                     static_cast<double>(p.x), static_cast<double>(-p.y), static_cast<double>(-p.z));
       SDL_SetWindowTitle(window, title);
     }
   }
 
+  v.ride.reset();
   v.rider.reset();
   v.scene.reset();
   SDL_GL_DestroyContext(context);

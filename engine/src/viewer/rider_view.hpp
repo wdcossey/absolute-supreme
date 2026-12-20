@@ -72,6 +72,17 @@ class RiderView {
   // The rider's model frame in game space (position = pelvis), for a chase camera.
   model::Affine placement() const;
 
+  // ---- driven by the physics (--ride) ----
+  // While driven, advance() does nothing: each 100 Hz tick comes from driveTick with the animation
+  // request and the body's pose and velocity (game space), and the pose is evaluated at once.
+  void setDriven(bool on);
+  bool driven() const { return driven_; }
+  void driveTick(const anim::MorphInput& input, const model::Mat3& rotation, const model::Vec3& position,
+                 const model::Vec3& velocity);
+  // The board frame in the body for the current pose (unit axes, metres): what the physics reads.
+  void boardInBody(model::Mat3& rotation, model::Vec3& position) const;
+  const anim::Character* character() const { return character_.get(); }
+
   bool loaded() const { return character_ != nullptr; }
   int current() const { return current_; }
   const std::string& status() const { return status_; }
@@ -130,6 +141,10 @@ class RiderView {
   model::Mat3 frame_;
   model::Vec3 ground_;
   model::Affine board_;  // board frame -> model space of the current pose
+
+  // Driven by the physics.
+  bool driven_ = false;
+  model::Vec3 drivenPosition_, drivenVelocity_;
 
   // Replay playback.
   std::shared_ptr<const replay::Replay> replay_;

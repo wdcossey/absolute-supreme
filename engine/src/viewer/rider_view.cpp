@@ -338,6 +338,7 @@ void RiderView::tick() {
 }
 
 model::Vec3 RiderView::riderPosition() const {
+  if (driven_) return drivenPosition_;
   const model::Vec3 down{frame_(0, 1), frame_(1, 1), frame_(2, 1)};
   return ground_ - down * (rideHeight_ + hop_);
 }
@@ -366,10 +367,10 @@ void RiderView::tickFeet() {
   in.boardWidth = ch.boardWidth();
   in.softness = softnessAt(level_, position.x, position.z);
   // The viewer's rider does not move: give the adapter the speed the animation is driven with,
-  // straight along the board.
+  // straight along the board (driven: the body's velocity).
   in.forward = {frame_(0, 2), frame_(1, 2), frame_(2, 2)};
-  in.velocity = in.forward * input_.speed;
-  in.speed = input_.speed;
+  in.velocity = driven_ ? toAnim(drivenVelocity_) : in.forward * input_.speed;
+  in.speed = driven_ ? model::length(drivenVelocity_) : input_.speed;
   in.acceleration = 0.0f;
   const level::Terrain& terrain = level_.terrain;
   footOut_ = feet_.tick(in, [&terrain](float x, float z) { return static_cast<float>(terrain.sample(x, z)); });
@@ -382,7 +383,7 @@ void RiderView::setLegIk(bool on) {
 }
 
 void RiderView::advance(float seconds) {
-  if (!character_) return;
+  if (!character_ || driven_) return;
   if (replay_) {
     if (!replayPaused_) seekReplay(replaySeconds() + static_cast<double>(seconds) * replaySpeed_);
     return;
@@ -435,6 +436,45 @@ void RiderView::evaluate() {
   }
   ch.applyPose(world);
   if (riderGpu_.vbo) updateVertices(riderGpu_, ch.mesh);
+}
+
+// ---- driven by the physics ------------------------------------------------------------------------
+
+void RiderView::setDriven(bool on) {
+  driven_ = on;
+  if (on) {
+    trick_ = 0;
+    hop_ = 0;
+  }
+  if (character_) {
+    machine_->reset(anim::kNorm, false);
+    feet_.reset();
+    footOut_ = {};
+    evaluate();
+  }
+}
+
+void RiderView::driveTick(const anim::MorphInput& input, const model::Mat3& rotation, const model::Vec3& position,
+                          const model::Vec3& velocity) {
+  if (!character_ || !driven_) return;
+  input_ = input;
+  frame_ = rotation;
+  drivenPosition_ = position;
+  drivenVelocity_ = velocity;
+  machine_->tick(input_);
+  tickFeet();
+  time_ += kTick;
+  evaluate();
+}
+
+void RiderView::boardInBody(model::Mat3& rotation, model::Vec3& position) const {
+  // board_ maps the board frame into model space (scaled by board_scale * uniform_scale); the model
+  // space is the body frame, so only the scale comes out.
+  for (int c = 0; c < 3; ++c) {
+    const float l = std::sqrt(board_.r(0, c) * board_.r(0, c) + board_.r(1, c) * board_.r(1, c) + board_.r(2, c) * board_.r(2, c));
+    for (int row = 0; row < 3; ++row) rotation.m[static_cast<std::size_t>(3 * row + c)] = l > 0.0f ? board_.r(row, c) / l : 0.0f;
+  }
+  position = board_.t;
 }
 
 // ---- replay playback ----------------------------------------------------------------------------

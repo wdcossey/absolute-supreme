@@ -254,7 +254,7 @@ It fills the request object the physics reads:
   +0x24 * 0.5 (the replays' control value); +0x2c = y (negated in switch stance, player +0x39);
   +0x38 crouch only while riding, with +0x04 and faster than squat_speed_limit; +0x97 air control =
   +0x06.
-- The state (+0x18, the animation state ids): 1 riding; jump pressed on the snow: 3 charge (timer +
+- The state (+0x18, the animation state ids): 1 riding; jump held on the snow: 3 charge (timer +
   0.01 a tick; spin +0x64 moves towards x and flip +0x68 towards -y by the device rate, nothing while
   |x| or |y| <= 0.2). On release: charged 0.08 s or more: 5 take-off with power = lerp(jump_init_
   magnitude_factor, 1, min(t / jump_max_load_time, 1)); shorter: 4 hop with power 0.7 and no spin or
@@ -328,7 +328,9 @@ from the pose each tick (`setBoardFrame`; without one the default frame puts the
 `rideHeight` under the origin). Not modelled: object collisions and resting contact (steps 8 and 9's
 FUN_1009cc30), the halfpipe code (step 5), the rock fall, the nose-only / tail-only edge corrections of
 a riding rider (FUN_10092de0, a small push against the motion when one end touches) and the cheat force.
-`physics::Controller` is the request state machine and the keyboard device (below). `LevelGround`
+`physics::Controller` is the request state machine and the keyboard device (below). The viewer's
+`--ride` (`viewer/ride.cpp`) runs it all at 100 Hz from the keyboard or a script, sends the
+controller's state to the animation state machine and the pose's board frame back to the physics. `LevelGround`
 reads the level's B-spline terrain and material map; the tuning structs read the four config files
 with the game's defaults.
 

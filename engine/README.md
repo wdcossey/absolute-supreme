@@ -14,7 +14,7 @@ C++20, SDL3 and OpenGL 3.3. Builds on Windows, Linux and macOS.
 | 2. Track viewer | working: B-spline terrain with blended ground materials and baked shadows, placed objects with their meshes and textures, environment-cube sky, AI paths, fences, markers; every environment loads |
 | 3. Rider animation | in progress: skeleton, sequences, pose blending and all 11 morph states decoded and tested (`src/anim`), leg IK (feet adapting to terrain, board edge and powder); the viewer shows any rider skinned on its board at the start, riding or playing a trick |
 | 4. Replay playback | working: every shipped `Replay_N.dat` / `Guide.dat` (61 files) loads; the viewer plays them on the course with the recorded pose, leg IK and interpolation like the game's Ghost_Player, chase camera ([format](docs/formats-replay.md)) |
-| 5. Player physics | phase 1: the game's rigid body and per-tick forces (gravity, air drag, snow friction, edge grip, speed compensation) decoded and implemented (`src/physics`, [notes](docs/physics.md)); flights match the replays to 1.5 mm at landing (median over 1,476 track flights); ground contact is a stand-in, no steering, jumps or tricks yet |
+| 5. Player physics | phases 1 and 2: the game's rigid body, per-tick forces, board contact (three board points from the pose, push-out, pose rebuilt from the points, landing), rotation (box inertia, steering and flip torques, air righting), jumps, and the keyboard / joystick devices and player controller, decoded and implemented (`src/physics`, [notes](docs/physics.md)); flights match the replays to 1.5 mm at landing (median over 1,476 track flights); `--ride` makes the rider playable. Not yet: object collisions, the halfpipe code, trick ids |
 | 6. Tricks, AI, sound, menus | later |
 
 ## Build
@@ -35,6 +35,7 @@ supreme_viewer --game <GAME_DIR> [--level village/tracks/easy/day] [--detail 2]
                [--screenshot out.png] [--size 1600x900] [--eye x,y,z --look x,y,z]
                [--rider NAME] [--trick 1..16] [--anim-time SECONDS] [--no-ik]
                [--replay 0..4|guide] [--replay-time SECONDS]
+               [--ride] [--ride-input SCRIPT] [--ride-time SECONDS]
 ```
 
 `<GAME_DIR>` is a full install of the game (1.035). `SUPREME_GAME_DIR` works instead of `--game`.
@@ -46,6 +47,13 @@ screenshots mid-trick); `--no-ik` starts with the leg IK off.
 `--replay` plays the course's `Replay_N.dat` or `Guide.dat` on the rider the game uses for it (Vincent
 or Guide; `--rider` overrides) with a chase camera; `--replay-time` jumps into it (for screenshots), e.g.
 `--level alpine/tracks/easy --replay 0 --replay-time 30 --screenshot out.png`.
+`--ride` puts the rider on the physics at the course start (100 Hz, the game's default keys): Left /
+Right steer, Up crouches (and pushes off when slow), Down slows down, Shift jumps (hold to charge; arrows
+while charging pick a spin or flip), Ctrl sharpens the turn and gives air control, Alt is the trick key,
+Backspace restarts; the camera chases. No object collisions yet: the rider rides through objects.
+`--ride-input` scripts the keys (`name[=value]@time[+duration]`, names steer, jump, trick, sharpen,
+forward, back; e.g. `"forward@0.2+1.5,steer=-1@3,jump=1@4+0.5"`) and `--ride-time` simulates that many
+seconds before the first frame, so `--ride-time 4.3 --screenshot out.png` works headless.
 
 Keys: right mouse drag = look, WASD = move, Q/E = down/up, Shift/Ctrl = faster/slower,
 PageUp/PageDown = previous/next level, Home = back to the start, F fog, H baked shadows, K sky,
@@ -72,7 +80,7 @@ The `[data]` tests run every loader over every shipped file of its type and must
 | `src/level` | level discovery and loading: terrain B-spline, shadow and material maps, ground materials, placed objects, lighting, AI paths |
 | `src/model` | `.hx` meshes, `.skn` skins, trimesh configs, material lists, object classes, texture search order |
 | `src/anim` | rider skeletons (`.skl`), sequence sampling and blending, the morph state machine, trick table, leg IK, whole riders (mesh + skin + board, `character.hpp`) |
-| `src/physics` | the rider's rigid body and physics tick: forces, tuning from plrgencnf / plrcnf / boardcnf / materials, a ground on the level terrain ([notes](docs/physics.md)) |
+| `src/physics` | the rider's rigid body and physics tick: forces, board contact, torques, jumps, tuning from plrgencnf / plrcnf / boardcnf / materials, a ground on the level terrain; the input devices, the player controller and input scripts ([notes](docs/physics.md)) |
 | `src/replay` | replay / Guide files (`Replay_N.dat`, `Guide.dat`): loader, sampling between ticks, the drawn pose ([format](docs/formats-replay.md)) |
 | `src/render` | OpenGL loader, shader programs, math, the game-to-GL coordinate change |
 | `src/viewer` | the SDL3 track viewer (terrain, objects, sky, overlays) |

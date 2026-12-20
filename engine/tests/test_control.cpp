@@ -1,5 +1,6 @@
 // The player controls: keyboard / joystick devices and the controller state machine (no game data).
 #include <cmath>
+#include <string>
 
 #include "physics/control.hpp"
 #include "test.hpp"
@@ -144,4 +145,21 @@ TEST_CASE("control: falls and the start push") {
   for (int i = 0; i < 60 && impulse == 0.0f; ++i) impulse = push.tick(d, false, 1.0f).push;
   CHECK_NEAR(impulse, push.g.start_push_impulse_speed, 1e-6);
   CHECK(push.c.state() == kRiding);
+}
+
+TEST_CASE("control: input scripts") {
+  std::string error;
+  const auto s = InputScript::parse("steer=-1@2.0, jump@5.0, sharpen=1@1+0.5, forward@0.1+1", error);
+  REQUIRE(s.has_value());
+  CHECK(!s->at(1.9).left);
+  CHECK(s->at(2.0).left && s->at(100.0).left);
+  CHECK(!s->at(4.99).jump && s->at(5.0).jump && s->at(5.2).jump && !s->at(5.3).jump);
+  CHECK(s->at(1.2).sharpen && !s->at(1.6).sharpen);
+  CHECK(s->at(0.5).forward && !s->at(1.2).forward);
+  const auto t = InputScript::parse("steer=1@1,steer=0@2", error);
+  REQUIRE(t.has_value());
+  CHECK(t->at(1.5).right && !t->at(2.5).right);
+  CHECK(!InputScript::parse("jump", error).has_value());
+  CHECK(!InputScript::parse("fly@1", error).has_value());
+  CHECK(!InputScript::parse("steer=x@1", error).has_value());
 }

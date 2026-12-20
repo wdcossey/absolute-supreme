@@ -1,7 +1,9 @@
 #include "physics/control.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdlib>
 
 namespace supreme::physics {
 
@@ -75,7 +77,6 @@ RiderInput Controller::update(const DeviceState& d, bool airborne, float speed, 
   RiderInput out;
   const float dt = kTickSeconds;
   stateTime_ += dt;
-  const bool jumpPressed = d.jump && !jumpHeld_;
   const bool jumpReleased = !d.jump && jumpHeld_;
   jumpHeld_ = d.jump;
 
@@ -93,7 +94,7 @@ RiderInput Controller::update(const DeviceState& d, bool airborne, float speed, 
     case kRiding:
       if (airborne) {
         enter(kAirborne);
-      } else if (jumpPressed) {
+      } else if (d.jump) {  // held on the snow: charging (also when pressed before landing)
         enter(kJumpCharge);
         charge_ = 0.0f;
         spin_ = flip_ = 0.0f;
@@ -187,6 +188,83 @@ RiderInput Controller::update(const DeviceState& d, bool airborne, float speed, 
   out.trickSpin = state_ == kAirTrick && (std::fabs(spin_) > kTrickThreshold || std::fabs(flip_) > kTrickThreshold);
   out.airControl = d.airControl && !out.fallen ? 1.0f : 0.0f;
   return out;
+}
+
+std::optional<InputScript> InputScript::parse(std::string_view text, std::string& error) {
+  InputScript script;
+  std::size_t pos = 0;
+  while (pos < text.size()) {
+    std::size_t end = text.find(',', pos);
+    if (end == std::string_view::npos) end = text.size();
+    std::string item(text.substr(pos, end - pos));
+    pos = end + 1;
+    item.erase(std::remove_if(item.begin(), item.end(), [](char c) { return c == ' ' || c == '\t'; }), item.end());
+    if (item.empty()) continue;
+    const std::size_t at = item.find('@');
+    if (at == std::string::npos) {
+      error = "missing @time in \"" + item + "\"";
+      return std::nullopt;
+    }
+    std::string name = item.substr(0, at), when = item.substr(at + 1);
+    float value = 1.0f;
+    bool hasValue = false;
+    if (const std::size_t eq = name.find('='); eq != std::string::npos) {
+      char* stop = nullptr;
+      value = std::strtof(name.c_str() + eq + 1, &stop);
+      if (stop == name.c_str() + eq + 1 || *stop != '\0') {
+        error = "bad value in \"" + item + "\"";
+        return std::nullopt;
+      }
+      name.resize(eq);
+      hasValue = true;
+    }
+    double duration = -1.0;
+    if (const std::size_t plus = when.find('+'); plus != std::string::npos) {
+      duration = std::atof(when.c_str() + plus + 1);
+      when.resize(plus);
+    }
+    char* stop = nullptr;
+    const double start = std::strtod(when.c_str(), &stop);
+    if (stop == when.c_str() || *stop != '\0' || start < 0.0) {
+      error = "bad time in \"" + item + "\"";
+      return std::nullopt;
+    }
+    for (char& c : name) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    Control control;
+    if (name == "steer") control = kSteer;
+    else if (name == "jump") control = kJump;
+    else if (name == "trick") control = kTrick;
+    else if (name == "sharpen" || name == "boost") control = kSharpen;
+    else if (name == "forward" || name == "crouch") control = kForward;
+    else if (name == "back" || name == "backward") control = kBack;
+    else {
+      error = "unknown control \"" + name + "\"";
+      return std::nullopt;
+    }
+    if (!hasValue && duration < 0.0) duration = 0.25;  // a press
+    script.events_.push_back({control, value, start, duration});
+  }
+  return script;
+}
+
+Keys InputScript::at(double t) const {
+  std::array<float, kControlCount> value{};
+  std::array<double, kControlCount> latest;
+  latest.fill(-1.0);
+  for (const Event& e : events_) {
+    if (e.start > t || e.start < latest[e.control]) continue;
+    latest[e.control] = e.start;
+    value[e.control] = (e.duration < 0.0 || t < e.start + e.duration) ? e.value : 0.0f;
+  }
+  Keys k;
+  k.left = value[kSteer] < -0.5f;
+  k.right = value[kSteer] > 0.5f;
+  k.jump = value[kJump] > 0.5f;
+  k.trick = value[kTrick] > 0.5f;
+  k.sharpen = value[kSharpen] > 0.5f;
+  k.forward = value[kForward] > 0.5f;
+  k.backward = value[kBack] > 0.5f;
+  return k;
 }
 
 }  // namespace supreme::physics

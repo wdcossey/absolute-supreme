@@ -60,6 +60,8 @@ if(SUPREME_ENGINE_VIEWER)
     src/viewer/main.cpp
     src/viewer/objects_view.cpp
     src/viewer/objects_view.hpp
+    src/viewer/ride.cpp
+    src/viewer/ride.hpp
     src/viewer/rider_view.cpp
     src/viewer/rider_view.hpp
     src/viewer/scene.cpp
@@ -67,7 +69,7 @@ if(SUPREME_ENGINE_VIEWER)
     src/viewer/sky_view.cpp
     src/viewer/sky_view.hpp
   )
-  target_link_libraries(supreme_viewer PRIVATE supreme_core supreme_render supreme_level supreme_model supreme_anim supreme_replay SDL3::SDL3-static)
+  target_link_libraries(supreme_viewer PRIVATE supreme_core supreme_render supreme_level supreme_model supreme_anim supreme_replay supreme_physics SDL3::SDL3-static)
   supreme_warnings(supreme_viewer)
   if(WIN32)
     set_target_properties(supreme_viewer PROPERTIES WIN32_EXECUTABLE ON)
