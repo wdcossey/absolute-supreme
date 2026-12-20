@@ -1,0 +1,80 @@
+#include "log.hpp"
+
+#include <windows.h>
+
+#include <cstdarg>
+#include <cstdio>
+
+namespace srdd::log {
+namespace {
+
+SRWLOCK g_lock = SRWLOCK_INIT;
+bool g_exiting = false;
+HANDLE g_file = INVALID_HANDLE_VALUE;
+bool g_tried = false;
+LARGE_INTEGER g_start = {}, g_frequency = {};
+wchar_t g_dir[MAX_PATH] = {};
+
+void open() {
+  g_tried = true;
+  QueryPerformanceFrequency(&g_frequency);
+  QueryPerformanceCounter(&g_start);
+  wchar_t path[MAX_PATH + 32];
+  wcscpy_s(path, moduleDir());
+  wcscat_s(path, L"srDD_Vulkan.log");
+  g_file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+}  // namespace
+
+const wchar_t* moduleDir() {
+  if (!g_dir[0]) {
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&moduleDir), &self);
+    wchar_t path[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameW(self, path, MAX_PATH);
+    DWORD cut = 0;
+    for (DWORD i = 0; i < length; ++i) {
+      if (path[i] == L'\\' || path[i] == L'/') cut = i + 1;
+    }
+    path[cut] = 0;
+    wcscpy_s(g_dir, path);
+  }
+  return g_dir;
+}
+
+void setExiting() {
+  g_exiting = true;
+}
+
+void line(const char* format, ...) {
+  char text[1024];
+  va_list args;
+  va_start(args, format);
+  int length = vsnprintf(text, sizeof(text) - 2, format, args);
+  va_end(args);
+  if (length < 0) return;
+  if (length > static_cast<int>(sizeof(text)) - 3) length = static_cast<int>(sizeof(text)) - 3;
+
+  if (g_exiting) {
+    if (!TryAcquireSRWLockExclusive(&g_lock)) return;
+  } else {
+    AcquireSRWLockExclusive(&g_lock);
+  }
+  if (!g_tried) open();
+  if (g_file != INVALID_HANDLE_VALUE) {
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    const double seconds = static_cast<double>(now.QuadPart - g_start.QuadPart) / static_cast<double>(g_frequency.QuadPart);
+    char stamp[32];
+    const int stampLength = snprintf(stamp, sizeof(stamp), "[%9.3f] ", seconds);
+    text[length++] = '\n';
+    DWORD written = 0;
+    WriteFile(g_file, stamp, static_cast<DWORD>(stampLength), &written, nullptr);
+    WriteFile(g_file, text, static_cast<DWORD>(length), &written, nullptr);
+  }
+  ReleaseSRWLockExclusive(&g_lock);
+}
+
+}  // namespace srdd::log
