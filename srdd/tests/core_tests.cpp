@@ -55,6 +55,7 @@ void configTests() {
             apply(c, "Overlay", "graph") && c.overlay == OverlayMode::Graph,
         "Overlay stats / 1 (fps) / graph");
   check(!apply(c, "Overlay", "all") && c.overlay == OverlayMode::Graph, "Overlay all is refused");
+  check(d.foreground && apply(c, "Foreground", "0") && !c.foreground && !apply(c, "Foreground", "maybe"), "Foreground: default 1, 0, maybe refused");
   check(apply(c, "Wireframe", "1") && c.wireframe && apply(c, "Wireframe", "off") && !c.wireframe && !apply(c, "Wireframe", "2"),
         "Wireframe 1 / off, 2 refused");
   std::string error;

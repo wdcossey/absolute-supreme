@@ -197,6 +197,7 @@ CoreDevice* CoreDevice::newest() {
 
 std::string CoreDevice::query(const std::string& key) const {
   if (key == "samples") return std::to_string(windowOpen_ ? samples_ : 0);
+  if (key == "foreground") return hwnd_ && GetForegroundWindow() == GetAncestor(hwnd_, GA_ROOT) ? "1" : "0";
   return backend_->query(key);
 }
 
@@ -416,6 +417,52 @@ void CoreDevice::leaveBorderless() {
   SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);
 }
 
+// Makes the game's window the active foreground window, as DX7's exclusive mode does when the game
+// starts. The game reads input through DirectInput, which needs the foreground, and the hotkeys check it.
+// Windows only lets the process with the last input take the foreground, so a game started from
+// another program (a launcher, a background shell) would otherwise stay behind it: attaching to the
+// foreground thread's input for the call lifts that. A minimise/restore is the last resort. HWND_TOP,
+// never HWND_TOPMOST, so Alt+Tab keeps working.
+bool CoreDevice::bringToFront() {
+  HWND root = GetAncestor(hwnd_, GA_ROOT);
+  if (!root || !IsWindow(root)) return false;
+  const bool wasFront = GetForegroundWindow() == root;
+  ShowWindow(root, IsIconic(root) ? SW_RESTORE : SW_SHOW);
+  SetWindowPos(root, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+  HWND before = GetForegroundWindow();
+  const char* how = wasFront ? "it already was" : "ShowWindow / SetWindowPos";
+  if (before != root) {
+    const DWORD self = GetCurrentThreadId();
+    const DWORD owner = GetWindowThreadProcessId(root, nullptr);
+    const DWORD foreground = before ? GetWindowThreadProcessId(before, nullptr) : 0;
+    const bool attached = foreground && foreground != self && AttachThreadInput(self, foreground, TRUE);
+    BringWindowToTop(root);
+    SetForegroundWindow(root);
+    if (owner == self) {
+      SetActiveWindow(root);
+      SetFocus(root);
+    }
+    if (attached) AttachThreadInput(self, foreground, FALSE);
+    how = attached ? "attached to the foreground thread's input" : "SetForegroundWindow";
+    if (GetForegroundWindow() != root) {
+      ShowWindow(root, SW_MINIMIZE);
+      ShowWindow(root, SW_RESTORE);
+      SetForegroundWindow(root);
+      how = "minimise / restore";
+    }
+  }
+  const bool front = GetForegroundWindow() == root;
+  char title[96] = {};
+  if (!front && GetForegroundWindow()) GetWindowTextA(GetForegroundWindow(), title, sizeof(title));
+  if (front) {
+    VLOG("foreground: the game window is the active window (%s)", how);
+  } else {
+    VLOG("WARNING: foreground: could not activate the game window; \"%s\" keeps the foreground (click the game window)",
+         title);
+  }
+  return front;
+}
+
 Error CoreDevice::openWindow(const OpenInfo* info, OpenResult* result) {
   trace(8, "%lux%lu, mode %ld", info ? info->width : 0, info ? info->height : 0, info ? info->modeIndex : 0);
   if (!info) return kInvalidValue;
@@ -433,6 +480,7 @@ Error CoreDevice::openWindow(const OpenInfo* info, OpenResult* result) {
   open_ = *info;
   fullscreen_ = info->modeIndex >= 0;
   if (fullscreen_) enterBorderless();
+  if (config().foreground) bringToFront();
   WindowParams params;
   params.hwnd = hwnd_;
   params.width = open_.width;

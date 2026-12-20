@@ -3,7 +3,7 @@
 // exports) and calls the device through its vtable. The driver's name is taken from the file name
 // (srDD_<name>.dll), so the same tests run against every back end.
 //
-//   srdd_harness [--interface] [--render] [--fullscreen] [--dll PATH]
+//   srdd_harness [--interface] [--render] [--fullscreen] [--foreground] [--dll PATH]
 //
 // --interface  exports, vtable and the query slots; needs no GPU.
 // --render     createContext, openWindow (windowed 640x480), clears with read-back, flips, a resize,
@@ -11,6 +11,9 @@
 //              nothing to present to.
 // --fullscreen also opens the window "fullscreen" (borderless over the monitor; the display mode is
 //              never changed). Not part of ctest: it covers the screen for a moment.
+// --foreground another window has the focus, then openWindow must activate the game's window (the
+//              driver's Foreground setting); the focus is given back afterwards. Not part of ctest:
+//              it takes the focus for a moment. Other runs set Foreground = 0 so they never take it.
 // With no test option, --interface and --render run. The default DLL is srDD_Vulkan.dll next to the exe.
 #include <windows.h>
 
@@ -629,21 +632,130 @@ int renderTests(Driver& d, bool fullscreen) {
 
 }  // namespace
 
+// Hands the foreground to window, the way bringToFront does it, for the test's own windows.
+void activate(HWND window) {
+  if (!window || !IsWindow(window)) return;
+  HWND before = GetForegroundWindow();
+  const DWORD self = GetCurrentThreadId();
+  const DWORD other = before ? GetWindowThreadProcessId(before, nullptr) : 0;
+  const bool attached = other && other != self && AttachThreadInput(self, other, TRUE);
+  BringWindowToTop(window);
+  SetForegroundWindow(window);
+  if (attached) AttachThreadInput(self, other, FALSE);
+  pump();
+}
+
+// --foreground (opt-in: it takes the focus for a moment). Another window has the foreground (one of
+// ours, made active first); openWindow must make the game's window the active one, as DX7 does. The
+// window that had the foreground before the test gets it back.
+// --hold-focus MS: a helper process for foregroundTest. Shows a window, takes the foreground and keeps
+// it until killed or MS pass, so the foreground belongs to another process, as when the game is started
+// from a launcher or a background shell.
+int holdFocus(DWORD ms) {
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  WNDCLASSW wc = {};
+  wc.lpfnWndProc = windowProc;
+  wc.hInstance = instance;
+  wc.lpszClassName = L"srDDHarnessHoldFocus";
+  RegisterClassW(&wc);
+  HWND window = CreateWindowExW(0, wc.lpszClassName, L"srDD harness: another program", WS_OVERLAPPEDWINDOW, 80, 80, 320, 200,
+                                nullptr, nullptr, instance, nullptr);
+  ShowWindow(window, SW_SHOW);
+  activate(window);
+  const ULONGLONG end = GetTickCount64() + ms;
+  while (GetTickCount64() < end && IsWindow(window)) {
+    pump();
+    Sleep(10);
+  }
+  return 0;
+}
+
+int foregroundTest(Driver& d) {
+  printf("foreground (takes the focus for a moment, then gives it back)\n");
+  HWND previous = GetForegroundWindow();
+  // Another process takes the foreground first: a second harness in --hold-focus mode.
+  char exe[MAX_PATH] = {}, command[MAX_PATH + 32] = {};
+  GetModuleFileNameA(nullptr, exe, MAX_PATH);
+  snprintf(command, sizeof(command), "\"%s\" --hold-focus 8000", exe);
+  STARTUPINFOA si = {sizeof(si)};
+  PROCESS_INFORMATION pi = {};
+  const bool helper = CreateProcessA(nullptr, command, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi) != 0;
+  DWORD foregroundPid = 0;
+  for (int i = 0; helper && i < 200; ++i) {  // up to 2 s for its window to come up
+    GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
+    if (foregroundPid == pi.dwProcessId) break;
+    Sleep(10);
+  }
+  const bool otherProcess = helper && foregroundPid == pi.dwProcessId;
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  WNDCLASSW wc = {};
+  wc.lpfnWndProc = windowProc;
+  wc.hInstance = instance;
+  wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+  wc.lpszClassName = L"srDDHarnessForeground";
+  RegisterClassW(&wc);
+  HWND other = CreateWindowExW(0, wc.lpszClassName, L"srDD harness: another window", WS_OVERLAPPEDWINDOW, 80, 80, 320, 200,
+                               nullptr, nullptr, instance, nullptr);
+  HWND game = CreateWindowExW(0, wc.lpszClassName, L"srDD harness: game window", WS_OVERLAPPEDWINDOW, 40, 40, 100, 100,
+                              nullptr, nullptr, instance, nullptr);
+  setClientSize(game, 640, 480);
+  ShowWindow(game, SW_SHOWNOACTIVATE);
+  if (!otherProcess) {  // no helper: one of our own windows, which only tests the easy case
+    ShowWindow(other, SW_SHOW);
+    activate(other);
+  }
+  note("before openWindow the foreground is %s", otherProcess                     ? "another process's window"
+                                                 : GetForegroundWindow() == other ? "another window of this process"
+                                                                                  : "some other program's window");
+  Device* device = d.initDevice(0);
+  int result = 0;
+  if (device && device->createContext(static_cast<K>(reinterpret_cast<UINT_PTR>(game))) == kOk) {
+    setOption("Foreground", "1");
+    OpenInfo open = {640, 480, -1};
+    OpenResult opened = {};
+    const Error e = device->openWindow(&open, &opened);
+    pump();
+    const bool front = GetForegroundWindow() == game;
+    check(e == kOk && front && query("foreground") == "1", "openWindow made the game window the foreground window (%s)",
+          front ? "yes" : "no");
+    check(!(GetWindowLongW(game, GWL_EXSTYLE) & WS_EX_TOPMOST), "and did not make it topmost (Alt+Tab keeps working)");
+    device->closeWindow();
+    device->deleteContext();
+  } else {
+    note("SKIP: no context");
+    result = kSkip;
+  }
+  delete device;
+  DestroyWindow(game);
+  DestroyWindow(other);
+  if (helper) {
+    TerminateProcess(pi.hProcess, 0);  // the helper this test started
+    WaitForSingleObject(pi.hProcess, 2000);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+  }
+  activate(previous);
+  note("the foreground went back to the window that had it before: %s", GetForegroundWindow() == previous ? "yes" : "no");
+  return result;
+}
+
 int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IONBF, 0);
-  bool runInterface = false, runRender = false, fullscreen = false;
+  bool runInterface = false, runRender = false, fullscreen = false, runForeground = false;
   Driver d;
   for (int i = 1; i < argc; ++i) {
     if (strcmp(argv[i], "--interface") == 0) runInterface = true;
     else if (strcmp(argv[i], "--render") == 0) runRender = true;
     else if (strcmp(argv[i], "--fullscreen") == 0) runRender = fullscreen = true;
+    else if (strcmp(argv[i], "--foreground") == 0) runForeground = true;
+    else if (strcmp(argv[i], "--hold-focus") == 0 && i + 1 < argc) return holdFocus(static_cast<DWORD>(atoi(argv[++i])));
     else if (strcmp(argv[i], "--dll") == 0 && i + 1 < argc) d.path = argv[++i];
     else {
-      printf("usage: srdd_harness [--interface] [--render] [--fullscreen] [--dll PATH]\n");
+      printf("usage: srdd_harness [--interface] [--render] [--fullscreen] [--foreground] [--dll PATH]\n");
       return 2;
     }
   }
-  if (!runInterface && !runRender) runInterface = runRender = true;
+  if (!runInterface && !runRender && !runForeground) runInterface = runRender = true;
   if (d.path.empty()) {
     char exe[MAX_PATH] = {};
     GetModuleFileNameA(nullptr, exe, MAX_PATH);
@@ -657,7 +769,10 @@ int main(int argc, char** argv) {
     printf("FAILED: the driver could not be loaded\n");
     return 1;
   }
+  // The driver activates the game's window at openWindow; the tests must not take the owner's focus.
+  setOption("Foreground", "0");
   int renderResult = 0;
+  if (runForeground) renderResult = foregroundTest(d);
   if (runInterface) interfaceTests(d);
   if (runRender) renderResult = renderTests(d, fullscreen);
   const bool skipped = renderResult == kSkip;

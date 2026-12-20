@@ -99,6 +99,7 @@ class CoreDevice final : public Device {
 
   void buildModeList();
   void enterBorderless();
+  bool bringToFront();  // openWindow: the game window becomes the active foreground window
   void leaveBorderless();
   void destroyTextures();
 

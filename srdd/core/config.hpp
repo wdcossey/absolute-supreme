@@ -17,6 +17,7 @@ struct RendererConfig {
   uint32_t anisotropy = 16;   // anisotropic filtering 0 (off) .. 16, clamped to the device; only where the game filters linearly
   VSync vsync = VSync::On;    // the game asks for swap interval 0 (uncapped), so the setting decides
   OverlayMode overlay = OverlayMode::Off;
+  bool foreground = true;     // openWindow activates the game window (DirectInput and the hotkeys need it)
   bool wireframe = false;     // debug view: triangle edges only (needs the GPU's non-solid fill modes)
 };
 

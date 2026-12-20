@@ -35,7 +35,12 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 - `getWindowList`: common resolutions, every mode the desktop lists and the current desktop mode, each at
   16 and 32 bpp (the game matches width, height *and* depth from `rd_config.txt`). Any of them works,
   because the display mode is never changed.
-- `openWindow`: a swapchain presenting as `VSync` says (default on, FIFO). Windowed uses the window as it is; fullscreen turns the
+- `openWindow`: a swapchain presenting as `VSync` says (default on, FIFO). The game's window is made the
+  active foreground window first (`Foreground`), as DX7 does: shown, `HWND_TOP` (never topmost, so
+  Alt+Tab works), `SetForegroundWindow` with the input of the thread that has the foreground attached
+  for the call (Windows refuses the foreground to a process started from a background program
+  otherwise), and a minimise/restore as the last resort. The log says whether it worked; DirectInput
+  and the hotkeys need it. Windowed uses the window as it is; fullscreen turns the
   game's window into a borderless window over its monitor, and `closeWindow` restores it.
 - **Rendering goes to an off-screen RGBA8 + depth image the size of the game's buffer**, which
   `flipFrame` scales (linear) into the swapchain. So the buffer can differ from the window, and
@@ -131,6 +136,7 @@ GetPrivateProfileString, once per process, before the first device), then enviro
 | `VSync` | `on` (FIFO), `mailbox`, `off` (IMMEDIATE), `game` (the game's swap interval) | `on` |
 | `Overlay` | `off`, `fps`, `graph`, `stats` | `off` |
 | `Wireframe` | `0`, `1` | `0` |
+| `Foreground` | `1`: `openWindow` makes the game window the active foreground window, as DX7 does; `0`: leave it | `1` |
 
 The defaults match the DirectX7 path's `dxwrapper.ini` (8x MSAA, 16x AF, vsync on).
 
@@ -162,6 +168,9 @@ and loading (bad values, the ini and the environment), the overlay font and layo
 taken from the file name (`srDD_<name>.dll`), and ctest runs the same two tests for every back end
 CMake builds (`srdd_<name>_interface`, `srdd_<name>_render`):
 
+- `--foreground` (opt-in, not in ctest: it takes the focus for a moment): a helper process takes the
+  foreground, then `openWindow` has to activate the game window; the focus goes back afterwards. All
+  other runs set `Foreground = 0` so the harness never takes the focus.
 - `--interface`: the exports, the 43 vtable entries, direct slot calls to the query methods, NULL
   arguments and calls out of order. Needs no GPU.
 - `--render`: a 640×480 window, `createContext`, `openWindow`, frames cleared to known colours and read

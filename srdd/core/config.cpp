@@ -36,7 +36,7 @@ bool parseNumber(const std::string& s, long& out) {
 
 }  // namespace
 
-const char* const kConfigKeys[] = {"AntiAliasing", "AnisotropicFiltering", "VSync", "Overlay", "Wireframe"};
+const char* const kConfigKeys[] = {"AntiAliasing", "AnisotropicFiltering", "VSync", "Overlay", "Wireframe", "Foreground"};
 const size_t kConfigKeyCount = sizeof(kConfigKeys) / sizeof(kConfigKeys[0]);
 
 void loadConfigFrom(RendererConfig& c, const wchar_t* iniPath, bool useEnvironment, std::vector<std::string>& messages) {
@@ -143,6 +143,15 @@ bool applyConfigValue(RendererConfig& c, const std::string& keyIn, const std::st
     else if (v == "0" || v == "off" || v == "no" || v == "false") c.wireframe = false;
     else {
       error = "Wireframe = \"" + value + "\": use 0 or 1";
+      return false;
+    }
+    return true;
+  }
+  if (key == "foreground") {
+    if (v == "1" || v == "on" || v == "yes" || v == "true") c.foreground = true;
+    else if (v == "0" || v == "off" || v == "no" || v == "false") c.foreground = false;
+    else {
+      error = "Foreground = \"" + value + "\": use 0 or 1";
       return false;
     }
     return true;
