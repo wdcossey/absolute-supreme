@@ -136,9 +136,24 @@ GetPrivateProfileString, once per process, before the first device), then enviro
 | `VSync` | `on` (FIFO), `mailbox`, `off` (IMMEDIATE), `game` (the game's swap interval) | `on` |
 | `Overlay` | `off`, `fps`, `graph`, `stats` | `off` |
 | `Wireframe` | `0`, `1` | `0` |
+| `Hotkeys` | `1`: the hotkeys below work; `0`: off | `1` |
 | `Foreground` | `1`: `openWindow` makes the game window the active foreground window, as DX7 does; `0`: leave it | `1` |
 
 The defaults match the DirectX7 path's `dxwrapper.ini` (8x MSAA, 16x AF, vsync on).
+
+### Hotkeys
+
+Polled once a frame (GetAsyncKeyState) and acted on when pressed, only while the game's window is the
+foreground window; each toggle is logged. They avoid the game's keys (arrows, Shift, Ctrl, Alt, Esc,
+Enter, F1/F2 camera, E in debug mode) and F10 (Windows' menu key).
+
+| Key | Action |
+|---|---|
+| F8 | VSync: on -> mailbox -> off -> on (the swapchain is rebuilt at that flip) |
+| F9 | Overlay: off -> fps -> graph -> stats -> off |
+| F11 | Wireframe on / off |
+
+A change made with a hotkey lasts until the game exits (`Supreme.ini` is not written).
 
 **`--set Renderer.Key=Value` does not reach the driver yet.** Supreme.asi keeps `--set` overrides in
 memory for its own settings reader; nothing is written to disk, and its CreateFile redirects only cover

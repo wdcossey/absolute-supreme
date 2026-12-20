@@ -18,6 +18,7 @@ struct RendererConfig {
   VSync vsync = VSync::On;    // the game asks for swap interval 0 (uncapped), so the setting decides
   OverlayMode overlay = OverlayMode::Off;
   bool foreground = true;     // openWindow activates the game window (DirectInput and the hotkeys need it)
+  bool hotkeys = true;        // F8 / F9 / F11 / F12 while the game window has the focus
   bool wireframe = false;     // debug view: triangle edges only (needs the GPU's non-solid fill modes)
 };
 

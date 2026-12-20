@@ -324,6 +324,29 @@ void wireframeTests(Device* device, const OpenInfo& open, HWND hwnd) {
   check(!setOption("Wireframe", "2"), "Wireframe 2 is refused");
 }
 
+// Hotkeys: the actions (the keys themselves need the focus, which the harness does not take).
+void hotkeyTests() {
+  setOption("Overlay", "off");
+  std::string overlays;
+  for (int i = 0; i < 4; ++i) {
+    setOption("Hotkey", "F9");
+    overlays += (i ? " " : "") + query("Overlay");
+  }
+  check(overlays == "fps graph stats off", "F9 cycles the overlay: %s", overlays.c_str());
+  setOption("VSync", "on");
+  std::string vsyncs;
+  for (int i = 0; i < 3; ++i) {
+    setOption("Hotkey", "F8");
+    vsyncs += (i ? " " : "") + query("VSync");
+  }
+  check(vsyncs == "mailbox off on", "F8 cycles vsync: %s", vsyncs.c_str());
+  setOption("Hotkey", "F11");
+  const std::string on = query("Wireframe");
+  setOption("Hotkey", "F11");
+  check(on == "1" && query("Wireframe") == "0", "F11 toggles wireframe");
+  check(!setOption("Hotkey", "F10"), "F10 is not a hotkey (Windows' menu key)");
+}
+
 }  // namespace
 
 void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
@@ -337,6 +360,7 @@ void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
   vsyncTests(device, open, hwnd);
   overlayTests(device, open, hwnd);
   wireframeTests(device, open, hwnd);
+  hotkeyTests();
 }
 
 }  // namespace harness

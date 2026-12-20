@@ -89,6 +89,10 @@ int __cdecl srDDGetLastStatus(const char** message) {
 int __cdecl srDDSetOption(const char* key, const char* value) {
   if (!key || !value) return 1;
   srdd::loadConfig();  // so a later first device does not read the ini over this
+  if (_stricmp(key, "Hotkey") == 0) {  // the harness: a hotkey's action, as if pressed
+    srdd::CoreDevice* device = srdd::CoreDevice::newest();
+    return device && device->hotkey(value) ? 0 : 1;
+  }
   std::string error;
   if (!srdd::applyConfigValue(srdd::config(), key, value, error)) {
     VLOG("srDDSetOption: %s", error.c_str());

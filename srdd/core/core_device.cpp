@@ -176,6 +176,47 @@ void CoreDevice::updateOverlay() {
   pipelinesAtFlip_ = backend_->pipelineCount();
 }
 
+// Hotkeys, polled once a frame with GetAsyncKeyState and acted on when pressed (not held), only while
+// the game's window is the foreground window. The game's own keys (arrows, Shift, Ctrl, Alt, Esc, Enter,
+// F1/F2, E in debug mode) are not used, nor F10 (Windows' menu key).
+//   F8  VSync: on -> mailbox -> off -> on
+//   F9  Overlay: off -> fps -> graph -> stats -> off
+//   F11 Wireframe on / off
+//   F12 screenshot
+void CoreDevice::pollHotkeys() {
+  static constexpr int kKeys[4] = {VK_F8, VK_F9, VK_F11, VK_F12};
+  static constexpr const char* kNames[4] = {"F8", "F9", "F11", "F12"};
+  const bool focused = config().hotkeys && hwnd_ && GetForegroundWindow() == GetAncestor(hwnd_, GA_ROOT);
+  for (int i = 0; i < 4; ++i) {
+    const bool down = focused && (GetAsyncKeyState(kKeys[i]) & 0x8000) != 0;
+    if (down && !keyDown_[i]) hotkey(kNames[i]);
+    keyDown_[i] = down;
+  }
+}
+
+bool CoreDevice::hotkey(const std::string& name) {
+  RendererConfig& c = config();
+  if (name == "F8") {
+    c.vsync = c.vsync == VSync::On ? VSync::Mailbox : c.vsync == VSync::Mailbox ? VSync::Off : VSync::On;
+    VLOG("hotkey F8: VSync %s (takes effect at this flip)", vsyncName(c.vsync));
+  } else if (name == "F9") {
+    c.overlay = c.overlay == OverlayMode::Off     ? OverlayMode::Fps
+                : c.overlay == OverlayMode::Fps   ? OverlayMode::Graph
+                : c.overlay == OverlayMode::Graph ? OverlayMode::Stats
+                                                  : OverlayMode::Off;
+    VLOG("hotkey F9: Overlay %s", overlayName(c.overlay));
+  } else if (name == "F11") {
+    c.wireframe = !c.wireframe;
+    VLOG("hotkey F11: Wireframe %d%s", c.wireframe ? 1 : 0,
+         backend_->caps().fillModeNonSolid ? "" : " (this GPU has no line fill mode: no effect)");
+  } else if (name == "F12") {
+    VLOG("hotkey F12: screenshot (not available yet)");
+  } else {
+    return false;
+  }
+  return true;
+}
+
 bool CoreDevice::captureFrame(std::vector<uint32_t>& rgba, uint32_t& width, uint32_t& height) {
   if (backend_->takeCapture(rgba, width, height)) return true;
   backend_->armCapture();
@@ -197,6 +238,9 @@ CoreDevice* CoreDevice::newest() {
 
 std::string CoreDevice::query(const std::string& key) const {
   if (key == "samples") return std::to_string(windowOpen_ ? samples_ : 0);
+  if (key == "VSync") return vsyncName(config().vsync);
+  if (key == "Overlay") return overlayName(config().overlay);
+  if (key == "Wireframe") return config().wireframe ? "1" : "0";
   if (key == "foreground") return hwnd_ && GetForegroundWindow() == GetAncestor(hwnd_, GA_ROOT) ? "1" : "0";
   return backend_->query(key);
 }
@@ -546,6 +590,7 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
          src->y0, src->x1, src->y1);
   }
   if (!windowOpen_) return;
+  pollHotkeys();
   backend_->setPresentMode(presentMode());
   overlay_.frame();
   updateOverlay();

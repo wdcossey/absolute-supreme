@@ -76,6 +76,8 @@ class CoreDevice final : public Device {
   std::string query(const std::string& key) const;
   // srDDCaptureFrame: the last presented image if one was captured (true), else asks for the next.
   bool captureFrame(std::vector<uint32_t>& rgba, uint32_t& width, uint32_t& height);
+  // A hotkey's action ("F8", "F9", "F11", "F12"), as if pressed; false for another name.
+  bool hotkey(const std::string& name);
 
  private:
   // A texture sr.dll knows: Texture::driverHandle (+0x68) points at one.
@@ -106,6 +108,7 @@ class CoreDevice final : public Device {
   bool drawState(K primitive, DrawState& out);
   PresentMode presentMode() const;  // from VSync and the game's swap interval
   void updateOverlay();             // before each present
+  void pollHotkeys();               // each flip, while the game window has the focus
   bool readBack();
 
   CoreTexture* lookup(Texture* texture);  // the handle at +0x68, or nullptr (also for a stale one)
@@ -148,6 +151,7 @@ class CoreDevice final : public Device {
   bool overlayShown_ = false;
   unsigned long drawsAtFlip_ = 0, trianglesAtFlip_ = 0, uploadsAtFlip_ = 0;
   size_t pipelinesAtFlip_ = 0;
+  bool keyDown_[4] = {};  // F8, F9, F11, F12 at the last poll
 
   // State from sr.dll
   ClearValues clear_ = {};
