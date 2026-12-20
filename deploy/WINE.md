@@ -144,8 +144,6 @@ From the imports of every module a race actually loads (26 of the 45 binaries), 
 - The pad's button numbering under each Wine input backend (no pad was connected in the macOS test).
 - Linux (Fedora) and plain Wine on macOS: not run yet.
 - Mode lists on Wayland. (macOS: 2560x1440 and 1920x1080 opened fine.)
-- `Supreme.asi` logs `widescreen: menu plane ... left as is` on every menu frame (about 1,850 lines in a short
-  session): it should log once.
 
 Answered by the macOS test: Wine's built-in `msvcrt` works with the `CreateFileA/W` hook, and x87 under
 Rosetta 2 is not what limits the frame rate.

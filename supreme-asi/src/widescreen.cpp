@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <cmath>
 #include <map>
 #include <string>
@@ -28,6 +29,17 @@ SceneCtorFn g_sceneCtor = nullptr;
 Options g_options;
 double g_scale = 1.0;
 std::map<void*, std::string> g_sceneNames;  // scenes made by Supreme_Game.dll; the menu's are unnamed
+// The last plane logged per scene name. The menus call Set_Plane every frame, so log only changes.
+std::map<std::string, std::array<float, 4>> g_loggedPlanes;
+
+bool planeChanged(const std::string& name, float minU, float minV, float maxU, float maxV) {
+  const std::array<float, 4> plane{minU, minV, maxU, maxV};
+  auto [it, inserted] = g_loggedPlanes.try_emplace(name, plane);
+  if (inserted) return true;
+  if (it->second == plane) return false;
+  it->second = plane;
+  return true;
+}
 
 bool isOverlay(const std::string& name) { return name == "overlay_scene"; }
 bool isFlatImage(const std::string& name) { return name == "menu" || name == "image_scene"; }
@@ -44,6 +56,7 @@ void __fastcall setPlaneHook(void* scene, void* edx, float minU, float minV, flo
   const float width = maxU - minU;
   const float height = maxV - minV;
   const bool designedFor4x3 = height > 0 && std::fabs(width / height - kDesignAspect) < 0.01;
+  const bool log = planeChanged(name, minU, minV, maxU, maxV);
   bool widen = designedFor4x3;
   if (isOverlay(name)) widen = widen && g_options.widenOverlays;
   if (isFlatImage(name)) widen = widen && g_options.widenMenus;
@@ -51,11 +64,13 @@ void __fastcall setPlaneHook(void* scene, void* edx, float minU, float minV, flo
   if (widen) {
     const float centre = (minU + maxU) * 0.5f;
     const float half = static_cast<float>(width * 0.5 * g_scale);
-    SLOG("widescreen: %s plane u %.3f..%.3f -> %.3f..%.3f (v %.3f..%.3f)", name.c_str(), minU, maxU, centre - half,
-         centre + half, minV, maxV);
+    if (log) {
+      SLOG("widescreen: %s plane u %.3f..%.3f -> %.3f..%.3f (v %.3f..%.3f)", name.c_str(), minU, maxU, centre - half,
+           centre + half, minV, maxV);
+    }
     minU = centre - half;
     maxU = centre + half;
-  } else {
+  } else if (log) {
     SLOG("widescreen: %s plane u %.3f..%.3f v %.3f..%.3f left as is", name.c_str(), minU, maxU, minV, maxV);
   }
   g_setPlane(scene, edx, minU, minV, maxU, maxV, distance);
