@@ -68,9 +68,11 @@ WNDPROC g_gameProc = nullptr;
 HWND g_gameWindow = nullptr;
 
 LRESULT CALLBACK gameWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
-  if (message == WM_CLOSE || (message == WM_DESTROY && hwnd == g_gameWindow)) {
-    SLOG("Window: %s: the game has no quit handling of its own, ending the process",
-         message == WM_CLOSE ? "closed (WM_CLOSE)" : "destroyed (WM_DESTROY)");
+  // Only WM_CLOSE (the user closing the window: Alt+F4, the taskbar). Supreme.exe's message pump
+  // (0x455920) ignores WM_QUIT, so without this the game runs on with no window. WM_DESTROY is left
+  // alone: the game's own exit path may destroy the window before its remaining clean-up runs.
+  if (message == WM_CLOSE && hwnd == g_gameWindow) {
+    SLOG("Window: closed (WM_CLOSE): the game has no quit handling of its own, ending the process");
     ExitProcess(0);
   }
   return CallWindowProcA(g_gameProc, hwnd, message, wParam, lParam);
