@@ -159,6 +159,7 @@ void CoreDevice::updateOverlay() {
     s.anisotropy = std::max<uint32_t>(1, std::min(c.anisotropy, static_cast<uint32_t>(backend_->caps().maxAnisotropy)));
     const std::string present = backend_->query("present");
     s.present = present.c_str();
+    s.wireframe = c.wireframe;
     s.bufferWidth = open_.width;
     s.bufferHeight = open_.height;
     overlay_.build(c.overlay, s, width, height, overlayVertices_);
@@ -699,6 +700,8 @@ bool CoreDevice::drawState(K primitive, DrawState& s) {
   s.shader = decodeShader(shader_, bound_[1] != nullptr, hasArray(arrays_, kUv1));
   s.cull = static_cast<uint32_t>(cullMode_);
   s.polygon = backend_->caps().fillModeNonSolid ? static_cast<uint32_t>(polygonMode_) : 2;
+  // Wireframe (debug view): filled triangles are drawn as their edges.
+  if (config().wireframe && backend_->caps().fillModeNonSolid && s.polygon == 2) s.polygon = 1;
   s.depthBias = polygonOffset_;
   s.viewport = viewport_;
   s.scissor = {x0, y0, x1 - x0, y1 - y0};

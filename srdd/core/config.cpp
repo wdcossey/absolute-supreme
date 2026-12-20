@@ -85,6 +85,15 @@ bool applyConfigValue(RendererConfig& c, const std::string& keyIn, const std::st
     }
     return true;
   }
+  if (key == "wireframe") {
+    if (v == "1" || v == "on" || v == "yes" || v == "true") c.wireframe = true;
+    else if (v == "0" || v == "off" || v == "no" || v == "false") c.wireframe = false;
+    else {
+      error = "Wireframe = \"" + value + "\": use 0 or 1";
+      return false;
+    }
+    return true;
+  }
   error = "unknown setting \"" + trim(keyIn) + "\"";
   return false;
 }
@@ -109,8 +118,8 @@ const char* overlayName(OverlayMode m) {
 
 std::string describeConfig(const RendererConfig& c) {
   char text[256];
-  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s, Overlay %s", c.antiAliasing,
-           c.anisotropy, vsyncName(c.vsync), overlayName(c.overlay));
+  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s, Overlay %s, Wireframe %d", c.antiAliasing,
+           c.anisotropy, vsyncName(c.vsync), overlayName(c.overlay), c.wireframe ? 1 : 0);
   return text;
 }
 

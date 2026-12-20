@@ -288,6 +288,42 @@ void overlayTests(Device* device, const OpenInfo& open, HWND hwnd) {
   check(refused, "Overlay everything is refused");
 }
 
+// Wireframe: a filled quad becomes its edges (and the diagonal between its two triangles).
+void wireframeTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  Painter p(device, open, hwnd);
+  const float green[4] = {0, 1, 0, 1};
+  auto drawQuad = [&](K* centre, K* edge, K* outside) {
+    p.begin(0, 0, 0);
+    p.quad(-0.5f, -0.5f, 0.5f, 0.5f, 0.5f, green);  // pixels 160..480 x 120..360 in a 640x480 buffer
+    *centre = p.pixel(240, 160);   // inside, off the diagonal
+    *edge = p.pixel(240, 120);     // on the top edge
+    *outside = p.pixel(100, 100);
+    p.end();
+  };
+  K centre, edge, outside;
+  setOption("Wireframe", "0");
+  drawQuad(&centre, &edge, &outside);
+  check(matches(centre, {0, 255, 0}), "Wireframe 0: the quad is filled (inside %s)", hex(centre));
+  setOption("Wireframe", "1");
+  K edgeAbove = 0;
+  drawQuad(&centre, &edge, &outside);
+  {
+    p.begin(0, 0, 0);
+    p.quad(-0.5f, -0.5f, 0.5f, 0.5f, 0.5f, green);
+    edgeAbove = std::max({p.pixel(240, 119) & 0xff00, p.pixel(240, 120) & 0xff00, p.pixel(240, 121) & 0xff00}) >> 8;
+    p.end();
+  }
+  setOption("Wireframe", "0");
+  const bool solidFill = query("fillModeNonSolid") == "0";
+  if (solidFill) {
+    note("SKIP: the GPU has no non-solid fill modes, so Wireframe does nothing");
+    return;
+  }
+  check(matches(centre, {0, 0, 0}) && matches(outside, {0, 0, 0}) && edgeAbove > 64,
+        "Wireframe 1: edges only (inside %s, outside %s, top edge green %lu)", hex(centre), hex(outside), edgeAbove);
+  check(!setOption("Wireframe", "2"), "Wireframe 2 is refused");
+}
+
 }  // namespace
 
 void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
@@ -300,6 +336,7 @@ void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
   anisotropyTests(device, open, hwnd);
   vsyncTests(device, open, hwnd);
   overlayTests(device, open, hwnd);
+  wireframeTests(device, open, hwnd);
 }
 
 }  // namespace harness

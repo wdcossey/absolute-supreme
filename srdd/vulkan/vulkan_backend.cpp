@@ -72,6 +72,7 @@ std::unique_ptr<Backend> createBackend(Diagnostics& diagnostics) {
 
 std::string VulkanBackend::query(const std::string& key) const {
   if (key == "sampleCounts") return std::to_string(caps_.sampleCounts);
+  if (key == "fillModeNonSolid") return fillModeNonSolid_ ? "1" : "0";
   if (key == "present") return swapchain_ ? presentModeName(presentMode_) : "none";
   if (key == "maxAnisotropy") return std::to_string(static_cast<int>(caps_.maxAnisotropy));
   if (key == "lastSampler") return lastSampler_ ? *lastSampler_ : std::string();

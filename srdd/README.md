@@ -59,6 +59,8 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
   resolution, in the top-left corner, with the 8x8 public-domain font8x8 (`core/font8x8.hpp`) scaled by
   a whole number (2x at 1080p, 4x at 2160p). The core lays it out (`core/overlay.cpp`); a back end only
   draws textured triangles.
+- **Wireframe** (`Wireframe = 1`, a debug view): filled triangles are drawn as their edges (polygon mode
+  line, where the GPU has non-solid fill modes); the game's own point/line modes are left alone.
 - **Geometry** (`setVertexArrayInfo`, `drawElements`, `drawArrays`): the client arrays are converted
   into one 40-byte vertex format in a per-frame ring buffer during the call (float or byte colours,
   stride-0 constants, specular with the fog factor, two UV sets; positions are always read, as DX7 does).
