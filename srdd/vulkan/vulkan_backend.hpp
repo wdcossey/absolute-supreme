@@ -56,6 +56,7 @@ class VulkanBackend final : public Backend {
   void destroyTexture(BackendTexture* texture) override;
   size_t pipelineCount() const override { return pipelines_.size(); }
   size_t textureCount() const override { return textures_.size(); }
+  std::string query(const std::string& key) const override;
 
  private:
   static constexpr unsigned kFramesInFlight = 2;
@@ -117,6 +118,8 @@ class VulkanBackend final : public Backend {
   void destroySwapchain();
   bool createTarget();
   void destroyTarget();
+  bool createDepthCopy();
+  void destroyDepthCopy();
   bool windowAlive();
 
   // Frames
@@ -133,7 +136,7 @@ class VulkanBackend final : public Backend {
   bool createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, Buffer& out);
   void destroyBuffer(Buffer& buffer);
   bool createImage(uint32_t width, uint32_t height, uint32_t levels, VkFormat format, VkImageUsageFlags usage,
-                   VkImageAspectFlags aspect, Image& out);
+                   VkImageAspectFlags aspect, Image& out, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
   void destroyImage(Image& image);
   void destroyReadback();
   int findMemoryType(uint32_t bits, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred) const;
@@ -165,6 +168,7 @@ class VulkanBackend final : public Backend {
   bool fillModeNonSolid_ = false;
   bool negativeViewport_ = false;  // VK_KHR_maintenance1: flip y with a negative viewport height
   VkFormat depthFormat_ = VK_FORMAT_UNDEFINED;
+  bool depthSampled_ = false;  // the depth format can be sampled (MSAA depth read-back)
   uint32_t queueFamily_ = 0;
   VkDevice device_ = VK_NULL_HANDLE;
   VkQueue queue_ = VK_NULL_HANDLE;
@@ -179,6 +183,11 @@ class VulkanBackend final : public Backend {
   VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
   VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
   VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
+  VkShaderModule fullscreenShader_ = VK_NULL_HANDLE;   // a full-screen triangle
+  VkShaderModule depthCopyShader_ = VK_NULL_HANDLE;    // MSAA depth sample 0 -> R32F
+  VkDescriptorSetLayout singleSetLayout_ = VK_NULL_HANDLE;  // one combined image sampler
+  VkPipelineLayout singlePipelineLayout_ = VK_NULL_HANDLE;
+  VkSampler nearestSampler_ = VK_NULL_HANDLE;
   std::unordered_map<uint32_t, VkPipeline> pipelines_;
   std::unordered_map<K, VkSampler> samplers_;
   TextureObject* white_ = nullptr;  // bound where no texture is
@@ -197,8 +206,18 @@ class VulkanBackend final : public Backend {
   std::vector<VkImage> images_;
   std::vector<VkSemaphore> presentReady_;  // one per swapchain image
   bool recreate_ = false;
-  Image colour_;  // R8G8B8A8_UNORM, game buffer size, kept in COLOR_ATTACHMENT_OPTIMAL
-  Image depth_;   // depthFormat_, kept in DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+  uint32_t samples_ = 1;  // MSAA samples of the target
+  Image colour_;  // R8G8B8A8_UNORM, game buffer size, kept in COLOR_ATTACHMENT_OPTIMAL; the resolve target with MSAA
+  Image msColour_;  // MSAA only: what the pass draws into, kept in COLOR_ATTACHMENT_OPTIMAL
+  Image depth_;   // depthFormat_ (multisampled with MSAA), kept in DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+  // MSAA depth read-back (createDepthCopy)
+  Image depthCopy_;
+  VkImageView depthSampleView_ = VK_NULL_HANDLE;
+  VkRenderPass depthCopyPass_ = VK_NULL_HANDLE;
+  VkFramebuffer depthCopyFramebuffer_ = VK_NULL_HANDLE;
+  VkDescriptorPool depthCopyPool_ = VK_NULL_HANDLE;
+  VkDescriptorSet depthCopySet_ = VK_NULL_HANDLE;
+  VkPipeline depthCopyPipeline_ = VK_NULL_HANDLE;
   bool targetFresh_ = false;  // needs its first layout change and clear
   VkRenderPass renderPass_ = VK_NULL_HANDLE;
   VkFramebuffer framebuffer_ = VK_NULL_HANDLE;

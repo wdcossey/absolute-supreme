@@ -31,6 +31,18 @@ namespace harness {
 int g_passed = 0;
 int g_failed = 0;
 std::string g_logPath;
+SetOptionFn g_setOption = nullptr;
+QueryFn g_query = nullptr;
+
+bool setOption(const char* key, const char* value) {
+  return g_setOption && g_setOption(key, value) == 0;
+}
+
+std::string query(const char* key) {
+  char out[256] = {};
+  if (!g_query || g_query(key, out, sizeof(out)) != 0) return std::string();
+  return out;
+}
 
 void check(bool ok, const char* format, ...) {
   char text[512];
@@ -103,6 +115,8 @@ bool load(Driver& d) {
   if (!d.lastError) {  // the first srDD_Vulkan builds
     d.lastError = reinterpret_cast<int(__cdecl*)(const char**)>(GetProcAddress(d.module, "srDDVulkanGetLastError"));
   }
+  g_setOption = reinterpret_cast<SetOptionFn>(GetProcAddress(d.module, "srDDSetOption"));
+  g_query = reinterpret_cast<QueryFn>(GetProcAddress(d.module, "srDDQuery"));
   const bool all = d.apiVersion && d.name && d.configure && d.deviceCount && d.deviceName && d.initDevice;
   check(all, "the six srDD exports resolve by undecorated name");
   return all;
@@ -525,6 +539,7 @@ int renderTests(Driver& d, bool fullscreen) {
   colourFrames(device, open, hwnd, "windowed 640x480");
   drawTests(device, open, hwnd);
   textureTests(device, open, hwnd);
+  featureTests(device, open, hwnd);
 
   LARGE_INTEGER t0, t1, freq;
   QueryPerformanceFrequency(&freq);

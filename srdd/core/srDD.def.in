@@ -7,4 +7,6 @@ EXPORTS
   srDDGetDeviceName
   srDDInitDevice
   srDDGetLastStatus
+  srDDSetOption
+  srDDQuery
   srDD@SRDD_NAME@GetLastError=srDDGetLastStatus

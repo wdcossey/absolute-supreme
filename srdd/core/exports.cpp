@@ -7,6 +7,7 @@
 #include <new>
 
 #include "backend.hpp"
+#include "config.hpp"
 #include "core_device.hpp"
 #include "log.hpp"
 #include "srdd.hpp"
@@ -77,6 +78,31 @@ srdd::Device* __cdecl srDDInitDevice(K index) {
 // srDD<name>GetLastError (srDDVulkanGetLastError), its earlier name.
 int __cdecl srDDGetLastStatus(const char** message) {
   return static_cast<int>(srdd::lastStatus(message));
+}
+
+// Not part of the srDD interface either: sets a [Renderer] setting as the ini or a hotkey would
+// (AntiAliasing applies at the next openWindow). 0 = done, 1 = unknown key or bad value (logged).
+int __cdecl srDDSetOption(const char* key, const char* value) {
+  if (!key || !value) return 1;
+  std::string error;
+  if (!srdd::applyConfigValue(srdd::config(), key, value, error)) {
+    VLOG("srDDSetOption: %s", error.c_str());
+    return 1;
+  }
+  VLOG("srDDSetOption(%s = %s): %s", key, value, srdd::describeConfig(srdd::config()).c_str());
+  return 0;
+}
+
+// What the newest device actually uses ("samples", ...), for the harness. Writes a terminated string;
+// 0 = answered, 1 = unknown key or no device.
+int __cdecl srDDQuery(const char* key, char* out, int size) {
+  if (!key || !out || size <= 0) return 1;
+  out[0] = 0;
+  srdd::CoreDevice* device = srdd::CoreDevice::newest();
+  const std::string answer = device ? device->query(key) : std::string();
+  if (answer.empty()) return 1;
+  snprintf(out, static_cast<size_t>(size), "%s", answer.c_str());
+  return 0;
 }
 
 }  // extern "C"

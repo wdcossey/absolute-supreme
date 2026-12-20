@@ -1,0 +1,24 @@
+// Renderer settings: the [Renderer] section of Supreme.ini, changed at run time by the hotkeys and,
+// for the harness, by the srDDSetOption export. Process-wide (sr.dll has one device at a time).
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace srdd {
+
+struct RendererConfig {
+  uint32_t antiAliasing = 8;  // MSAA samples for the frame buffer: 0 (off), 2, 4, 8 (16 if the GPU has it); clamped to the device
+};
+
+// The settings in use. Read from Supreme.ini on first use.
+RendererConfig& config();
+
+// Sets one key (case-insensitive, as in Supreme.ini). False with a message for an unknown key or a bad
+// value; the setting is then left as it was.
+bool applyConfigValue(RendererConfig& config, const std::string& key, const std::string& value, std::string& error);
+
+// One line for the log: "AntiAliasing 8, ...".
+std::string describeConfig(const RendererConfig& config);
+
+}  // namespace srdd

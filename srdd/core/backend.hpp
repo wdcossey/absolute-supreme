@@ -53,12 +53,15 @@ struct BackendCaps {
   char deviceName[256] = "";
   char driverVersion[64] = "";
   bool fillModeNonSolid = false;       // setPolygonMode points / lines
+  uint32_t sampleCounts = 1;           // MSAA sample counts the frame buffer can have, a bit per count (1 | 2 | 4 | 8 ...)
 };
 
 struct WindowParams {
   HWND hwnd = nullptr;
   uint32_t width = 0, height = 0;  // the game's buffer
   bool fullscreen = false;         // the core has made the window a borderless popup over its monitor
+  uint32_t samples = 1;            // MSAA samples (a count in caps().sampleCounts); the read-back and the
+                                   // flip use the resolved image
 };
 
 struct Rect {  // top-left origin, in game buffer pixels, already clamped to the buffer
@@ -141,6 +144,8 @@ class Backend {
   // Accounting for the log
   virtual size_t pipelineCount() const = 0;
   virtual size_t textureCount() const = 0;
+  // For the harness (srDDQuery): what the back end actually set up, e.g. "samples". "" if unknown.
+  virtual std::string query(const std::string& key) const = 0;
 
  protected:
   Diagnostics& diagnostics_;

@@ -1,4 +1,4 @@
-// The SPIR-V of shaders/srdd.vert and srdd.frag, compiled at build time by glslang (CMakeLists.txt).
+// The SPIR-V of vulkan/shaders/*, compiled at build time by glslang (CMakeLists.txt).
 #pragma once
 
 #include <cstddef>
@@ -13,5 +13,7 @@ struct Code {
 
 Code vertex();
 Code fragment();
+Code fullscreen();  // fullscreen.vert
+Code depthCopy();   // depth_copy.frag
 
 }  // namespace srdd::shaders

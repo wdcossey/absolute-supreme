@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "config.hpp"
 #include "log.hpp"
 #include "status.hpp"
 #include "texture_rules.hpp"
@@ -123,7 +124,7 @@ CoreDevice::CoreDevice() : backend_(createBackend(diagnostics_)) {
   nextLive_ = g_live;
   g_live = this;
   ReleaseSRWLockExclusive(&g_liveLock);
-  VLOG("device created");
+  VLOG("device created; settings: %s", describeConfig(config()).c_str());
 }
 
 CoreDevice::~CoreDevice() {
@@ -142,6 +143,15 @@ CoreDevice::~CoreDevice() {
   destroyTextures();
   backend_.reset();
   VLOG("device destroyed");
+}
+
+CoreDevice* CoreDevice::newest() {
+  return g_live;
+}
+
+std::string CoreDevice::query(const std::string& key) const {
+  if (key == "samples") return std::to_string(windowOpen_ ? samples_ : 0);
+  return backend_->query(key);
 }
 
 void CoreDevice::logLiveSummaries() {
@@ -382,6 +392,18 @@ Error CoreDevice::openWindow(const OpenInfo* info, OpenResult* result) {
   params.width = open_.width;
   params.height = open_.height;
   params.fullscreen = fullscreen_;
+  // MSAA: the largest count the device has that is not above the setting.
+  const uint32_t wanted = config().antiAliasing;
+  params.samples = 1;
+  for (uint32_t s = 16; s >= 2; s /= 2) {
+    if (s <= wanted && (backend_->caps().sampleCounts & s)) {
+      params.samples = s;
+      break;
+    }
+  }
+  VLOG("anti-aliasing: %ux requested (AntiAliasing), %s", wanted,
+       params.samples > 1 ? (std::to_string(params.samples) + "x MSAA").c_str() : "off");
+  samples_ = params.samples;
   if (!backend_->openWindow(params)) {
     if (fullscreen_) leaveBorderless();
     return kWindowOpenFailed;

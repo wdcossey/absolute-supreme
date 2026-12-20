@@ -69,6 +69,10 @@ class CoreDevice final : public Device {
 
   // Writes the call counts of every device still alive (at DLL unload, if sr.dll never deleted them).
   static void logLiveSummaries();
+  // The device created last, or nullptr (for the harness exports).
+  static CoreDevice* newest();
+  // srDDQuery: settings in effect (e.g. "samples"), then whatever the back end answers.
+  std::string query(const std::string& key) const;
 
  private:
   // A texture sr.dll knows: Texture::driverHandle (+0x68) points at one.
@@ -117,6 +121,7 @@ class CoreDevice final : public Device {
   bool windowOpen_ = false;
   OpenInfo open_ = {};
   bool fullscreen_ = false;
+  uint32_t samples_ = 1;  // MSAA samples of the open frame buffer
   SavedWindow saved_;
   bool readValid_ = false;
   Readback readback_;

@@ -20,6 +20,7 @@ set(SRDD_DEFINES WIN32_LEAN_AND_MEAN NOMINMAX)
 
 # ---- The shared core: everything that does not depend on the graphics API ----
 add_library(srdd_core STATIC
+  core/config.cpp
   core/core_device.cpp
   core/exports.cpp
   core/log.cpp
@@ -82,7 +83,7 @@ if(SRDD_BACKEND_VULKAN)
   set(CMAKE_COMPILE_WARNING_AS_ERROR ${SRDD_SAVED_WERROR})
 
   set(SRDD_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
-  set(SRDD_SHADERS srdd.vert srdd.frag)
+  set(SRDD_SHADERS srdd.vert srdd.frag fullscreen.vert depth_copy.frag)
   set(SRDD_SHADER_HEADERS)
   set(SRDD_SHADER_SOURCES)
   foreach(shader ${SRDD_SHADERS})
@@ -116,7 +117,7 @@ endif()
 if(SRDD_BUILD_TESTS)
   enable_testing()
   # The harness loads a back end DLL the way sr.dll does; the same tests run against every back end.
-  add_executable(srdd_harness tests/harness.cpp tests/render_tests.cpp)
+  add_executable(srdd_harness tests/harness.cpp tests/render_tests.cpp tests/feature_tests.cpp)
   target_include_directories(srdd_harness PRIVATE include tests)
   target_compile_definitions(srdd_harness PRIVATE ${SRDD_DEFINES})
   target_compile_options(srdd_harness PRIVATE ${SRDD_WARNINGS})

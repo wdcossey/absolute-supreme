@@ -40,6 +40,11 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 - **Rendering goes to an off-screen RGBA8 + depth image the size of the game's buffer**, which
   `flipFrame` scales (linear) into the swapchain. So the buffer can differ from the window, and
   `bufferOp` reads colour and depth straight from it.
+- **MSAA** (`AntiAliasing`, default 8x as on the dxwrapper path, clamped to what the GPU offers): the
+  frame buffer is multisampled and resolved into the RGBA8 image every time the render pass ends, so the
+  flip and `bufferOp` colour reads use the resolved picture. Depth reads under MSAA return sample 0 of
+  each pixel (a full-screen pass copies it to an R32F image; a multisampled image cannot be copied to a
+  buffer). The sample count is chosen at `openWindow`.
 - **Geometry** (`setVertexArrayInfo`, `drawElements`, `drawArrays`): the client arrays are converted
   into one 40-byte vertex format in a per-frame ring buffer during the call (float or byte colours,
   stride-0 constants, specular with the fog factor, two UV sets; positions are always read, as DX7 does).

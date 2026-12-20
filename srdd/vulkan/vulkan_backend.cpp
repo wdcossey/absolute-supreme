@@ -60,6 +60,12 @@ std::unique_ptr<Backend> createBackend(Diagnostics& diagnostics) {
   return std::make_unique<VulkanBackend>(diagnostics);
 }
 
+std::string VulkanBackend::query(const std::string& key) const {
+  if (key == "sampleCounts") return std::to_string(caps_.sampleCounts);
+  if (key == "depthReadback") return samples_ > 1 ? (depthCopyPipeline_ ? "msaa-copy" : "none") : "direct";
+  return std::string();
+}
+
 void VulkanBackend::vkError(const char* what, VkResult result) {
   if (result == VK_ERROR_DEVICE_LOST) deviceLost_ = true;
   if (++vkErrors_ <= kMaxLoggedVkErrors) {
@@ -299,6 +305,12 @@ bool VulkanBackend::createDevice() {
   snprintf(caps_.deviceName, sizeof(caps_.deviceName), "%s", properties_.deviceName);
   driverVersionString(properties_, caps_.driverVersion, sizeof(caps_.driverVersion));
   caps_.fillModeNonSolid = fillModeNonSolid_;
+  caps_.sampleCounts = properties_.limits.framebufferColorSampleCounts & properties_.limits.framebufferDepthSampleCounts;
+  {
+    VkFormatProperties fp = {};
+    vkGetPhysicalDeviceFormatProperties(physical_, depthFormat_, &fp);
+    depthSampled_ = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
+  }
   return true;
 }
 
@@ -367,6 +379,29 @@ bool VulkanBackend::createDeviceObjects() {
     VLOG("ERROR: could not create the pipeline layout");
     return false;
   }
+  // One combined image sampler, for the MSAA depth copy (and the overlay font).
+  VkDescriptorSetLayoutBinding single = {};
+  single.binding = 0;
+  single.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  single.descriptorCount = 1;
+  single.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+  VkDescriptorSetLayoutCreateInfo sli = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+  sli.bindingCount = 1;
+  sli.pBindings = &single;
+  VkPipelineLayoutCreateInfo spli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+  spli.setLayoutCount = 1;
+  spli.pSetLayouts = &singleSetLayout_;
+  VkSamplerCreateInfo nearest = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+  nearest.magFilter = nearest.minFilter = VK_FILTER_NEAREST;
+  nearest.addressModeU = nearest.addressModeV = nearest.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  if (!module(shaders::fullscreen(), fullscreenShader_) || !module(shaders::depthCopy(), depthCopyShader_) ||
+      vkCreateDescriptorSetLayout(device_, &sli, nullptr, &singleSetLayout_) != VK_SUCCESS ||
+      vkCreatePipelineLayout(device_, &spli, nullptr, &singlePipelineLayout_) != VK_SUCCESS ||
+      vkCreateSampler(device_, &nearest, nullptr, &nearestSampler_) != VK_SUCCESS) {
+    setStatus(kStatusFailed, "could not create the helper pipelines");
+    VLOG("ERROR: could not create the helper shaders, layouts or sampler");
+    return false;
+  }
   if (!createDefaultTexture()) {
     setStatus(kStatusFailed, "could not create the default texture");
     VLOG("ERROR: could not create the default texture");
@@ -393,6 +428,15 @@ void VulkanBackend::destroyDeviceObjects() {
   if (pipelineCache_) vkDestroyPipelineCache(device_, pipelineCache_, nullptr);
   if (pipelineLayout_) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
   if (setLayout_) vkDestroyDescriptorSetLayout(device_, setLayout_, nullptr);
+  if (nearestSampler_) vkDestroySampler(device_, nearestSampler_, nullptr);
+  if (singlePipelineLayout_) vkDestroyPipelineLayout(device_, singlePipelineLayout_, nullptr);
+  if (singleSetLayout_) vkDestroyDescriptorSetLayout(device_, singleSetLayout_, nullptr);
+  if (fullscreenShader_) vkDestroyShaderModule(device_, fullscreenShader_, nullptr);
+  if (depthCopyShader_) vkDestroyShaderModule(device_, depthCopyShader_, nullptr);
+  nearestSampler_ = VK_NULL_HANDLE;
+  singlePipelineLayout_ = VK_NULL_HANDLE;
+  singleSetLayout_ = VK_NULL_HANDLE;
+  fullscreenShader_ = depthCopyShader_ = VK_NULL_HANDLE;
   if (vertexShader_) vkDestroyShaderModule(device_, vertexShader_, nullptr);
   if (fragmentShader_) vkDestroyShaderModule(device_, fragmentShader_, nullptr);
   pipelineCache_ = VK_NULL_HANDLE;
@@ -446,6 +490,7 @@ bool VulkanBackend::openWindow(const WindowParams& params) {
   height_ = params.height;
   fullscreen_ = params.fullscreen;
   windowGoneLogged_ = false;
+  samples_ = std::max<uint32_t>(params.samples, 1);
   if (!createTarget() || !createSwapchain()) {
     destroyTarget();
     destroySwapchain();
@@ -585,20 +630,31 @@ void VulkanBackend::destroySwapchain() {
 
 bool VulkanBackend::createTarget() {
   const uint32_t w = width_, h = height_;
-  if (!createImage(w, h, 1, VK_FORMAT_R8G8B8A8_UNORM,
-                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                       VK_IMAGE_USAGE_SAMPLED_BIT,
-                   VK_IMAGE_ASPECT_COLOR_BIT, colour_) ||
-      !createImage(w, h, 1, depthFormat_,
-                   VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                   depthAspects(depthFormat_), depth_)) {
+  const bool ms = samples_ > 1;
+  const auto sampleBits = static_cast<VkSampleCountFlagBits>(samples_);
+  // colour_ is always the single-sample image the flip and the read-back use. With MSAA the pass draws
+  // into msColour_ and resolves into colour_ each time it ends.
+  bool ok = createImage(w, h, 1, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                            VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT, colour_);
+  if (ok && ms) {
+    ok = createImage(w, h, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                     VK_IMAGE_ASPECT_COLOR_BIT, msColour_, sampleBits);
+  }
+  if (ok) {
+    VkImageUsageFlags depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    depthUsage |= ms ? (depthSampled_ ? VK_IMAGE_USAGE_SAMPLED_BIT : 0) : VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ok = createImage(w, h, 1, depthFormat_, depthUsage, depthAspects(depthFormat_), depth_, sampleBits);
+  }
+  if (!ok) {
     setStatus(kStatusFailed, "could not create the %ux%u frame buffer", w, h);
-    VLOG("ERROR: could not create the %ux%u off-screen target", w, h);
+    VLOG("ERROR: could not create the %ux%u off-screen target (%ux)", w, h, samples_);
     return false;
   }
-  VkAttachmentDescription attachments[2] = {};
+  VkAttachmentDescription attachments[3] = {};
   attachments[0].format = VK_FORMAT_R8G8B8A8_UNORM;
-  attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
+  attachments[0].samples = sampleBits;
   attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
   attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
   attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
@@ -611,12 +667,17 @@ bool VulkanBackend::createTarget() {
   attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
   attachments[1].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
   attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  attachments[2] = attachments[0];  // the resolve target (MSAA only): written whole at the end of the pass
+  attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
+  attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
   VkAttachmentReference colourRef = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
   VkAttachmentReference depthRef = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+  VkAttachmentReference resolveRef = {2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
   VkSubpassDescription subpass = {};
   subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
   subpass.colorAttachmentCount = 1;
   subpass.pColorAttachments = &colourRef;
+  subpass.pResolveAttachments = ms ? &resolveRef : nullptr;
   subpass.pDepthStencilAttachment = &depthRef;
   // The pass is begun and ended many times a frame (around read-backs, uploads, the final blit):
   // order it against the previous instance and against transfers on both sides.
@@ -629,18 +690,18 @@ bool VulkanBackend::createTarget() {
   VkSubpassDependency deps[2] = {};
   deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
   deps[0].dstSubpass = 0;
-  deps[0].srcStageMask = attachmentStages | VK_PIPELINE_STAGE_TRANSFER_BIT;
+  deps[0].srcStageMask = attachmentStages | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
   deps[0].dstStageMask = attachmentStages;
   deps[0].srcAccessMask = attachmentAccess | VK_ACCESS_TRANSFER_WRITE_BIT;
   deps[0].dstAccessMask = attachmentAccess;
   deps[1].srcSubpass = 0;
   deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
   deps[1].srcStageMask = attachmentStages;
-  deps[1].dstStageMask = attachmentStages | VK_PIPELINE_STAGE_TRANSFER_BIT;
+  deps[1].dstStageMask = attachmentStages | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
   deps[1].srcAccessMask = attachmentAccess;
-  deps[1].dstAccessMask = attachmentAccess | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+  deps[1].dstAccessMask = attachmentAccess | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
   VkRenderPassCreateInfo rp = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-  rp.attachmentCount = 2;
+  rp.attachmentCount = ms ? 3 : 2;
   rp.pAttachments = attachments;
   rp.subpassCount = 1;
   rp.pSubpasses = &subpass;
@@ -652,10 +713,10 @@ bool VulkanBackend::createTarget() {
     vkError("vkCreateRenderPass", r);
     return false;
   }
-  VkImageView views[2] = {colour_.view, depth_.view};
+  VkImageView views[3] = {ms ? msColour_.view : colour_.view, depth_.view, colour_.view};
   VkFramebufferCreateInfo fb = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
   fb.renderPass = renderPass_;
-  fb.attachmentCount = 2;
+  fb.attachmentCount = ms ? 3 : 2;
   fb.pAttachments = views;
   fb.width = w;
   fb.height = h;
@@ -665,19 +726,181 @@ bool VulkanBackend::createTarget() {
     vkError("vkCreateFramebuffer", r);
     return false;
   }
+  if (ms && depthSampled_ && !createDepthCopy()) {
+    VLOG("WARNING: MSAA depth read-back unavailable (bufferOp depth reads return the far plane)");
+    destroyDepthCopy();
+  }
   targetFresh_ = true;
-  VLOG("frame buffer %ux%u (RGBA8 + depth), drawn off-screen and scaled to the window at each flip", w, h);
+  if (ms) {
+    VLOG("frame buffer %ux%u (RGBA8 + depth, %ux MSAA resolved to RGBA8), drawn off-screen and scaled to the window at each flip",
+         w, h, samples_);
+  } else {
+    VLOG("frame buffer %ux%u (RGBA8 + depth), drawn off-screen and scaled to the window at each flip", w, h);
+  }
   return true;
+}
+
+// MSAA depth read-back: a depth image with several samples cannot be copied to a buffer, so a full-screen
+// pass writes sample 0 of each pixel into a single-sample R32F image, which is copied instead.
+bool VulkanBackend::createDepthCopy() {
+  const uint32_t w = width_, h = height_;
+  if (!createImage(w, h, 1, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                   VK_IMAGE_ASPECT_COLOR_BIT, depthCopy_)) {
+    return false;
+  }
+  VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  vi.image = depth_.image;
+  vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  vi.format = depthFormat_;
+  vi.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};  // sampling reads one aspect
+  if (vkCreateImageView(device_, &vi, nullptr, &depthSampleView_) != VK_SUCCESS) {
+    depthSampleView_ = VK_NULL_HANDLE;
+    return false;
+  }
+  VkAttachmentDescription a = {};
+  a.format = VK_FORMAT_R32_SFLOAT;
+  a.samples = VK_SAMPLE_COUNT_1_BIT;
+  a.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+  a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  a.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+  a.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  a.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  a.finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+  VkAttachmentReference ref = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+  VkSubpassDescription subpass = {};
+  subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+  subpass.colorAttachmentCount = 1;
+  subpass.pColorAttachments = &ref;
+  VkSubpassDependency deps[2] = {};
+  deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+  deps[0].dstSubpass = 0;
+  deps[0].srcStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+  deps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  deps[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+  deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  deps[1].srcSubpass = 0;
+  deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+  deps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  deps[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+  deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  deps[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+  VkRenderPassCreateInfo rp = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+  rp.attachmentCount = 1;
+  rp.pAttachments = &a;
+  rp.subpassCount = 1;
+  rp.pSubpasses = &subpass;
+  rp.dependencyCount = 2;
+  rp.pDependencies = deps;
+  if (vkCreateRenderPass(device_, &rp, nullptr, &depthCopyPass_) != VK_SUCCESS) {
+    depthCopyPass_ = VK_NULL_HANDLE;
+    return false;
+  }
+  VkFramebufferCreateInfo fb = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+  fb.renderPass = depthCopyPass_;
+  fb.attachmentCount = 1;
+  fb.pAttachments = &depthCopy_.view;
+  fb.width = w;
+  fb.height = h;
+  fb.layers = 1;
+  if (vkCreateFramebuffer(device_, &fb, nullptr, &depthCopyFramebuffer_) != VK_SUCCESS) {
+    depthCopyFramebuffer_ = VK_NULL_HANDLE;
+    return false;
+  }
+  VkDescriptorPoolSize size = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
+  VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+  pi.maxSets = 1;
+  pi.poolSizeCount = 1;
+  pi.pPoolSizes = &size;
+  if (vkCreateDescriptorPool(device_, &pi, nullptr, &depthCopyPool_) != VK_SUCCESS) {
+    depthCopyPool_ = VK_NULL_HANDLE;
+    return false;
+  }
+  VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+  ai.descriptorPool = depthCopyPool_;
+  ai.descriptorSetCount = 1;
+  ai.pSetLayouts = &singleSetLayout_;
+  if (vkAllocateDescriptorSets(device_, &ai, &depthCopySet_) != VK_SUCCESS) return false;
+  VkDescriptorImageInfo image = {nearestSampler_, depthSampleView_, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+  VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+  write.dstSet = depthCopySet_;
+  write.descriptorCount = 1;
+  write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  write.pImageInfo = &image;
+  vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+
+  VkPipelineShaderStageCreateInfo stages[2] = {};
+  stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+  stages[0].module = fullscreenShader_;
+  stages[0].pName = "main";
+  stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+  stages[1].module = depthCopyShader_;
+  stages[1].pName = "main";
+  VkPipelineVertexInputStateCreateInfo input = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+  VkPipelineInputAssemblyStateCreateInfo assembly = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+  assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+  const VkViewport viewport = {0, 0, static_cast<float>(w), static_cast<float>(h), 0, 1};
+  const VkRect2D scissor = {{0, 0}, {w, h}};
+  VkPipelineViewportStateCreateInfo viewportState = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+  viewportState.viewportCount = 1;
+  viewportState.pViewports = &viewport;
+  viewportState.scissorCount = 1;
+  viewportState.pScissors = &scissor;
+  VkPipelineRasterizationStateCreateInfo raster = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+  raster.polygonMode = VK_POLYGON_MODE_FILL;
+  raster.cullMode = VK_CULL_MODE_NONE;
+  raster.lineWidth = 1.0f;
+  VkPipelineMultisampleStateCreateInfo multisample = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+  multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+  VkPipelineColorBlendAttachmentState blend = {};
+  blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+  VkPipelineColorBlendStateCreateInfo blendState = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+  blendState.attachmentCount = 1;
+  blendState.pAttachments = &blend;
+  VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+  ci.stageCount = 2;
+  ci.pStages = stages;
+  ci.pVertexInputState = &input;
+  ci.pInputAssemblyState = &assembly;
+  ci.pViewportState = &viewportState;
+  ci.pRasterizationState = &raster;
+  ci.pMultisampleState = &multisample;
+  ci.pColorBlendState = &blendState;
+  ci.layout = singlePipelineLayout_;
+  ci.renderPass = depthCopyPass_;
+  if (vkCreateGraphicsPipelines(device_, pipelineCache_, 1, &ci, nullptr, &depthCopyPipeline_) != VK_SUCCESS) {
+    depthCopyPipeline_ = VK_NULL_HANDLE;
+    return false;
+  }
+  return true;
+}
+
+void VulkanBackend::destroyDepthCopy() {
+  if (!device_) return;
+  if (depthCopyPipeline_) vkDestroyPipeline(device_, depthCopyPipeline_, nullptr);
+  if (depthCopyPool_) vkDestroyDescriptorPool(device_, depthCopyPool_, nullptr);
+  if (depthCopyFramebuffer_) vkDestroyFramebuffer(device_, depthCopyFramebuffer_, nullptr);
+  if (depthCopyPass_) vkDestroyRenderPass(device_, depthCopyPass_, nullptr);
+  if (depthSampleView_) vkDestroyImageView(device_, depthSampleView_, nullptr);
+  depthCopyPipeline_ = VK_NULL_HANDLE;
+  depthCopyPool_ = VK_NULL_HANDLE;
+  depthCopySet_ = VK_NULL_HANDLE;
+  depthCopyFramebuffer_ = VK_NULL_HANDLE;
+  depthCopyPass_ = VK_NULL_HANDLE;
+  depthSampleView_ = VK_NULL_HANDLE;
+  destroyImage(depthCopy_);
 }
 
 void VulkanBackend::destroyTarget() {
   if (!device_) return;
   destroyPipelines();  // they were made for this render pass
+  destroyDepthCopy();
   if (framebuffer_) vkDestroyFramebuffer(device_, framebuffer_, nullptr);
   if (renderPass_) vkDestroyRenderPass(device_, renderPass_, nullptr);
   framebuffer_ = VK_NULL_HANDLE;
   renderPass_ = VK_NULL_HANDLE;
   destroyImage(colour_);
+  destroyImage(msColour_);
   destroyImage(depth_);
   targetFresh_ = false;
 }
@@ -758,7 +981,7 @@ void VulkanBackend::destroyBuffer(Buffer& b) {
 }
 
 bool VulkanBackend::createImage(uint32_t width, uint32_t height, uint32_t levels, VkFormat format, VkImageUsageFlags usage,
-                               VkImageAspectFlags aspect, Image& out) {
+                                VkImageAspectFlags aspect, Image& out, VkSampleCountFlagBits samples) {
   out = Image();
   VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
   ii.imageType = VK_IMAGE_TYPE_2D;
@@ -766,7 +989,7 @@ bool VulkanBackend::createImage(uint32_t width, uint32_t height, uint32_t levels
   ii.extent = {width, height, 1};
   ii.mipLevels = levels;
   ii.arrayLayers = 1;
-  ii.samples = VK_SAMPLE_COUNT_1_BIT;
+  ii.samples = samples;
   ii.tiling = VK_IMAGE_TILING_OPTIMAL;
   ii.usage = usage;
   ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -892,6 +1115,14 @@ bool VulkanBackend::beginRecording() {
     black.float32[3] = 1.0f;
     const VkImageSubresourceRange colourRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdClearColorImage(f.cmd, colour_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &colourRange);
+    if (msColour_.image) {
+      imageBarrier(f.cmd, msColour_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+                   VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+      vkCmdClearColorImage(f.cmd, msColour_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &colourRange);
+      imageBarrier(f.cmd, msColour_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    }
     const VkClearDepthStencilValue farthest = {1.0f, 0};
     const VkImageSubresourceRange depthRange = {depthAspect, 0, 1, 0, 1};
     vkCmdClearDepthStencilImage(f.cmd, depth_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farthest, 1, &depthRange);
@@ -1168,8 +1399,26 @@ bool VulkanBackend::readBack(Readback& out) {
   imageBarrier(cmd, colour_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-  imageBarrier(cmd, depth_.image, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-               depthAccess, VK_ACCESS_TRANSFER_READ_BIT, depthStages, VK_PIPELINE_STAGE_TRANSFER_BIT, depthAspect);
+  const bool ms = samples_ > 1;
+  if (!ms) {
+    imageBarrier(cmd, depth_.image, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 depthAccess, VK_ACCESS_TRANSFER_READ_BIT, depthStages, VK_PIPELINE_STAGE_TRANSFER_BIT, depthAspect);
+  } else if (depthCopyPipeline_) {
+    // Sample 0 of the MSAA depth into depthCopy_ (R32F), left in TRANSFER_SRC by the pass.
+    imageBarrier(cmd, depth_.image, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                 depthAccess, VK_ACCESS_SHADER_READ_BIT, depthStages, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, depthAspect);
+    VkRenderPassBeginInfo bi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    bi.renderPass = depthCopyPass_;
+    bi.framebuffer = depthCopyFramebuffer_;
+    bi.renderArea = {{0, 0}, {width_, height_}};
+    vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, depthCopyPipeline_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, singlePipelineLayout_, 0, 1, &depthCopySet_, 0, nullptr);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+    vkCmdEndRenderPass(cmd);
+    imageBarrier(cmd, depth_.image, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                 VK_ACCESS_SHADER_READ_BIT, depthAccess, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, depthStages, depthAspect);
+  }
   VkBufferImageCopy copies[2] = {};
   copies[0].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
   copies[0].imageExtent = {width_, height_, 1};
@@ -1177,12 +1426,19 @@ bool VulkanBackend::readBack(Readback& out) {
   copies[1].bufferOffset = pixels * 4;
   copies[1].imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
   vkCmdCopyImageToBuffer(cmd, colour_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_.buffer, 1, &copies[0]);
-  vkCmdCopyImageToBuffer(cmd, depth_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_.buffer, 1, &copies[1]);
+  if (!ms) {
+    vkCmdCopyImageToBuffer(cmd, depth_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_.buffer, 1, &copies[1]);
+  } else if (depthCopyPipeline_) {
+    copies[1].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vkCmdCopyImageToBuffer(cmd, depthCopy_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_.buffer, 1, &copies[1]);
+  }
   imageBarrier(cmd, colour_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
-  imageBarrier(cmd, depth_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-               VK_ACCESS_TRANSFER_READ_BIT, depthAccess, VK_PIPELINE_STAGE_TRANSFER_BIT, depthStages, depthAspect);
+  if (!ms) {
+    imageBarrier(cmd, depth_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                 VK_ACCESS_TRANSFER_READ_BIT, depthAccess, VK_PIPELINE_STAGE_TRANSFER_BIT, depthStages, depthAspect);
+  }
   VkBufferMemoryBarrier host = {VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
   host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
   host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -1202,6 +1458,17 @@ bool VulkanBackend::readBack(Readback& out) {
   }
   out.colour = readback_.mapped;
   out.depth = readback_.mapped + pixels * 4;
+  if (ms) {
+    // The copy pass wrote floats; without it (no sampled depth) report the far plane.
+    if (!depthCopyPipeline_) {
+      const float farPlane = 1.0f;
+      for (VkDeviceSize i = 0; i < pixels; ++i) memcpy(readback_.mapped + (pixels + i) * 4, &farPlane, 4);
+    }
+    out.colour = readback_.mapped;
+    out.depth = readback_.mapped + pixels * 4;
+    out.depthFormat = Readback::kFloat32;
+    return true;
+  }
   out.depthFormat = depthFormat_ == VK_FORMAT_D32_SFLOAT ? Readback::kFloat32
                     : depthFormat_ == VK_FORMAT_D16_UNORM ? Readback::kUnorm16
                                                           : Readback::kUnorm24;
