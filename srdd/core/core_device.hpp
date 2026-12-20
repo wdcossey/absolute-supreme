@@ -100,6 +100,7 @@ class CoreDevice final : public Device {
   void destroyTextures();
 
   bool drawState(K primitive, DrawState& out);
+  PresentMode presentMode() const;  // from VSync and the game's swap interval
   bool readBack();
 
   CoreTexture* lookup(Texture* texture);  // the handle at +0x68, or nullptr (also for a stale one)

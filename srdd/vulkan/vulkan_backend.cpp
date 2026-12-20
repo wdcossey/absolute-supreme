@@ -40,6 +40,16 @@ bool hasExtension(const std::vector<VkExtensionProperties>& list, const char* na
   return false;
 }
 
+const char* presentModeName(VkPresentModeKHR m) {
+  switch (m) {
+    case VK_PRESENT_MODE_IMMEDIATE_KHR: return "immediate";
+    case VK_PRESENT_MODE_MAILBOX_KHR: return "mailbox";
+    case VK_PRESENT_MODE_FIFO_KHR: return "fifo";
+    case VK_PRESENT_MODE_FIFO_RELAXED_KHR: return "fifo-relaxed";
+    default: return "other";
+  }
+}
+
 const char* formatName(VkFormat f) {
   switch (f) {
     case VK_FORMAT_B8G8R8A8_UNORM: return "B8G8R8A8_UNORM";
@@ -62,6 +72,7 @@ std::unique_ptr<Backend> createBackend(Diagnostics& diagnostics) {
 
 std::string VulkanBackend::query(const std::string& key) const {
   if (key == "sampleCounts") return std::to_string(caps_.sampleCounts);
+  if (key == "present") return swapchain_ ? presentModeName(presentMode_) : "none";
   if (key == "maxAnisotropy") return std::to_string(static_cast<int>(caps_.maxAnisotropy));
   if (key == "lastSampler") return lastSampler_ ? *lastSampler_ : std::string();
   if (key == "depthReadback") return samples_ > 1 ? (depthCopyPipeline_ ? "msaa-copy" : "none") : "direct";
@@ -498,6 +509,7 @@ bool VulkanBackend::openWindow(const WindowParams& params) {
   fullscreen_ = params.fullscreen;
   windowGoneLogged_ = false;
   samples_ = std::max<uint32_t>(params.samples, 1);
+  wantedMode_ = params.present;
   if (!createTarget() || !createSwapchain()) {
     destroyTarget();
     destroySwapchain();
@@ -592,7 +604,7 @@ bool VulkanBackend::createSwapchain() {
   ci.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
                                                                                         : caps.currentTransform;
   ci.compositeAlpha = alpha;
-  ci.presentMode = VK_PRESENT_MODE_FIFO_KHR;  // always available; vsync (see update())
+  ci.presentMode = chooseMode();
   ci.clipped = VK_TRUE;
   ci.oldSwapchain = swapchain_;
   VkSwapchainKHR created = VK_NULL_HANDLE;
@@ -616,9 +628,9 @@ bool VulkanBackend::createSwapchain() {
     VkSemaphoreCreateInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     vkCreateSemaphore(device_, &si, nullptr, &s);
   }
-  VLOG("swapchain %ux%u, %u images, %s, FIFO%s (game buffer %lux%lu%s)", extent_.width, extent_.height,
-       count, formatName(format_), blitToSwapchain_ ? "" : ", NO BLIT SUPPORT: frames are not shown", width_, height_,
-       fullscreen_ ? ", fullscreen" : ", windowed");
+  VLOG("swapchain %ux%u, %u images, %s, %s%s (game buffer %lux%lu%s)", extent_.width, extent_.height, count,
+       formatName(format_), presentModeName(presentMode_), blitToSwapchain_ ? "" : ", NO BLIT SUPPORT: frames are not shown",
+       width_, height_, fullscreen_ ? ", fullscreen" : ", windowed");
   return true;
 }
 
@@ -1358,6 +1370,30 @@ void VulkanBackend::presentImage() {
 
 void VulkanBackend::beginFrame() {
   if (windowOpen_) beginRecording();
+}
+
+void VulkanBackend::setPresentMode(PresentMode mode) {
+  if (mode == wantedMode_) return;
+  wantedMode_ = mode;
+  if (swapchain_) recreate_ = true;  // rebuilt at the next present
+}
+
+// The Vulkan mode for wantedMode_, with fallbacks: IMMEDIATE -> MAILBOX -> FIFO, MAILBOX -> FIFO.
+// FIFO is always there.
+VkPresentModeKHR VulkanBackend::chooseMode() {
+  uint32_t count = 0;
+  vkGetPhysicalDeviceSurfacePresentModesKHR(physical_, surface_, &count, nullptr);
+  std::vector<VkPresentModeKHR> modes(count);
+  if (count) vkGetPhysicalDeviceSurfacePresentModesKHR(physical_, surface_, &count, modes.data());
+  modes.resize(count);
+  auto has = [&](VkPresentModeKHR m) { return std::find(modes.begin(), modes.end(), m) != modes.end(); };
+  std::vector<VkPresentModeKHR> order;
+  if (wantedMode_ == PresentMode::Immediate) order = {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR};
+  if (wantedMode_ == PresentMode::Mailbox) order = {VK_PRESENT_MODE_MAILBOX_KHR};
+  for (VkPresentModeKHR m : order) {
+    if (has(m)) return presentMode_ = m;
+  }
+  return presentMode_ = VK_PRESENT_MODE_FIFO_KHR;
 }
 
 bool VulkanBackend::present(const Scissor* dst, const Scissor* src, K count) {

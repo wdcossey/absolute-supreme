@@ -175,6 +175,38 @@ void anisotropyTests(Device* device, const OpenInfo& open, HWND hwnd) {
   check(refused, "AnisotropicFiltering 17 / -1 are refused");
 }
 
+// VSync: the present mode follows the setting from the next flip (with fallbacks), and on (FIFO) is the
+// default. The harness window is small and windowed, so IMMEDIATE and MAILBOX are usually offered.
+void vsyncTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  Painter p(device, open, hwnd);
+  auto modeAfter = [&](const char* value) {
+    const bool set = setOption("VSync", value);
+    p.begin(0, 0, 0);
+    p.end();
+    device->flipFrame(nullptr, nullptr, 0);
+    return set ? query("present") : std::string("refused");
+  };
+  const std::string on = modeAfter("on");
+  check(on == "fifo", "VSync on: %s", on.c_str());
+  const std::string mailbox = modeAfter("mailbox");
+  check(mailbox == "mailbox" || mailbox == "fifo", "VSync mailbox: %s (fifo if the GPU has no mailbox)", mailbox.c_str());
+  const std::string off = modeAfter("off");
+  check(off == "immediate" || off == "mailbox" || off == "fifo", "VSync off: %s (immediate, else mailbox, else fifo)", off.c_str());
+  // "game": the game's swap interval (Supreme asks for 0, so no vsync).
+  Update update = {};
+  update.changed = 2;
+  update.swapInterval = 1;
+  device->update(&update);
+  const std::string gameOne = modeAfter("game");
+  update.swapInterval = 0;
+  device->update(&update);
+  const std::string gameZero = modeAfter("game");
+  check(gameOne == "fifo" && gameZero == off, "VSync game: interval 1 -> %s, interval 0 -> %s", gameOne.c_str(), gameZero.c_str());
+  const bool refused = !setOption("VSync", "sometimes");
+  const std::string back = modeAfter("on");
+  check(refused && back == "fifo", "VSync sometimes is refused; back on: %s", back.c_str());
+}
+
 }  // namespace
 
 void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
@@ -185,6 +217,7 @@ void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
   }
   msaaTests(device, open, hwnd);
   anisotropyTests(device, open, hwnd);
+  vsyncTests(device, open, hwnd);
 }
 
 }  // namespace harness

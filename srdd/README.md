@@ -35,7 +35,7 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 - `getWindowList`: common resolutions, every mode the desktop lists and the current desktop mode, each at
   16 and 32 bpp (the game matches width, height *and* depth from `rd_config.txt`). Any of them works,
   because the display mode is never changed.
-- `openWindow`: a FIFO (vsync) swapchain. Windowed uses the window as it is; fullscreen turns the
+- `openWindow`: a swapchain presenting as `VSync` says (default on, FIFO). Windowed uses the window as it is; fullscreen turns the
   game's window into a borderless window over its monitor, and `closeWindow` restores it.
 - **Rendering goes to an off-screen RGBA8 + depth image the size of the game's buffer**, which
   `flipFrame` scales (linear) into the swapchain. So the buffer can differ from the window, and
@@ -48,6 +48,10 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 - **Anisotropic filtering** (`AnisotropicFiltering`, default 16x as on the dxwrapper path, clamped to the
   device): on every sampler whose minification filter the game set to linear; nearest-filtered textures
   and the game's mag/min/mip and wrap modes are left as they are. Samplers are cached by mode and level.
+- **VSync** (`VSync`: `on` FIFO, the default; `mailbox`, no tearing and not capped; `off` IMMEDIATE, may
+  tear; `game`, the game's swap interval). The game asks for swap interval 0 (uncapped) before it opens
+  its window, which is why the setting decides. A missing mode falls back (IMMEDIATE to MAILBOX to
+  FIFO); a change takes effect at the next flip by rebuilding the swapchain.
 - **Geometry** (`setVertexArrayInfo`, `drawElements`, `drawArrays`): the client arrays are converted
   into one 40-byte vertex format in a per-frame ring buffer during the call (float or byte colours,
   stride-0 constants, specular with the fog factor, two UV sets; positions are always read, as DX7 does).
@@ -99,8 +103,8 @@ What to look for on a first run:
 - `srDD_Vulkan.log`: the summary lines (draws, triangles, textures uploaded, pipelines) and any `ERROR`.
 
 Known limits:
-- Always vsync (FIFO); the game's request for swap interval 0 is logged and ignored. Gamma and
-  anti-aliasing requests from `update` are ignored too.
+- Gamma and anti-aliasing requests from `update` are ignored (anti-aliasing is the driver's own
+  `AntiAliasing` setting).
 - `bufferOp` writes and fills are no-ops (reads work); the game only uses the lock around level loads.
 - No Vulkan validation layer run yet (no SDK on the development machine); tested on one NVIDIA GPU.
 

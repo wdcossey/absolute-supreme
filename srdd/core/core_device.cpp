@@ -145,6 +145,15 @@ CoreDevice::~CoreDevice() {
   VLOG("device destroyed");
 }
 
+PresentMode CoreDevice::presentMode() const {
+  switch (config().vsync) {
+    case VSync::Off: return PresentMode::Immediate;
+    case VSync::Mailbox: return PresentMode::Mailbox;
+    case VSync::Game: return swapInterval_ == 0 ? PresentMode::Immediate : PresentMode::Fifo;
+    default: return PresentMode::Fifo;
+  }
+}
+
 CoreDevice* CoreDevice::newest() {
   return g_live;
 }
@@ -404,6 +413,7 @@ Error CoreDevice::openWindow(const OpenInfo* info, OpenResult* result) {
   VLOG("anti-aliasing: %ux requested (AntiAliasing), %s", wanted,
        params.samples > 1 ? (std::to_string(params.samples) + "x MSAA").c_str() : "off");
   samples_ = params.samples;
+  params.present = presentMode();
   if (!backend_->openWindow(params)) {
     if (fullscreen_) leaveBorderless();
     return kWindowOpenFailed;
@@ -451,6 +461,7 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
          src->y0, src->x1, src->y1);
   }
   if (!windowOpen_) return;
+  backend_->setPresentMode(presentMode());
   if (backend_->present(dst, src, count)) {
     ++framesPresented_;
   } else {
@@ -894,9 +905,13 @@ void CoreDevice::update(const Update* u) {
   trace(16, "changed 0x%lx, swap interval %lu, gamma %.2f %.2f %.2f, anti-alias %lu", u->changed, u->swapInterval,
         u->gamma[0], u->gamma[1], u->gamma[2], u->antiAlias);
   if ((u->changed & 2) && u->swapInterval != swapInterval_) {
+    // The game asks for 0 (uncapped) before it opens its window; VSync decides whether that is honoured.
     swapInterval_ = u->swapInterval;
-    diagnostics_.warn("swap interval", "swap interval %lu requested; this driver always presents with FIFO (vsync) for now",
-                      swapInterval_);
+    diagnostics_.warn("swap interval", "swap interval %lu requested; VSync = %s, so frames are presented %s", swapInterval_,
+                      vsyncName(config().vsync),
+                      config().vsync == VSync::Game ? (swapInterval_ ? "with vsync" : "without vsync")
+                      : config().vsync == VSync::On ? "with vsync (FIFO)"
+                                                    : "without vsync");
   }
 }
 

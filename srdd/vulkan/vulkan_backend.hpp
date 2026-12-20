@@ -46,6 +46,7 @@ class VulkanBackend final : public Backend {
   void closeWindow() override;
   void beginFrame() override;
   bool present(const Scissor* dst, const Scissor* src, K count) override;
+  void setPresentMode(PresentMode mode) override;
   void clear(const Rect& rect, const float* rgba, const float* depth) override;
   bool beginDraw(const DrawState& state, uint32_t vertices, uint32_t indices, DrawBuffers& out) override;
   void endDraw() override;
@@ -115,6 +116,7 @@ class VulkanBackend final : public Backend {
 
   // Swapchain and the off-screen target
   bool createSwapchain();
+  VkPresentModeKHR chooseMode();
   void destroySwapchain();
   bool createTarget();
   void destroyTarget();
@@ -203,6 +205,8 @@ class VulkanBackend final : public Backend {
   uint32_t width_ = 0, height_ = 0;  // the game's buffer
   bool fullscreen_ = false;
   VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
+  PresentMode wantedMode_ = PresentMode::Fifo;
+  VkPresentModeKHR presentMode_ = VK_PRESENT_MODE_FIFO_KHR;  // the swapchain's
   VkFormat format_ = VK_FORMAT_UNDEFINED;
   bool blitToSwapchain_ = true;
   VkExtent2D extent_ = {};

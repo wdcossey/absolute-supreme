@@ -63,13 +63,34 @@ bool applyConfigValue(RendererConfig& c, const std::string& keyIn, const std::st
     c.anisotropy = n <= 1 ? 0 : static_cast<uint32_t>(n);
     return true;
   }
+  if (key == "vsync") {
+    if (v == "on" || v == "1" || v == "yes" || v == "true" || v == "fifo") c.vsync = VSync::On;
+    else if (v == "off" || v == "0" || v == "no" || v == "false" || v == "immediate") c.vsync = VSync::Off;
+    else if (v == "mailbox") c.vsync = VSync::Mailbox;
+    else if (v == "game") c.vsync = VSync::Game;
+    else {
+      error = "VSync = \"" + value + "\": use on, off, mailbox or game";
+      return false;
+    }
+    return true;
+  }
   error = "unknown setting \"" + trim(keyIn) + "\"";
   return false;
 }
 
+const char* vsyncName(VSync v) {
+  switch (v) {
+    case VSync::Off: return "off";
+    case VSync::Mailbox: return "mailbox";
+    case VSync::Game: return "game";
+    default: return "on";
+  }
+}
+
 std::string describeConfig(const RendererConfig& c) {
   char text[256];
-  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u", c.antiAliasing, c.anisotropy);
+  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s", c.antiAliasing, c.anisotropy,
+           vsyncName(c.vsync));
   return text;
 }
 

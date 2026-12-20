@@ -7,9 +7,12 @@
 
 namespace srdd {
 
+enum class VSync { On, Off, Mailbox, Game };  // FIFO, IMMEDIATE, MAILBOX, the game's swap interval
+
 struct RendererConfig {
   uint32_t antiAliasing = 8;  // MSAA samples for the frame buffer: 0 (off), 2, 4, 8 (16 if the GPU has it); clamped to the device
   uint32_t anisotropy = 16;   // anisotropic filtering 0 (off) .. 16, clamped to the device; only where the game filters linearly
+  VSync vsync = VSync::On;    // the game asks for swap interval 0 (uncapped), so the setting decides
 };
 
 // The settings in use. Read from Supreme.ini on first use.
@@ -21,5 +24,7 @@ bool applyConfigValue(RendererConfig& config, const std::string& key, const std:
 
 // One line for the log: "AntiAliasing 8, ...".
 std::string describeConfig(const RendererConfig& config);
+
+const char* vsyncName(VSync vsync);  // "on", "off", "mailbox", "game"
 
 }  // namespace srdd

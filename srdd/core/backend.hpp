@@ -57,10 +57,15 @@ struct BackendCaps {
   float maxAnisotropy = 1.0f;          // 1 = no anisotropic filtering
 };
 
+// How frames are presented: FIFO waits for the vertical blank (vsync), MAILBOX replaces the waiting
+// frame (no tearing, not capped), IMMEDIATE does not wait (may tear). A back end falls back to what it has.
+enum class PresentMode { Fifo, Mailbox, Immediate };
+
 struct WindowParams {
   HWND hwnd = nullptr;
   uint32_t width = 0, height = 0;  // the game's buffer
   bool fullscreen = false;         // the core has made the window a borderless popup over its monitor
+  PresentMode present = PresentMode::Fifo;
   uint32_t samples = 1;            // MSAA samples (a count in caps().sampleCounts); the read-back and the
                                    // flip use the resolved image
 };
@@ -128,6 +133,8 @@ class Backend {
   virtual void beginFrame() = 0;
   // Scales the frame buffer into the window and presents. True if a frame was handed to the display.
   virtual bool present(const Scissor* dst, const Scissor* src, K count) = 0;
+  // Takes effect at the next present (the swapchain is rebuilt if the mode changes).
+  virtual void setPresentMode(PresentMode mode) = 0;
   // A clear of colour and/or depth (nullptr = leave it) limited to rect.
   virtual void clear(const Rect& rect, const float* rgba, const float* depth) = 0;
   // Sets up a draw and returns room for its vertices (and u32 indices if indices > 0); the core fills
