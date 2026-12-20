@@ -446,7 +446,173 @@ void drawTests(Device* device, const OpenInfo& open, HWND hwnd) {
   }
 }
 
-void textureTests(Device*, const OpenInfo&, HWND) {}
+void textureTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  printf("textures (phase 3)\n");
+  Painter p(device, open, hwnd);
+  PixelFormatList formats = {};
+  device->getTextureFormats(&formats);
+  if (!formats.formats || formats.count == 0) {
+    check(false, "getTextureFormats lists a format");
+    return;
+  }
+  const PixelFormat rgba8 = formats.formats[0];
+  const float white[4] = {1, 1, 1, 1};
+  constexpr K kTexture = 1u << 15, kEnvMask = 3u << 10;
+  const K replace = (shaderWord(kDepthAlways, false, true, 1, 0) & ~kEnvMask) | kTexture;  // env 0: texture colour
+  const K modulate = shaderWord(kDepthAlways, false, true, 1, 0) | kTexture;               // env 1: texture * diffuse
+  auto rgba = [](int r, int g, int b) { return static_cast<K>(r | g << 8 | b << 16 | 0xff << 24); };
+  auto makeTexture = [&](Texture& t, K width, K height, K levels) {
+    t = {};
+    t.format = rgba8;
+    t.width = width;
+    t.height = height;
+    t.firstLevel = 0;
+    t.lastLevel = levels - 1;
+    t.formatIndex = 0;
+    for (K l = 0; l < levels; ++l) t.bytes += (width >> l ? width >> l : 1) * (height >> l ? height >> l : 1) * 4;
+  };
+  const TexParms nearest = {0, -1234567.0f};  // nearest, no mipmaps, repeat
+  device->setTextureParameters(0, &nearest);
+  device->setTextureParameters(1, &nearest);
+
+  // 1. A 4x4 checkerboard of four colours, uploaded by bindTexture; texel (0, 0) at the top left.
+  std::vector<K> board(16);
+  const K colours[4] = {rgba(255, 0, 0), rgba(0, 255, 0), rgba(0, 0, 255), rgba(255, 255, 255)};
+  for (int y = 0; y < 4; ++y) {
+    for (int x = 0; x < 4; ++x) board[y * 4 + x] = colours[(x + y) % 2 + (y >= 2 ? 2 : 0)];
+  }
+  Texture checker;
+  makeTexture(checker, 4, 4, 1);
+  checker.levels[0] = board.data();
+  p.begin(0, 0, 0);
+  device->bindTexture(0, &checker);
+  const bool handle = checker.driverHandle != nullptr;
+  for (K& texel : board) texel = rgba(9, 9, 9);  // sr.dll may free its copy after the bind (Info flag 0x20)
+  p.shader(replace);
+  p.fill(0, white);
+  bool cells = true;
+  char seen[64] = {};
+  for (int y = 0; y < 4; ++y) {
+    for (int x = 0; x < 4; ++x) {
+      const K c = colours[(x + y) % 2 + (y >= 2 ? 2 : 0)];
+      const K got = p.pixel(static_cast<K>(x * 160 + 80), static_cast<K>(y * 120 + 60));
+      cells = cells && matches(got, {static_cast<int>(c & 0xff), static_cast<int>((c >> 8) & 0xff), static_cast<int>((c >> 16) & 0xff)});
+      if (y == 0 && x < 2) snprintf(seen + strlen(seen), sizeof(seen) - strlen(seen), "%s ", hex(got));
+    }
+  }
+  check(handle, "bindTexture sets the driver handle (+0x68)");
+  check(cells, "checkerboard 4x4, nearest: all 16 cells right, texel (0,0) top left (%s...); uploaded at the bind, "
+        "the CPU copy was overwritten before the draw", seen);
+  p.end();
+
+  // 2. Modulate (env 1) with the vertex colour, and the stage-1 detail texture (colour op 2, modulate).
+  {
+    std::vector<K> orangePixels(4, rgba(255, 128, 0)), cyanPixels(4, rgba(128, 255, 255));
+    Texture orange, cyan;
+    makeTexture(orange, 2, 2, 1);
+    makeTexture(cyan, 2, 2, 1);
+    orange.levels[0] = orangePixels.data();
+    cyan.levels[0] = cyanPixels.data();
+    p.begin(0, 0, 0);
+    device->bindTexture(0, &orange);
+    p.shader(modulate);
+    const float halfGrey[4] = {0.5f, 0.5f, 0.5f, 1};
+    p.fill(0, halfGrey);
+    const K modulated = p.pixel(320, 240);
+    device->bindTexture(1, &cyan);
+    p.shader(replace | 2u << 25);
+    p.fill(0, white);
+    const K detail = p.pixel(320, 240);
+    device->bindTexture(1, nullptr);
+    check(matches(modulated, {128, 64, 0}), "env modulate: ff8000 x 50 %% grey = %s (804000)", hex(modulated));
+    check(matches(detail, {128, 128, 0}), "stage 1 modulate (detail texture): ff8000 x 80ffff = %s (808000)", hex(detail));
+    p.end();
+    device->deleteTexture(&orange);
+    device->deleteTexture(&cyan);
+  }
+
+  // 3. A mip chain: 4x4, 2x2, 1x1, each level one colour; the level is picked by the minification.
+  {
+    std::vector<K> l0(16, rgba(255, 0, 0)), l1(4, rgba(0, 255, 0)), l2(1, rgba(0, 0, 255));
+    Texture mip;
+    makeTexture(mip, 4, 4, 3);
+    mip.levels[0] = l0.data();
+    mip.levels[1] = l1.data();
+    mip.levels[2] = l2.data();
+    const TexParms mipNearest = {1u << 8, 0.0f};  // nearest, nearest mipmap
+    device->setTextureParameters(0, &mipNearest);
+    p.begin(0, 0, 0);
+    device->bindTexture(0, &mip);
+    p.shader(replace);
+    auto pixelQuad = [&](int x, int y, int size) {  // a size x size pixel square at (x, y), uv 0..1
+      const float x0 = x / 320.0f - 1, x1 = (x + size) / 320.0f - 1, y0 = 1 - y / 240.0f, y1 = 1 - (y + size) / 240.0f;
+      p.quad(x0, y1, x1, y0, 0, white);
+    };
+    pixelQuad(100, 100, 4);  // 4 texels over 4 pixels: level 0
+    pixelQuad(200, 100, 2);  // level 1
+    pixelQuad(300, 100, 1);  // level 2
+    const K a = p.pixel(101, 101), b = p.pixel(200, 100), c = p.pixel(300, 100);
+    check(matches(a, {255, 0, 0}) && matches(b, {0, 255, 0}) && matches(c, {0, 0, 255}),
+          "mip chain 4x4/2x2/1x1 uploaded: 1:1 shows level 0 (%s), 2:1 level 1 (%s), 4:1 level 2 (%s)", hex(a), hex(b), hex(c));
+    p.end();
+    device->setTextureParameters(0, &nearest);
+    device->deleteTexture(&mip);
+  }
+
+  // 4. texSubImage: a 2x2 corner of level 0 (x1, y1 exclusive), between frames and inside a frame.
+  {
+    for (int i = 0; i < 16; ++i) board[i] = rgba(255, 0, 0);
+    Texture sub;
+    makeTexture(sub, 4, 4, 1);
+    sub.levels[0] = board.data();
+    p.begin(0, 0, 0);
+    device->bindTexture(0, &sub);
+    p.shader(replace);
+    p.fill(0, white);
+    p.end();
+    for (int y = 0; y < 2; ++y) {
+      for (int x = 2; x < 4; ++x) board[y * 4 + x] = rgba(0, 0, 255);
+    }
+    device->texSubImage(&sub, 0, 2, 0, 4, 2);
+    p.begin(0, 0, 0);
+    device->bindTexture(0, &sub);
+    p.shader(replace);
+    p.fill(0, white);
+    const K corner = p.pixel(560, 60), left = p.pixel(240, 60), below = p.pixel(560, 300);
+    check(matches(corner, {0, 0, 255}) && matches(left, {255, 0, 0}) && matches(below, {255, 0, 0}),
+          "texSubImage (2,0)-(4,2): top-right corner updated (%s), texels beside (%s) and below (%s) unchanged", hex(corner),
+          hex(left), hex(below));
+    // In the same frame: the left half drawn before the update keeps the old texels.
+    p.quad(-1, -1, 0, 1, 0, white);
+    for (K& texel : board) texel = rgba(0, 255, 0);
+    device->texSubImage(&sub, 0, 0, 0, 4, 4);
+    p.quad(0, -1, 1, 1, 0, white);
+    const K before = p.pixel(160, 300), after = p.pixel(480, 300);
+    check(matches(before, {255, 0, 0}) && matches(after, {0, 255, 0}),
+          "texSubImage inside a frame: draws before it keep the old texels (%s), draws after see the new (%s)", hex(before),
+          hex(after));
+    p.end();
+    device->deleteTexture(&sub);
+    check(sub.driverHandle == nullptr, "deleteTexture clears the handle");
+  }
+
+  // 5. A format the driver did not offer is not uploaded; it draws white, not garbage.
+  {
+    Texture bad;
+    makeTexture(bad, 4, 4, 1);
+    bad.formatIndex = 5;
+    p.begin(0, 0, 0);
+    device->bindTexture(0, &bad);
+    const float green[4] = {0, 1, 0, 1};
+    p.shader(modulate);
+    p.fill(0, green);
+    const K got = p.pixel(320, 240);
+    check(matches(got, {0, 255, 0}) && bad.driverHandle == nullptr,
+          "a format the driver did not offer: not uploaded, drawn with the white texture (%s)", hex(got));
+    device->bindTexture(0, nullptr);
+    p.end();
+  }
+}
 
 void windowTests(Device* device, const OpenInfo& open, HWND hwnd, InitDeviceFn initDevice) {
   printf("window state\n");

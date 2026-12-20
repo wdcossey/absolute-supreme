@@ -118,6 +118,7 @@ class VulkanDevice final : public Device {
     K firstLevel = 0;
     uint64_t usedSerial = 0;  // last submit that may sample it
     bool initialised = false; // every level written once
+    const Texture* owner = nullptr;  // the sr.dll texture whose +0x68 points here (a stale handle fails the check)
   };
 
   struct Deferred {  // freed once submit `serial` has completed
@@ -195,6 +196,7 @@ class VulkanDevice final : public Device {
 
   // Textures (texture.cpp)
   bool createDefaultTexture();
+  TextureObject* lookup(Texture* texture);  // the handle at +0x68, or nullptr (also for a stale one)
   TextureObject* upload(Texture* texture);
   void uploadLevels(TextureObject* object, Texture* texture, K level, K x0, K y0, K x1, K y1);
   void destroyTexture(TextureObject* object);
@@ -276,6 +278,8 @@ class VulkanDevice final : public Device {
   K swapInterval_ = 1;
   Statistics stats_ = {};
   unsigned long draws_ = 0, triangles_ = 0;
+  unsigned long uploads_ = 0, subUploads_ = 0;  // textures created by bindTexture; texSubImage / texImage updates
+  unsigned long long uploadedBytes_ = 0;
   K shader_ = 0x0100241b;  // sr.dll's default word (spec 5)
   K cullMode_ = 0;
   K polygonMode_ = 2;

@@ -109,8 +109,10 @@ bool VulkanDevice::trace(int slot, const char* format, ...) {
 }
 
 void VulkanDevice::logSummary(const char* when) {
-  VLOG("call counts (%s; %lu frames presented, %lu not shown, %lu draws, %lu triangles):", when, framesPresented_,
-       framesSkipped_, draws_, triangles_);
+  VLOG("call counts (%s; %lu frames presented, %lu not shown, %lu draws, %lu triangles, %lu textures uploaded "
+       "(%llu KB), %lu sub-image updates, %zu pipelines):",
+       when, framesPresented_, framesSkipped_, draws_, triangles_, uploads_, uploadedBytes_ / 1024, subUploads_,
+       pipelines_.size());
   for (int slot = 0; slot < kSlotCount; ++slot) {
     if (calls_[slot]) VLOG("  %2d %-22s %10lu%s", slot, kSlotNames[slot], calls_[slot], kImplemented[slot] ? "" : "  (no-op)");
   }
@@ -616,8 +618,10 @@ void VulkanDevice::destroyDeviceObjects() {
   recording_ = false;
   inPass_ = false;
   completed(submitSerial_);
-  for (TextureObject* t : textures_) destroyTexture(t);
+  const std::vector<TextureObject*> all(textures_.begin(), textures_.end());  // destroyTexture erases from the set
+  for (TextureObject* t : all) destroyTexture(t);
   textures_.clear();
+  deferred_.clear();
   white_ = nullptr;
   bound_[0] = bound_[1] = nullptr;
   for (auto& [modes, s] : samplers_) vkDestroySampler(device_, s, nullptr);
