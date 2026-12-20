@@ -124,7 +124,7 @@ void start() {
   for (const auto& line : options.warnings) SLOG("  WARNING: %s", line.c_str());
 
   supreme::dialog::install({g_config.skipConfigDialog, options.showConfigDialog, &onGameMain});
-  if (g_config.fixStockData) supreme::fixes::addStockDataFixes(g_options.files);
+  if (g_config.fixStockData) supreme::fixes::addStockDataFixes(dir, g_options.files);
   supreme::files::install(dir, options.files, g_config.musicFixPaths);
   supreme::widescreen::install({widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus});
   supreme::controller::install({g_config.controllerEnabled, g_config.padJump, g_config.padTrick, g_config.padJumpTricks,
