@@ -1,7 +1,7 @@
 param(
   [string]$DxWrapperBin = "$PSScriptRoot\..\dxwrapper\bin\Release",
   [string]$AsiBuild = "$PSScriptRoot\..\supreme-asi\build\Release",
-  [string]$VulkanBuild = "$PSScriptRoot\..\srdd-vulkan\build\Release",
+  [string]$VulkanBuild = "$PSScriptRoot\..\srdd\build\Release",
   [string]$OutDir = "$PSScriptRoot\..\build\package",
   [string]$Version = 'dev'
 )

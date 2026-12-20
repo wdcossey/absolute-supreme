@@ -1,4 +1,4 @@
-LIBRARY srDD_Vulkan
+LIBRARY srDD_@SRDD_NAME@
 EXPORTS
   srDDGetDriverApiVersion
   srDDGetDriverName
@@ -6,4 +6,5 @@ EXPORTS
   srDDGetDeviceCount
   srDDGetDeviceName
   srDDInitDevice
-  srDDVulkanGetLastError
+  srDDGetLastStatus
+  srDD@SRDD_NAME@GetLastError=srDDGetLastStatus

@@ -756,7 +756,7 @@ No other module imports from an `srDD_*.dll`, and only sr.dll holds the device p
 ### 7.4 Selecting it
 
 - `rd_config.txt`: `api_name = "Vulkan";` and `card_id = 0;`. sr.dll then loads `srDD_Vulkan.dll`.
-- Done (`srdd-vulkan/`, phases 1–3, and the `supreme-asi` change below).
+- Done (`srdd/`: the shared core and the Vulkan back end, phases 1–3, and the `supreme-asi` change below).
 - `supreme-asi/src/renderer.cpp` pins the renderer: `kDrivers` lists the five shipped drivers and
   `canonicalName` returns "" for anything else, so before that change `[Display] Renderer = Vulkan` logs a warning and
   falls back to DirectX7, and the `LoadLibrary` hook would refuse `srDD_Vulkan.dll` whenever another driver

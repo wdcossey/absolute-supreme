@@ -1,4 +1,4 @@
-// srDD_Vulkan.log, next to the DLL. Opened on the first line, truncated once per process.
+// srDD_<name>.log (srDD_Vulkan.log), next to the DLL. Opened on the first line, truncated once per process.
 #pragma once
 
 namespace srdd::log {

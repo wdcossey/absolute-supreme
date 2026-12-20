@@ -1,10 +1,13 @@
 #include "log.hpp"
 
+#include "backend.hpp"
+
 #include <windows.h>
 
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 
 namespace srdd::log {
 namespace {
@@ -16,7 +19,7 @@ bool g_tried = false;
 LARGE_INTEGER g_start = {}, g_frequency = {};
 wchar_t g_dir[MAX_PATH] = {};
 // A hard cap, whatever logs: past it lines are dropped (one notice says so). The per-call warnings are
-// rate-limited anyway (VulkanDevice::warn); this only guards against a bug in that.
+// rate-limited anyway (Diagnostics::warn); this only guards against a bug in that.
 constexpr long long kMaxBytes = 32ll << 20;
 long long g_written = 0;
 bool g_full = false;
@@ -25,9 +28,8 @@ void open() {
   g_tried = true;
   QueryPerformanceFrequency(&g_frequency);
   QueryPerformanceCounter(&g_start);
-  wchar_t path[MAX_PATH + 32];
-  wcscpy_s(path, moduleDir());
-  wcscat_s(path, L"srDD_Vulkan.log");
+  wchar_t path[MAX_PATH + 64];
+  swprintf_s(path, L"%ssrDD_%hs.log", moduleDir(), kBackendInfo.name);
   g_file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 }
 

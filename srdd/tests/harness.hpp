@@ -3,12 +3,15 @@
 
 #include <windows.h>
 
+#include <string>
+
 #include "srdd.hpp"
 
 namespace harness {
 
 extern int g_passed;
 extern int g_failed;
+extern std::string g_logPath;  // the driver's log, srDD_<name>.log next to the DLL
 void check(bool ok, const char* format, ...);
 void note(const char* format, ...);
 void pump();

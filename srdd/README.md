@@ -1,13 +1,29 @@
-# srDD_Vulkan: a Vulkan renderer driver for Supreme Snowboarding (issue #29)
+# srDD: our renderer drivers for Supreme Snowboarding (issues #29, #38)
 
-`srDD_Vulkan.dll` is a new back-end for the game's renderer, SurRender 3D (`sr.dll`). It sits next to
-the five drivers the game shipped with (`srDD_DirectX7.dll`, `srDD_OpenGL.dll`, …) and speaks the same
-interface: six exports and one C++ object with 43 virtual methods, mapped in
-[`docs/research/renderer-driver.md`](../docs/research/renderer-driver.md). No game file is changed.
+The game's renderer, SurRender 3D (`sr.dll`), loads a driver DLL named `srDD_<name>.dll`. Five shipped
+with the game (`srDD_DirectX7.dll`, `srDD_OpenGL.dll`, …). This folder builds our own: each speaks the same
+interface (six exports and one C++ object with 43 virtual methods, mapped in
+[`docs/research/renderer-driver.md`](../docs/research/renderer-driver.md)). No game file is changed.
 
-**Status: phases 1–3 of 4.** Geometry, depth, blending, alpha test, textures (with mip chains and
-the detail stage), vertex fog and specular are in. It has passed its own read-back tests but has not been
-played in the game yet; play with DirectX7 until it has.
+- `srDD_Vulkan.dll`: Vulkan, phases 1–3 of the spec, tested in game: it renders the same scene as the
+  DirectX7 path.
+- `srDD_D3D9.dll` (#39): not written yet; the shared core is shaped for it (see "Back ends" below).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `include/srdd.hpp` | the sr.dll interface: structs with `static_assert`ed layouts, the 43-slot class, export types |
+| `core/` | `srdd_core`, a static library with everything that does not depend on the graphics API |
+| `core/core_device.cpp` | `CoreDevice`: the 43 slots, argument checks, call counts, the window mode list, borderless fullscreen, bufferOp, texture bookkeeping, statistics |
+| `core/backend.hpp` | the `Backend` interface a graphics API implements |
+| `core/exports.cpp`, `core/srDD.def.in` | the six exports, `srDDGetLastStatus` for the harness, `DllMain`; the .def is generated per back end |
+| `core/shader_state.cpp` | srShader decoding (DX7 semantics) |
+| `core/vertex.cpp` | client arrays to the drivers' one 40-byte vertex, index range and rebasing |
+| `core/texture_rules.cpp` | sr.dll's level sizes (0-byte tails), chain sizes, source format names |
+| `core/log.cpp` | `srDD_<name>.log` next to the DLL |
+| `vulkan/` | the Vulkan back end: `vulkan_backend.cpp` (context, swapchain, target, frames, present, read-back), `vulkan_draw.cpp` (pipelines, draws, clears), `vulkan_texture.cpp` (textures, samplers, descriptors), `vk.cpp` (loads `vulkan-1.dll`), `shaders/` (GLSL, embedded as SPIR-V) |
+| `tests/` | the harness: loads any `srDD_<name>.dll` the way sr.dll does |
 
 ## What works
 
@@ -47,7 +63,7 @@ played in the game yet; play with DirectX7 until it has.
 - extCommand 0xF01 (HMG_3DE forwarding `WM_ACTIVATEAPP`) and 0xF00 (fog range) are ignored, as in DX7.
 - Minimised: frames are recorded but not shown, without blocking. A window destroyed under the driver
   is noticed and nothing waits on it.
-- Calls are counted; `srDD_Vulkan.log` (next to the DLL) has the first three calls of each slot, a
+- Calls are counted; `srDD_Vulkan.log` (next to the DLL, `srDD_<name>.log` for any back end) has the first three calls of each slot, a
   summary at `closeWindow`, a "still running" line every 60 s, and the totals at unload. Warnings that can
   repeat per call are logged five times each, then only counted in the summary, and the file is capped at
   32 MB.
@@ -83,27 +99,29 @@ Known limits:
 ## Building and testing
 
 ```
-cmake -S srdd-vulkan -B srdd-vulkan/build -G "Visual Studio 18 2026" -A Win32
-cmake --build srdd-vulkan/build --config Release
-ctest --test-dir srdd-vulkan/build -C Release --output-on-failure
+cmake -S srdd -B srdd/build -G "Visual Studio 18 2026" -A Win32
+cmake --build srdd/build --config Release
+ctest --test-dir srdd/build -C Release --output-on-failure
 ```
 
 Win32 only, C++20, static CRT, `/W4 /permissive-`. The Vulkan headers are fetched from Khronos'
-Vulkan-Headers at a pinned release (no SDK needed). The shaders (`shaders/srdd.vert`, `srdd.frag`) are
-GLSL, compiled at build time by glslang, which CMake fetches as source at a pinned release (16.7.0,
-checked by hash) and builds; the SPIR-V is embedded in the DLL. The first configure and build take a
-minute longer for that. The DLL imports only `KERNEL32` and `USER32`.
+Vulkan-Headers at a pinned release (no SDK needed). The shaders (`vulkan/shaders/`) are GLSL, compiled at
+build time by glslang, which CMake fetches as source at a pinned release (16.7.0, checked by hash) and
+builds; the SPIR-V is embedded in the DLL. The first configure and build take a minute longer for that.
+The DLL imports only `KERNEL32` and `USER32`. `-DSRDD_BACKEND_VULKAN=OFF` builds the core alone.
 
-`tests/harness.cpp` (`srdd_vulkan_harness.exe`) loads the DLL the way `sr.dll` does and has two parts:
+`tests/harness.cpp` (`srdd_harness.exe`) loads a driver DLL the way `sr.dll` does. The driver name is
+taken from the file name (`srDD_<name>.dll`), and ctest runs the same two tests for every back end
+CMake builds (`srdd_<name>_interface`, `srdd_<name>_render`):
 
 - `--interface`: the exports, the 43 vtable entries, direct slot calls to the query methods, NULL
   arguments and calls out of order. Needs no GPU.
 - `--render`: a 640×480 window, `createContext`, `openWindow`, frames cleared to known colours and read
   back, then the read-back render tests in `tests/render_tests.cpp` (geometry and textures, below), a
   resize, minimise and restore, a second window destroyed in the middle of a frame, a reopen, HMG_3DE's
-  teardown order, then cleanup. Exits 77 (ctest: "Skipped") when
-  there is no Vulkan device or nothing to present to (CI runners). `--fullscreen` adds the borderless
-  fullscreen path; it covers the screen for a moment, so ctest does not run it.
+  teardown order, then cleanup. Exits 77 (ctest: "Skipped") when the back end finds no device or
+  nothing to present to (CI runners). `--fullscreen` adds the borderless fullscreen path; it covers the
+  screen for a moment, so ctest does not run it.
 
 The render tests drive the driver the way sr.dll does and read pixels and depth back: a triangle through
 `drawElements`, row-major and perspective projection (with the GL depth value), winding and both cull
@@ -114,22 +132,23 @@ the detail stage, a mip chain, `texSubImage` between and inside frames, every so
 sends (565, 1555, 4444, 24-bit, L8, palettised with `bindPalette`) as sr.dll passes them, a non-square chain
 with 0-byte levels, the warning rate limit, and an unsupported format.
 
-## Code
+## Back ends
 
-| File | What |
-|---|---|
-| `include/srdd.hpp` | the interface: structs with `static_assert`ed layouts, the 43-slot class, export types |
-| `src/exports.cpp` | the six exports (`srDD_Vulkan.def` keeps the names undecorated) and `srDDVulkanGetLastError` for the harness |
-| `src/vulkan_device.cpp` | the device: context, swapchain, off-screen target, frames and submits, present, read-back |
-| `src/draw.cpp` | state slots, pipelines, push constants, draws and clears |
-| `src/texture.cpp` | textures, samplers, descriptor sets, the palette no-ops |
-| `src/vertex.cpp` | client arrays to the driver's vertex format, index range and rebasing |
-| `src/shaders.cpp`, `shaders/` | the GLSL and the embedded SPIR-V |
-| `src/vk.cpp` | loads `vulkan-1.dll` and the functions it uses |
-| `src/log.cpp` | `srDD_Vulkan.log` |
-| `tests/harness.cpp`, `tests/render_tests.cpp` | the harness |
+A back end is a `Backend` subclass (`core/backend.hpp`) plus `kBackendInfo` (name, device name, driver
+id) and `createBackend()`, built with `srdd_add_backend(<name> <sources>)` in `CMakeLists.txt`. The core
+calls it with decoded state only; a back end never sees sr.dll's structs except `ViewPort`/`Scissor`.
 
-## Next (phase 4)
+| Backend call | Vulkan (`vulkan/`) | Direct3D 9 (#39, sketch) |
+|---|---|---|
+| `createContext(hwnd)` / `destroyContext` / `caps` | instance, surface, device on the best GPU that can present, depth format | `Direct3DCreate9` (or `9Ex`), `GetDeviceCaps`; the device itself needs a size, so it is created in `openWindow` |
+| `openWindow(params)` / `closeWindow` | off-screen RGBA8 + depth at the game's size, swapchain on the window | windowed device (the core already made fullscreen a borderless popup), back buffer at the window size, an `A8R8G8B8` render target + D24 depth surface at the game's size |
+| `beginFrame` / `present(dst, src, n)` | record into a frame slot; blit target → swapchain, submit, present | `BeginScene`; `StretchRect` target → back buffer (linear), `EndScene`, `Present` |
+| `clear(rect, rgba, depth)` | `vkCmdClearAttachments` on the rectangle | `Clear(1, &rect, TARGET \| ZBUFFER, …)` |
+| `beginDraw(state, nv, ni)` / `endDraw` | pipeline by key, dynamic viewport/scissor/bias, push constants, ring buffer | render states from `ShaderState` (`D3DRS_ZFUNC` = depthFunc + 1, blend, alpha test via `ALPHAREF`, cull, `FILLMODE`, `DEPTHBIAS`), `SetTextureStageState` for stage 0/1 ops, a dynamic VB/IB with `D3DLOCK_DISCARD`/`NOOVERWRITE`, then `DrawIndexedPrimitive`. A small vertex shader applies the row-major projection to the XYZW position (as in `srdd.vert`); viewport and scissor via `SetViewport` / `SetScissorRect` |
+| `readBack` | copy target and depth to a host buffer | `GetRenderTargetData` into a system-memory surface; depth needs a lockable format (`D3DFMT_D16_LOCKABLE` / `D32F_LOCKABLE`) or an INTZ texture |
+| `createTexture` / `updateTexture` / `destroyTexture` | image with all levels, staged copies; deferred delete by submit serial | `CreateTexture(A8B8G8R8 or A8R8G8B8 with a swizzle)`, `LockRect` per level; `Release` at once |
+| `pipelineCount` / `textureCount` | caches | state-block count (or 0) / live textures |
 
-`update` (swap interval, gamma), `bufferOp` writes, multisampling, a validation-layer run, and whatever
-the first in-game runs show.
+## Next
+
+`update` (swap interval, gamma), `bufferOp` writes, multisampling, a validation-layer run (#41).

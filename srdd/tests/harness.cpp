@@ -1,11 +1,13 @@
-// Test harness for srDD_Vulkan.dll. Loads the driver the way sr.dll does (LoadLibraryA, then
-// GetProcAddress by name for the six exports) and calls the device through its vtable.
+// Test harness for our srDD drivers (srDD_Vulkan.dll, and any other back end on the shared core).
+// Loads the driver the way sr.dll does (LoadLibraryA, then GetProcAddress by name for the six
+// exports) and calls the device through its vtable. The driver's name is taken from the file name
+// (srDD_<name>.dll), so the same tests run against every back end.
 //
-//   srdd_vulkan_harness [--interface] [--render] [--fullscreen] [--dll PATH]
+//   srdd_harness [--interface] [--render] [--fullscreen] [--dll PATH]
 //
 // --interface  exports, vtable and the query slots; needs no GPU.
 // --render     createContext, openWindow (windowed 640x480), clears with read-back, flips, a resize,
-//              a reopen, then teardown. Exits 77 (skipped) when there is no Vulkan device or
+//              a reopen, then teardown. Exits 77 (skipped) when the back end finds no device or
 //              nothing to present to.
 // --fullscreen also opens the window "fullscreen" (borderless over the monitor; the display mode is
 //              never changed). Not part of ctest: it covers the screen for a moment.
@@ -28,6 +30,7 @@ namespace harness {
 
 int g_passed = 0;
 int g_failed = 0;
+std::string g_logPath;
 
 void check(bool ok, const char* format, ...) {
   char text[512];
@@ -71,7 +74,16 @@ struct Driver {
   GetDeviceNameFn deviceName = nullptr;
   InitDeviceFn initDevice = nullptr;
   int(__cdecl* lastError)(const char**) = nullptr;
+  std::string expectedName;  // from the file name: srDD_<name>.dll
 };
+
+// "C:\\x\\srDD_Vulkan.dll" -> "Vulkan"
+std::string nameFromPath(const std::string& path) {
+  std::string file = path.substr(path.find_last_of("\\/") + 1);
+  const size_t dot = file.find_last_of('.');
+  if (dot != std::string::npos) file = file.substr(0, dot);
+  return file.size() > 5 && _strnicmp(file.c_str(), "srDD_", 5) == 0 ? file.substr(5) : file;
+}
 
 bool load(Driver& d) {
   d.module = LoadLibraryA(d.path.c_str());
@@ -87,14 +99,17 @@ bool load(Driver& d) {
   d.deviceCount = reinterpret_cast<GetDeviceCountFn>(GetProcAddress(d.module, "srDDGetDeviceCount"));
   d.deviceName = reinterpret_cast<GetDeviceNameFn>(GetProcAddress(d.module, "srDDGetDeviceName"));
   d.initDevice = reinterpret_cast<InitDeviceFn>(GetProcAddress(d.module, "srDDInitDevice"));
-  d.lastError = reinterpret_cast<int(__cdecl*)(const char**)>(GetProcAddress(d.module, "srDDVulkanGetLastError"));
+  d.lastError = reinterpret_cast<int(__cdecl*)(const char**)>(GetProcAddress(d.module, "srDDGetLastStatus"));
+  if (!d.lastError) {  // the first srDD_Vulkan builds
+    d.lastError = reinterpret_cast<int(__cdecl*)(const char**)>(GetProcAddress(d.module, "srDDVulkanGetLastError"));
+  }
   const bool all = d.apiVersion && d.name && d.configure && d.deviceCount && d.deviceName && d.initDevice;
   check(all, "the six srDD exports resolve by undecorated name");
   return all;
 }
 
 int status(const Driver& d, const char** message) {
-  static const char* none = "(no srDDVulkanGetLastError export)";
+  static const char* none = "(no srDDGetLastStatus export)";
   *message = none;
   return d.lastError ? d.lastError(message) : 5;
 }
@@ -119,7 +134,7 @@ std::string logPath(const Driver& d) {
   std::string dir = d.path;
   const size_t slash = dir.find_last_of("\\/");
   dir = slash == std::string::npos ? std::string() : dir.substr(0, slash + 1);
-  return dir + "srDD_Vulkan.log";
+  return dir + "srDD_" + d.expectedName + ".log";
 }
 
 std::string readFile(const std::string& path) {
@@ -165,7 +180,8 @@ void interfaceTests(Driver& d) {
   const K version = d.apiVersion();
   check(version >= kApiVersion, "srDDGetDriverApiVersion() = 0x%lx (>= 0x128)", version);
   const char* name = d.name();
-  check(name && strcmp(name, "Vulkan") == 0, "srDDGetDriverName() = \"%s\"", name ? name : "(null)");
+  check(name && _stricmp(name, d.expectedName.c_str()) == 0, "srDDGetDriverName() = \"%s\" (the file name says \"%s\")",
+        name ? name : "(null)", d.expectedName.c_str());
   d.configure("DISABLENONDISPLAYDEVICES=0,DISABLEPRIMARYHEL=1, ENABLETRIPLEBUFFER=0");
   d.configure(nullptr);
   check(true, "srDDConfigureDriver accepts HMG_3DE's DirectX option string and NULL");
@@ -199,7 +215,7 @@ void interfaceTests(Driver& d) {
   di.srApiVersion = kApiVersion;
   callSlot<void>(device, 32, &di);
   check(di.driverApiVersion == kApiVersion, "slot 32 getDriverInfo: driver API 0x%lx", di.driverApiVersion);
-  check(terminated(di.name) && strcmp(di.name, "Vulkan") == 0, "slot 32 getDriverInfo: name \"%s\"", di.name);
+  check(terminated(di.name) && _stricmp(di.name, d.expectedName.c_str()) == 0, "slot 32 getDriverInfo: name \"%s\"", di.name);
   check(terminated(di.version) && di.version[0], "slot 32 getDriverInfo: version \"%s\", driver id %lu", di.version,
         di.driverId);
 
@@ -316,7 +332,7 @@ void interfaceTests(Driver& d) {
   check(true, "slot 0: device deleted through the scalar deleting destructor");
   const std::string log = readFile(logPath(d));
   check(log.find("call counts (") != std::string::npos && log.find("further calls are only counted") != std::string::npos,
-        "srDD_Vulkan.log next to the DLL has the call counts (%s)", logPath(d).c_str());
+        "the log next to the DLL has the call counts (%s)", logPath(d).c_str());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -417,15 +433,15 @@ void colourFrames(Device* device, const OpenInfo& open, HWND hwnd, const char* l
 }
 
 int renderTests(Driver& d, bool fullscreen) {
-  printf("render (needs a Vulkan GPU and a visible window)\n");
+  printf("render (needs a GPU for this back end and a visible window)\n");
   const HINSTANCE instance = GetModuleHandleW(nullptr);
   WNDCLASSW wc = {};
   wc.lpfnWndProc = windowProc;
   wc.hInstance = instance;
   wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-  wc.lpszClassName = L"srDDVulkanHarness";
+  wc.lpszClassName = L"srDDHarness";
   RegisterClassW(&wc);
-  HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"srDD_Vulkan harness", WS_OVERLAPPEDWINDOW, 40, 40, 100, 100,
+  HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"srDD harness", WS_OVERLAPPEDWINDOW, 40, 40, 100, 100,
                               nullptr, nullptr, instance, nullptr);
   if (!hwnd) {
     note("SKIP: could not create a window (error %lu)", GetLastError());
@@ -606,7 +622,7 @@ int main(int argc, char** argv) {
     else if (strcmp(argv[i], "--fullscreen") == 0) runRender = fullscreen = true;
     else if (strcmp(argv[i], "--dll") == 0 && i + 1 < argc) d.path = argv[++i];
     else {
-      printf("usage: srdd_vulkan_harness [--interface] [--render] [--fullscreen] [--dll PATH]\n");
+      printf("usage: srdd_harness [--interface] [--render] [--fullscreen] [--dll PATH]\n");
       return 2;
     }
   }
@@ -617,7 +633,9 @@ int main(int argc, char** argv) {
     d.path = exe;
     d.path = d.path.substr(0, d.path.find_last_of("\\/") + 1) + "srDD_Vulkan.dll";
   }
-  printf("srDD_Vulkan harness: %s\n", d.path.c_str());
+  d.expectedName = nameFromPath(d.path);
+  g_logPath = logPath(d);
+  printf("srDD harness: %s (driver \"%s\")\n", d.path.c_str(), d.expectedName.c_str());
   if (!load(d)) {
     printf("FAILED: the driver could not be loaded\n");
     return 1;

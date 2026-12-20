@@ -714,18 +714,15 @@ void textureTests(Device* device, const OpenInfo& open, HWND hwnd) {
     for (int i = 0; i < 200; ++i) device->bindTexture(0, &bad);
     device->bindTexture(0, nullptr);
     p.end();
-    char path[MAX_PATH] = {};
-    GetModuleFileNameA(GetModuleHandleA("srDD_Vulkan.dll"), path, MAX_PATH);
-    if (char* slash = strrchr(path, '\\')) strcpy_s(slash + 1, MAX_PATH - (slash + 1 - path), "srDD_Vulkan.log");
     int lines = 0;
-    if (FILE* log = _fsopen(path, "rb", _SH_DENYNO)) {  // the driver has it open for writing
+    if (FILE* log = _fsopen(g_logPath.c_str(), "rb", _SH_DENYNO)) {  // the driver has it open for writing
       char line[1024];
       while (fgets(line, sizeof(line), log)) {
         if (strstr(line, "format index 7")) ++lines;
       }
       fclose(log);
     }
-    check(lines >= 1 && lines <= 5, "200 binds of an unusable texture: %d warning line(s) in srDD_Vulkan.log (at most 5)", lines);
+    check(lines >= 1 && lines <= 5, "200 binds of an unusable texture: %d warning line(s) in the driver's log (at most 5)", lines);
   }
 
   // 8. A format the driver did not offer is not uploaded; it draws white, not garbage.
@@ -781,9 +778,9 @@ void windowTests(Device* device, const OpenInfo& open, HWND hwnd, InitDeviceFn i
   WNDCLASSW wc = {};
   wc.lpfnWndProc = DefWindowProcW;
   wc.hInstance = GetModuleHandleW(nullptr);
-  wc.lpszClassName = L"srDDVulkanHarnessClose";
+  wc.lpszClassName = L"srDDHarnessClose";
   RegisterClassW(&wc);
-  HWND doomed = CreateWindowExW(0, wc.lpszClassName, L"srDD_Vulkan harness (closing)", WS_OVERLAPPEDWINDOW, 80, 80, 336,
+  HWND doomed = CreateWindowExW(0, wc.lpszClassName, L"srDD harness (closing)", WS_OVERLAPPEDWINDOW, 80, 80, 336,
                                 279, nullptr, nullptr, wc.hInstance, nullptr);
   ShowWindow(doomed, SW_SHOWNOACTIVATE);
   pump();

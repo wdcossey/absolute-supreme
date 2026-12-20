@@ -1,14 +1,16 @@
-// The six srDD exports sr.dll looks up by name (spec 1.3), plus one for the test harness.
+// The six srDD exports sr.dll looks up by name (spec 1.3), plus the harness's status export.
+// Shared by every back end; srDD.def.in keeps the names undecorated.
 #include <windows.h>
 
 #include <cstdarg>
 #include <cstdio>
 #include <new>
 
+#include "backend.hpp"
+#include "core_device.hpp"
 #include "log.hpp"
 #include "srdd.hpp"
 #include "status.hpp"
-#include "vulkan_device.hpp"
 
 namespace srdd {
 namespace {
@@ -48,11 +50,11 @@ K __cdecl srDDGetDriverApiVersion() {
 }
 
 const char* __cdecl srDDGetDriverName() {
-  return "Vulkan";  // must match the file name suffix and rd_config.txt's api_name
+  return srdd::kBackendInfo.name;  // must match the file name suffix and rd_config.txt's api_name
 }
 
 void __cdecl srDDConfigureDriver(const char* options) {
-  // HMG_3DE passes the DirectX option string to every driver; nothing here applies to Vulkan.
+  // HMG_3DE passes the DirectX option string to every driver; nothing in it applies here.
   VLOG("srDDConfigureDriver(\"%s\"): ignored", options ? options : "(null)");
 }
 
@@ -61,18 +63,19 @@ K __cdecl srDDGetDeviceCount() {
 }
 
 const char* __cdecl srDDGetDeviceName(K index) {
-  return index == 0 ? "Generic Vulkan" : nullptr;
+  return index == 0 ? srdd::kBackendInfo.deviceName : nullptr;
 }
 
 srdd::Device* __cdecl srDDInitDevice(K index) {
   VLOG("srDDInitDevice(%lu)", index);
   if (index != 0) return nullptr;
-  return new (std::nothrow) srdd::VulkanDevice();
+  return new (std::nothrow) srdd::CoreDevice();
 }
 
 // Not part of the srDD interface: the status of the last createContext / openWindow, for the
-// harness to tell "no Vulkan here" (skip) from a real failure.
-int __cdecl srDDVulkanGetLastError(const char** message) {
+// harness to tell "no GPU / API here" (skip) from a real failure. Also exported as
+// srDD<name>GetLastError (srDDVulkanGetLastError), its earlier name.
+int __cdecl srDDGetLastStatus(const char** message) {
   return static_cast<int>(srdd::lastStatus(message));
 }
 
@@ -82,7 +85,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
   if (reason == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(module);
   if (reason == DLL_PROCESS_DETACH) {
     srdd::log::setExiting();
-    srdd::VulkanDevice::logLiveSummaries();  // the game may exit without deleting its device
+    srdd::CoreDevice::logLiveSummaries();  // the game may exit without deleting its device
     VLOG("unloaded");
   }
   return TRUE;
