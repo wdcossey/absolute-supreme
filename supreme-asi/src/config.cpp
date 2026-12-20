@@ -54,6 +54,7 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.musicFixPaths = ini.getBool("CD", "Redirect", ini.getBool("Music", "FixPaths", true));
   config.fixStockData = ini.getBool("Fixes", "StockData", true);
 
+  config.renderer = ini.get("Display", "Renderer", "DirectX7");
   config.widescreen = ini.get("Display", "Widescreen", "auto");
   config.widenOverlays = _stricmp(ini.get("Display", "Overlays", "keep").c_str(), "stretch") != 0;
   config.widenMenus = _stricmp(ini.get("Display", "Menus", "stretch").c_str(), "keep") == 0;

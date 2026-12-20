@@ -12,8 +12,10 @@
 #include "dinput_filter.hpp"
 #include "engine_log.hpp"
 #include "file_redirect.hpp"
+#include "game_config.hpp"
 #include "instant_play.hpp"
 #include "log.hpp"
+#include "renderer.hpp"
 #include "stock_fixes.hpp"
 #include "widescreen.hpp"
 
@@ -36,28 +38,7 @@ std::string gameConfigValue(const std::wstring& dir, const char* file, const cha
   if (const auto f = g_options.files.find(file); f != g_options.files.end()) {
     if (const auto k = f->second.keys.find(key); k != f->second.keys.end()) return k->second;
   }
-  std::wstring path = dir;
-  for (const char* c = file; *c; ++c) path.push_back(*c == '/' ? L'\\' : static_cast<wchar_t>(*c));
-  FILE* in = nullptr;
-  if (_wfopen_s(&in, path.c_str(), L"r") != 0 || !in) return {};
-  std::string value;
-  char line[256];
-  const size_t keyLength = strlen(key);
-  while (fgets(line, sizeof(line), in)) {
-    const char* p = line;
-    while (*p == ' ' || *p == '\t') ++p;
-    if (_strnicmp(p, key, keyLength) != 0) continue;
-    p += keyLength;
-    while (*p == ' ' || *p == '\t') ++p;
-    if (*p != '=') continue;
-    ++p;
-    while (*p == ' ' || *p == '\t' || *p == '"') ++p;
-    while (*p && *p != ';' && *p != '"' && *p != '\r' && *p != '\n') value.push_back(*p++);
-    while (!value.empty() && value.back() == ' ') value.pop_back();
-    break;
-  }
-  fclose(in);
-  return value;
+  return supreme::readGameConfigValue(dir, file, key);
 }
 
 double widescreenAspect(const std::wstring& dir) {
@@ -124,8 +105,10 @@ void start() {
   for (const auto& line : options.warnings) SLOG("  WARNING: %s", line.c_str());
 
   supreme::dialog::install({g_config.skipConfigDialog, options.showConfigDialog, &onGameMain});
+  const std::string driver = supreme::renderer::prepare(dir, {g_config.renderer}, g_options.files);
   if (g_config.fixStockData) supreme::fixes::addStockDataFixes(dir, g_options.files);
   supreme::files::install(dir, options.files, g_config.musicFixPaths);
+  supreme::renderer::install(_stricmp(g_config.renderer.c_str(), "config") == 0 ? std::string() : driver);
   const bool pillarbox = _stricmp(g_config.widescreen.c_str(), "pillarbox") == 0;
   supreme::widescreen::install(
       {pillarbox ? 0.0 : widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus, pillarbox});

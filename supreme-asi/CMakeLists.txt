@@ -26,6 +26,8 @@ add_library(Supreme SHARED
   src/widescreen.cpp
   src/controller.cpp
   src/engine_log.cpp
+  src/game_config.cpp
+  src/renderer.cpp
 )
 set_target_properties(Supreme PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "Supreme")
 target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500
