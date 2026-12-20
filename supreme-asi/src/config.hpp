@@ -12,6 +12,7 @@ struct Config {
   bool skipConfigDialog = true;
   bool musicFixPaths = true;
   bool fixStockData = true;          // [Fixes] StockData: correct mistakes in the shipped data at load time
+  bool rivalsFallback = true;        // [Fixes] RivalsFallback: -p rivals take a random AI path, not assert
   DeviceFilter deviceFilter = DeviceFilter::Joysticks;
   std::string renderer = "DirectX7";  // [Display] Renderer: driver to use whatever rd_config.txt says, or "config"
   std::string widescreen = "auto";  // auto (from the game resolution), off, pillarbox, or W:H such as 21:9

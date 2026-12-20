@@ -73,7 +73,7 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | `cmdline` | `--res --renderer --card --intro --sound --music --lang --render-distance --ground-detail --file PATH:KEY=VAL --set SEC.KEY=VAL --play --time --rivals --log --engine-log --config --help`; per launch only |
 | `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder |
 | `stock_fixes` | `[Fixes] StockData`: built-in key overrides for mistakes in the shipped data, fed to `file_redirect` (a `--file` override of the same key wins). Now: shadow-map paths (#1, #23) |
-| `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play` |
+| `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play`; `[Fixes] RivalsFallback`: `-p` rivals take a random AI path instead of asserting (#5) |
 | `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook. `Widescreen = pillarbox`: 4:3 planes kept, `srGERD::setViewPort` to a centred 4:3 rect and black bars, via HMG_3DE's imports of `srGERD::clear` / `flipFrame` (races and menus) |
 | `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
@@ -112,6 +112,11 @@ old name of `[CD] Redirect` and is still read.
   The test player is "Iso_Paha_Pelaaja". Rivals: `data/characters/ai_config.txt` `ai_player_count`
   (stock 1); each wants an AI path near a random rating, and a miss asserts (`AI_Player.cpp:225
   path_ != 0`). So `--play` defaults to `--rivals 0`.
+  Mechanism (#5): `-p` races use `Basic_Controller::Reset` (Supreme_Game.dll 0x100953b0), which asks
+  the AI manager's rated lookup (0x10127980, ±21 rating buckets, built from `AI_Paths/Summary.lst`,
+  which the game rewrites after races) and passes an empty result straight on; menu races
+  (`Race_Controller::Reset` 0x1007a0c0) fall back to a random path (0x101272b0). `[Fixes]
+  RivalsFallback` repoints the `-p` call at 0x100957a4 (bytes verified) to a wrapper that does the same.
 - **CD files:** `Main_Menu.dll` FUN_1001f450 probes every drive (skips A:/B:) with fopen for
   `data/anims/snow.hms` (42 MB menu video, CD-only) and the music. If no drive has it, it falls
   back to the local `data/anims/error.hms` (25 KB placeholder); old no-CD copies simply put snow.hms

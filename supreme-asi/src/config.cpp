@@ -53,6 +53,7 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   // [CD] Redirect; [Music] FixPaths is the older name of the same switch.
   config.musicFixPaths = ini.getBool("CD", "Redirect", ini.getBool("Music", "FixPaths", true));
   config.fixStockData = ini.getBool("Fixes", "StockData", true);
+  config.rivalsFallback = ini.getBool("Fixes", "RivalsFallback", true);
 
   config.renderer = ini.get("Display", "Renderer", "DirectX7");
   config.widescreen = ini.get("Display", "Widescreen", "auto");
