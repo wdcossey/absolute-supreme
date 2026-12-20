@@ -48,10 +48,10 @@ float orthoError(const anim::Mat3& m) {
   return e;
 }
 
-double percentile(std::vector<double> v, double q) {
-  if (v.empty()) return std::nan("");
-  std::sort(v.begin(), v.end());
-  return v[static_cast<std::size_t>(q * static_cast<double>(v.size() - 1))];
+// q-quantile of an already sorted vector (no copies: GCC 15 warns falsely on vector copies here).
+double percentile(const std::vector<double>& sorted, double q) {
+  if (sorted.empty()) return std::nan("");
+  return sorted[static_cast<std::size_t>(q * static_cast<double>(sorted.size() - 1))];
 }
 
 struct Course {
@@ -144,6 +144,8 @@ TEST_CASE("replay: every shipped replay and guide file loads and holds together 
       // Riding never exceeds about 50 units/s (0.5 per tick); a few runs were reset onto the track
       // after leaving it (a single jump of up to about 50 units).
       CHECK(jumps <= 3);
+      std::sort(ground.begin(), ground.end());
+      std::sort(air.begin(), air.end());
       const double g05 = percentile(ground, 0.05), g50 = percentile(ground, 0.5), g95 = percentile(ground, 0.95);
       const double a50 = percentile(air, 0.5), a99 = percentile(air, 0.99), lowest = percentile(ground, 0.0);
       std::printf("  %-55s %-11s %6zu frames %7.2f s, cp %zu, pelvis above snow: ground p5 %.2f p50 %.2f p95 %.2f min %.2f, air p50 %.2f p99 %.2f, step %.3f (%d resets)\n",
