@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <windows.h>
+
 #include "log.hpp"
 
 namespace srdd {
@@ -33,6 +35,57 @@ bool parseNumber(const std::string& s, long& out) {
 }
 
 }  // namespace
+
+const char* const kConfigKeys[] = {"AntiAliasing", "AnisotropicFiltering", "VSync", "Overlay", "Wireframe"};
+const size_t kConfigKeyCount = sizeof(kConfigKeys) / sizeof(kConfigKeys[0]);
+
+void loadConfigFrom(RendererConfig& c, const wchar_t* iniPath, bool useEnvironment, std::vector<std::string>& messages) {
+  auto apply = [&](const char* key, const std::string& value, const std::string& from) {
+    std::string error;
+    if (applyConfigValue(c, key, value, error)) {
+      messages.push_back(std::string(key) + " = " + trim(value) + " (" + from + ")");
+    } else {
+      messages.push_back("WARNING: " + error + " (" + from + "); ignored");
+    }
+  };
+  for (size_t i = 0; i < kConfigKeyCount; ++i) {
+    const char* key = kConfigKeys[i];
+    if (iniPath) {
+      wchar_t wideKey[64] = {}, buffer[256] = {};
+      MultiByteToWideChar(CP_ACP, 0, key, -1, wideKey, 64);
+      // A sentinel default tells a missing key from an empty one.
+      GetPrivateProfileStringW(L"Renderer", wideKey, L"\x1f", buffer, 256, iniPath);
+      if (wcscmp(buffer, L"\x1f") != 0) {
+        char narrow[256] = {};
+        WideCharToMultiByte(CP_ACP, 0, buffer, -1, narrow, sizeof(narrow), nullptr, nullptr);
+        apply(key, narrow, "Supreme.ini");
+      }
+    }
+    if (useEnvironment) {
+      char name[64] = "SRDD_", buffer[256] = {};
+      for (size_t j = 0; key[j] && j + 6 < sizeof(name); ++j) name[5 + j] = static_cast<char>(toupper(static_cast<unsigned char>(key[j])));
+      const DWORD n = GetEnvironmentVariableA(name, buffer, sizeof(buffer));
+      if (n > 0 && n < sizeof(buffer)) apply(key, buffer, name);
+    }
+  }
+}
+
+void loadConfig() {
+  static bool loaded = false;
+  if (loaded) return;
+  loaded = true;
+  wchar_t path[MAX_PATH] = {};
+  const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
+  if (wchar_t* slash = n ? wcsrchr(path, L'\\') : nullptr) {
+    wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path), L"Supreme.ini");
+  } else {
+    path[0] = 0;
+  }
+  std::vector<std::string> messages;
+  loadConfigFrom(config(), path[0] ? path : nullptr, true, messages);
+  for (const std::string& m : messages) VLOG("settings: %s", m.c_str());
+  VLOG("settings: %s", describeConfig(config()).c_str());
+}
 
 RendererConfig& config() {
   static RendererConfig settings;

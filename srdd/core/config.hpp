@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace srdd {
 
@@ -28,6 +29,17 @@ bool applyConfigValue(RendererConfig& config, const std::string& key, const std:
 
 // One line for the log: "AntiAliasing 8, ...".
 std::string describeConfig(const RendererConfig& config);
+
+// The settings srDD reads, in the order they are documented.
+extern const char* const kConfigKeys[];
+extern const size_t kConfigKeyCount;
+
+// Reads [Renderer] from the ini at iniPath (missing keys keep their value), then, if useEnvironment,
+// SRDD_<KEY> environment variables (SRDD_ANTIALIASING=4), which win. A refused value is ignored (the
+// one before it stays). Every value that was set or refused is described in messages.
+void loadConfigFrom(RendererConfig& config, const wchar_t* iniPath, bool useEnvironment, std::vector<std::string>& messages);
+// Once per process, before the first device: Supreme.ini next to the exe, then the environment.
+void loadConfig();
 
 const char* vsyncName(VSync vsync);  // "on", "off", "mailbox", "game"
 const char* overlayName(OverlayMode mode);  // "off", "fps", "graph", "stats"

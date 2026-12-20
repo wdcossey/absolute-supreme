@@ -88,6 +88,7 @@ int __cdecl srDDGetLastStatus(const char** message) {
 // (AntiAliasing applies at the next openWindow). 0 = done, 1 = unknown key or bad value (logged).
 int __cdecl srDDSetOption(const char* key, const char* value) {
   if (!key || !value) return 1;
+  srdd::loadConfig();  // so a later first device does not read the ini over this
   std::string error;
   if (!srdd::applyConfigValue(srdd::config(), key, value, error)) {
     VLOG("srDDSetOption: %s", error.c_str());

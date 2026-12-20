@@ -117,6 +117,30 @@ Known limits:
 - `bufferOp` writes and fills are no-ops (reads work); the game only uses the lock around level loads.
 - No Vulkan validation layer run yet (no SDK on the development machine); tested on one NVIDIA GPU.
 
+## Settings
+
+The driver reads the `[Renderer]` section of `Supreme.ini` next to `Supreme.exe` itself (with
+GetPrivateProfileString, once per process, before the first device), then environment variables
+`SRDD_<KEY>`, which win (`SRDD_OVERLAY=fps`). Keys are not case-sensitive; a bad value is logged in
+`srDD_<name>.log` and ignored.
+
+| Key | Values | Default |
+|---|---|---|
+| `AntiAliasing` | `0` (off), `2`, `4`, `8`; lowered to what the GPU offers | `8` |
+| `AnisotropicFiltering` | `0` (off) .. `16`; clamped to the GPU | `16` |
+| `VSync` | `on` (FIFO), `mailbox`, `off` (IMMEDIATE), `game` (the game's swap interval) | `on` |
+| `Overlay` | `off`, `fps`, `graph`, `stats` | `off` |
+| `Wireframe` | `0`, `1` | `0` |
+
+The defaults match the DirectX7 path's `dxwrapper.ini` (8x MSAA, 16x AF, vsync on).
+
+**`--set Renderer.Key=Value` does not reach the driver yet.** Supreme.asi keeps `--set` overrides in
+memory for its own settings reader; nothing is written to disk, and its CreateFile redirects only cover
+the game's modules, so the driver's GetPrivateProfileString on `Supreme.ini` sees the file as it is. The
+simplest route is the environment: for each `renderer.*` override, Supreme.asi would call
+`SetEnvironmentVariableA("SRDD_" + KEY, value)` at start-up (before `sr.dll` loads the driver), and the
+driver already reads those. About five lines in `supreme-asi/src/cmdline.cpp`; not done here.
+
 ## Building and testing
 
 ```
@@ -130,6 +154,9 @@ Vulkan-Headers at a pinned release (no SDK needed). The shaders (`vulkan/shaders
 build time by glslang, which CMake fetches as source at a pinned release (16.7.0, checked by hash) and
 builds; the SPIR-V is embedded in the DLL. The first configure and build take a minute longer for that.
 The DLL imports only `KERNEL32` and `USER32`. `-DSRDD_BACKEND_VULKAN=OFF` builds the core alone.
+
+`tests/core_tests.cpp` (`srdd_core_tests.exe`, ctest `srdd_core`) checks the core alone: settings parsing
+and loading (bad values, the ini and the environment), the overlay font and layout.
 
 `tests/harness.cpp` (`srdd_harness.exe`) loads a driver DLL the way `sr.dll` does. The driver name is
 taken from the file name (`srDD_<name>.dll`), and ctest runs the same two tests for every back end

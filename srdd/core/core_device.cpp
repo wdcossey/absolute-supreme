@@ -118,6 +118,7 @@ void CoreDevice::logSummary(const char* when) {
 // Construction
 
 CoreDevice::CoreDevice() : backend_(createBackend(diagnostics_)) {
+  loadConfig();  // once per process: [Renderer] in Supreme.ini, SRDD_* environment variables
   clear_.a = 1.0f;
   clear_.depth = 1.0;
   AcquireSRWLockExclusive(&g_liveLock);
