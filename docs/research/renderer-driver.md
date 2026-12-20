@@ -239,15 +239,29 @@ GL object fields used below: +0x68/+0x6c window width/height, +0x78 HWND, +0x7c 
   (`IDirectDrawGammaControl`, `pow`) and maps the swap interval to flip flags (0 = no vsync, 1 = vsync,
   2+ = `DDFLIP_INTERVALn`).
 
+- **extCommand** (6): HMG_3DE's `Engine::Send_Message_To_SR` (0x1000a850) uses it. Command **0xF01**, 20
+  bytes: a window message `{HWND, msg, wParam, lParam, handled}` with `handled = 0`; Supreme.exe's window
+  procedure forwards `WM_ACTIVATEAPP` this way (import 0x46d02c). If the driver set `handled`, HMG_3DE would
+  minimise the window on deactivation (`ShowWindow(SW_MINIMIZE)`) and show, focus and raise it on
+  activation. Command **0xF00**, 16 bytes, is `Set_Fog_Range` (`{1, ?, ?, 1.0}`). GL (0x100011f0) and DX7
+  (0x10001de0) are both a bare `ret 0xc`, so both commands are ignored and `handled` stays 0 [C]. That
+  is why the last driver call before the game window disappears is extCommand(0xF01): the deactivation.
+
 **Buffers**
 - **setClearValues** (19) + **clearBuffers** (14): colour, depth, stencil (3.8). Flags bit 0 colour,
   bit 1 depth, bit 2 stencil. sr.dll does accumulation-buffer clears itself. GL forces the colour, depth
-  and stencil write masks on for the clear and restores them.
+  and stencil write masks on for the clear and restores them. DX7 (0x100091b0) maps bit 0 to
+  `D3DCLEAR_TARGET` and bit 1 to `D3DCLEAR_ZBUFFER` (stencil ignored), sets the viewport to the whole
+  buffer, clears **one rectangle, the scissor**, then restores its viewport: a clear covers scissor ∩
+  buffer, not the viewport [C].
 - **bufferOp** (15): direct frame buffer access for `srGERD::lockBuffer` (3.9). GL implements ops 0–9:
   begin/end 2D, read, write, fill and blended write of horizontal or vertical spans, on the colour (RGBA8)
   or depth (float) buffer. Returns 2 for anything else.
 - **setViewPort** (18) and **setScissor** (17): top-left origin rectangles; GL flips y (`H − y − h`). GL
-  disables the scissor test when the rectangle covers the whole window.
+  disables the scissor test when the rectangle covers the whole window. DX7 has no scissor test: setScissor
+  (0x1000d1e0) sets the D3D viewport to viewport ∩ scissor, so both clip. DX7's setViewPort (0x100071b0)
+  maps GL clip space with scale (w/2, −h/2, (f−n)/2) and offset (x + w/2 − 0.5, y + h/2 − 0.5, n + (f−n)/2),
+  the 0.5 being D3D's half-pixel rule [C].
 
 **Textures and palettes** (3.6, 3.7)
 - **bindTexture** (23): **this is where textures get uploaded.** If `Texture.driverHandle` (+0x68) is
@@ -389,8 +403,11 @@ R 8@0, G 8@8, B 8@16, A 8@24, type 0, size code 3, and reads the buffer as `GL_R
 
 sr.dll converts every image to the list entry that best matches its source format
 (`srPixelConvert::PixelFormat::match` in evaluateTexturePixelFormat 0x10032040) [C], so **the format list
-decides what the driver has to handle.** Leave the index format out and palettised sources should arrive
-as RGB(A) instead [I].
+decides what the driver has to handle.** Leave the index format out and palettised sources arrive as
+RGB(A) instead [C]: evaluateTexturePixelFormat keeps the palette only when it picks a type 3 (index)
+format, and `srPixelConvert::selectFuncs` has readers for type 0, 1, 2 and 3 sources, so an index image is
+expanded through its palette to whatever direct format was matched. srDD_Vulkan offers RGBA8 only and
+never sees a palette (`bindPalette` is then a no-op).
 
 ### 3.5 Texture (srDD::Texture)
 
@@ -467,6 +484,8 @@ clear colour] (+0x10–0x1c); f64 depth (+0x20); u32 stencil (+0x28) [C].
 Ops (GL jump table @0x100038a0) [C]: 0 begin direct access (GL: 2D ortho, blend and texturing off),
 1 end (restore projection and shader), 2/6 read a horizontal/vertical span, 3/7 write, 4/8 fill with one
 value, 5/9 alpha-blended write. `_lockBuffer` (0x1002a3e0) sends op 0 and `_unlockBuffer` op 1 [C].
+For ops 0 and 1 sr.dll fills **only `buffer` (0) and `op`**; data, x, y and count are left as whatever was
+on the stack, so a driver must not read them (they look like garbage in a log) [C].
 
 ### 3.10 srShader (u32)
 
@@ -479,15 +498,15 @@ From GL `setShader` 0x100025d0 and DX7 0x10009440 (blend tables built at 0x10009
 | 4 | colour write (RGB; alpha is never written) | `glColorMask(c, c, c, 0)` | blend ZERO/ONE when off |
 | 5–7 | destination blend: 0 zero, 1 one, 2 src colour, 3 1 − src colour, 4 src alpha, 5 1 − src alpha, 6 src colour, 7 zero | | |
 | 8–9 | fog: 0 off, 1 on (fog colour), 2 on with black fog, 3 on (fog colour) | **ignored** | `FOGENABLE`, `FOGCOLOR` |
-| 10–11 | stage 0 texture environment: 0 replace, 1 modulate, 2 blend, 3 leave unchanged | `GL_REPLACE`, `GL_MODULATE`, `GL_BLEND`, no call | stage 0 colour/alpha ops (exact D3D ops not decoded) |
+| 10–11 | stage 0 texture environment: 0 replace, 1 modulate, 2 blend/add, 3 modulate (DX7) | `GL_REPLACE`, `GL_MODULATE`, `GL_BLEND`, no call (3 keeps the previous mode) | 0: colour and alpha `SELECTARG1` (texture); 1 and 3: `MODULATE` (texture × diffuse); 2: colour `ADD` (texture + diffuse), alpha from the texture, falling back to modulate if the card cannot add. Without bit 15 the result is the diffuse colour |
 | 12 | add specular colour | **ignored** | `SPECULARENABLE` |
 | 13–14 | source blend: 0 zero, 1 one, 2 src alpha, 3 1 − src alpha | | |
 | 15 | texturing on (stage 0) | `GL_TEXTURE_2D` | stage 0 ops |
 | 16–22 | [unknown; not read by either driver] | | |
 | 23 | alpha test: pass if alpha ≠ 0, or ≠ 1 when the source blend is 1 − src alpha | `glAlphaFunc(GL_NOTEQUAL, 0 or 1)` | `ALPHAFUNC = NOTEQUAL`, ref 0 or 255 |
 | 24 | dither | `GL_DITHER` | `DITHERENABLE` |
-| 25–28 | stage 1 colour op code (detail texture) | **ignored** | stage 1 colour op through a table (codes not decoded); skipped when `DISABLEDETAILTEXTURES` is set (0x10009842) |
-| 29–31 | stage 1 alpha op code | **ignored** | stage 1 alpha op (codes not decoded) |
+| 25–28 | stage 1 colour op code (detail texture) | **ignored** | 1 `SELECTARG1` (texture), 2 `MODULATE`, 3 `ADDSMOOTH`, 4 `ADD`, 5 `SUBTRACT` (texture − current), 6 `SUBTRACT` (current − texture), 7 `BLENDTEXTUREALPHA`, 8 `BLENDCURRENTALPHA`, else `DISABLE`. Only with bit 15 set; skipped when `DISABLEDETAILTEXTURES` is set (0x10009842) |
+| 29–31 | stage 1 alpha op code | **ignored** | 1 `SELECTARG1`, 2 `MODULATE`, 3 `ADDSMOOTH`, else `DISABLE` |
 
 Blending is off when source = one and destination = zero. Default (sr.dll, GL openWindow):
 `0x0100241b` = depth less-equal, depth write, colour write, no blend, modulate, dither.
@@ -512,7 +531,7 @@ copies [0]–[7] into its own statistics after every flip [C].
 
 | Off | Type | Meaning |
 |---|---|---|
-| 0x00 | u32 | array mask: bit 0 position, 1 diffuse, 2 specular, 3 fog, 4 uv0, 5 uv1 |
+| 0x00 | u32 | array mask: bit 0 position, 1 diffuse, 2 specular, 3 fog, 4 uv0, 5 uv1. **Bit 0 is not set by the game** (its geometry arrives with 0x12, diffuse + uv0) and DX7 (0x10006630) never tests it: positions are always present [C] |
 | 0x04 | u32 | vertex count the arrays cover (0 if unknown) |
 | 0x08 | u32 | clip state (`srFlags<e_clip>`): planes the vertices may still cross; 0x3f = all six, i.e. not pre-clipped |
 | 0x0c + 4i | u32 | components of array i |
@@ -638,6 +657,16 @@ A new `openWindow` (8) follows; textures are uploaded again on their next `bindT
 the driver always sees `closeWindow` before `deleteContext`, even though HMG_3DE's `Open_Display` calls
 `deleteContext` before `closeWindow` on a device it reuses [C].
 
+**Window closed from outside** [C]. Supreme.exe has no quit handling: its window procedure (0x401060)
+answers `WM_DESTROY` with `PostQuitMessage(0)`, `WM_ACTIVATE` is an empty stub, `WM_ACTIVATEAPP` goes to
+`Send_Message_To_SR` (extCommand 0xF01, 2.3), and Esc in `WM_KEYDOWN` clears a flag (0x4888a8) nothing
+reads. The message pump (0x455920) skips a `GetMessage` result of 0, so `WM_QUIT` is ignored. After the
+window is destroyed the game loop keeps running (music too), and sr.dll's `beginFrame` returns 6 once
+`srWindow::isWindow` fails, so the driver is simply not called again: the process does not end. Under
+DX7, dxwrapper releases its device when the window goes, which probably ends the game less gracefully.
+With the Vulkan renderer Supreme.asi subclasses the window (class "Supreme", created at 0x4019c2) and ends
+the process on `WM_CLOSE`. `isBusy` (7) is never called; GL and DX7 return 1.
+
 ---
 
 ## 6. Who else calls in
@@ -689,7 +718,7 @@ No other module imports from an `srDD_*.dll`, and only sr.dll holds the device p
 - **Projection is in the driver** and GL-style: remap z to 0…w (`z' = (z + w)/2`) or use
   `VK_EXT_depth_clip_control`; flip y with a negative viewport height; viewport and scissor rectangles are
   top-left based. Front faces are clockwise in GL terms; with a negative-height viewport Vulkan keeps GL's
-  winding, so use `VK_FRONT_FACE_CLOCKWISE` [I].
+  winding, so use `VK_FRONT_FACE_CLOCKWISE` [C: the srDD_Vulkan harness checks both cull modes].
 - **The matrix is row-major** in memory with column vectors (GL transposes before `glLoadMatrixf`).
 - **Client arrays die after the call** (4.4). Copy, never keep pointers. `fence` must mean "done reading".
 - **Upload in `bindTexture`**: with Info flag 0x20 sr.dll may free its CPU copy right after the bind.
@@ -709,17 +738,18 @@ No other module imports from an `srDD_*.dll`, and only sr.dll holds the device p
 - **Threading**: sr.dll takes its own critical section around driver calls and `flushRenderers` yields
   while renderers are busy (`srThread::yield`); one thread at a time can be assumed [I].
 - **Fog was never visible under OpenGL**, and the stock look is DX7's: use DX7 (3.10) as the reference.
-- **The game is not DPI aware** (nothing in Supreme.exe, Supreme.asi or dxwrapper.ini, `ConfigureDpiAwareness = 0`,
-  sets it). On a scaled desktop Windows virtualises its coordinates: on a 3840×2160 monitor at 125 % the
+- **The game is not DPI aware** (nothing in Supreme.exe or dxwrapper.ini, `ConfigureDpiAwareness = 0`,
+  sets it; a Windows compatibility setting such as the AppCompat `HIGHDPIAWARE` flag can). On a scaled desktop Windows virtualises its coordinates: on a 3840×2160 monitor at 125 % the
   monitor rectangle and the window's client area read as 3072×1728, so a borderless swapchain is created at
   that size and DWM stretches it to the panel [C: seen with the srDD_Vulkan harness, which is DPI-unaware too].
   The window exists before sr.dll loads the driver, so the driver cannot fix this for that window; it needs
-  per-monitor DPI awareness set at process start (Supreme.asi) or a manifest.
+  per-monitor DPI awareness set at process start or a manifest. Supreme.asi now does this when the Vulkan
+  renderer is pinned (`supreme-asi/src/vulkan_window.cpp`), and leaves a process that is already aware alone.
 
 ### 7.4 Selecting it
 
 - `rd_config.txt`: `api_name = "Vulkan";` and `card_id = 0;`. sr.dll then loads `srDD_Vulkan.dll`.
-- Done on `feature/srdd-vulkan-29` (`srdd-vulkan/`, phase 1, and the `supreme-asi` change below).
+- Done (`srdd-vulkan/`, phases 1–3, and the `supreme-asi` change below).
 - `supreme-asi/src/renderer.cpp` pins the renderer: `kDrivers` lists the five shipped drivers and
   `canonicalName` returns "" for anything else, so before that change `[Display] Renderer = Vulkan` logs a warning and
   falls back to DirectX7, and the `LoadLibrary` hook would refuse `srDD_Vulkan.dll` whenever another driver
@@ -740,7 +770,10 @@ No other module imports from an `srDD_*.dll`, and only sr.dll holds the device p
 - OpenInfo, OpenResult, WindowInfo, DriverInfo, the Info fields marked with a meaning, PixelFormat,
   Texture fields 0x04–0x38 and 0x68, Palette, TexParms bits 4–13, ViewPort, Scissor, ClearValues colour,
   depth and stencil, BufferCommand and the GL ops, Update, VertexArrayInfo.
-- The shader word bits as both drivers decode them (3.10), the blend tables, the alpha-test rule.
+- The shader word bits as both drivers decode them (3.10), the blend tables, the alpha-test rule, DX7's
+  stage 0 and stage 1 ops.
+- That a driver without an index format gets palettised images converted to RGB(A) by sr.dll (3.4).
+- extCommand 0xF01 / 0xF00 (2.3), the shutdown path when the window is closed (5).
 - Primitive and index type enums; eye-space float4 positions with the projection applied in the driver;
   the Renderer path's array formats; the direct-draw callers and their formats; the GL bugs.
 - Call order at startup, per frame and on close.
@@ -750,7 +783,6 @@ No other module imports from an `srDD_*.dll`, and only sr.dll holds the device p
 - Info fields marked [I] or [unknown], Texture +0x00, +0x34, +0x74, TexParms bits 0–3 and the float,
   shader bits 16–22, the meaning of Update bit 0 and +0x1c, the Statistics layout beyond GL's use.
 - The fog factor convention (D3D style) and that the game's fog reaches the driver as that factor.
-- That a driver without an index format gets palettised images converted to RGB(A) by sr.dll.
 - That a new driver appears in Display_Config without further work.
 - The visible effect of the GL constant-colour bugs on the dust particles.
 - `srDD_Software2.dll` and `srDD_Glide3x.dll` were not analysed beyond their exports and Software2's MMX
