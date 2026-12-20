@@ -85,9 +85,11 @@ TEST_CASE("level: every stock level variant loads [data]") {
   CHECK(courses.size() == 17);
   CHECK(resourceConfigs.size() == 17);
   CHECK(objectCourses.size() == 17);
-  CHECK(shadowOk == 53);
+  // A full CD install also has Alpine Hard day/night/cloudy and Medium sunset/cloudy shadow maps that
+  // trimmed installs lack: 58 ok / 6 missing there, 53 / 11 on a trimmed install.
+  CHECK(shadowOk + shadowWrong + shadowMissing == 68);
   CHECK(shadowWrong == 4);
-  CHECK(shadowMissing == 11);
+  CHECK(shadowOk == 53 || shadowOk == 58);
   CHECK(mmOk == 64);
   CHECK(mmMissing == 4);
   CHECK(aiCourses == 9);
