@@ -124,7 +124,7 @@ void start() {
   for (const auto& line : options.warnings) SLOG("  WARNING: %s", line.c_str());
 
   supreme::dialog::install({g_config.skipConfigDialog, options.showConfigDialog, &onGameMain});
-  if (g_config.fixStockData) supreme::fixes::addStockDataFixes(g_options.files);
+  if (g_config.fixStockData) supreme::fixes::addStockDataFixes(dir, g_options.files);
   supreme::files::install(dir, options.files, g_config.musicFixPaths);
   const bool pillarbox = _stricmp(g_config.widescreen.c_str(), "pillarbox") == 0;
   supreme::widescreen::install(
