@@ -406,7 +406,9 @@ sr.dll converts every image to the list entry that best matches its source forma
 decides what the driver has to handle.** Leave the index format out and palettised sources arrive as
 RGB(A) instead [C]: evaluateTexturePixelFormat keeps the palette only when it picks a type 3 (index)
 format, and `srPixelConvert::selectFuncs` has readers for type 0, 1, 2 and 3 sources, so an index image is
-expanded through its palette to whatever direct format was matched. srDD_Vulkan offers RGBA8 only and
+expanded through its palette to whatever direct format was matched. The data then arrive in the matched
+format, but `Texture.format` (+0x04, 3.5) keeps describing the source; only `formatIndex` (+0x30) says
+what the data are. srDD_Vulkan offers RGBA8 only and
 never sees a palette (`bindPalette` is then a no-op).
 
 ### 3.5 Texture (srDD::Texture)
@@ -418,23 +420,26 @@ driver [C unless marked]:
 | Off | Type | Meaning |
 |---|---|---|
 | 0x00 | u32 | flags (bit 0 set from a source flag; [unknown]) |
-| 0x04 | PixelFormat | the chosen format (copy of list entry) |
+| 0x04 | PixelFormat | the **source image's** format, *not* the format of the data: evaluateTexturePixelFormat copies the source description (`Dimensions` +0xc, with its alpha flags applied) here with `convertPixelFormat`. In game it is 16-bit (565/1555/4444), 24-bit, L8, palettised or 32-bit. A driver must ignore it for the upload; GL's bindTexture (0x10002e10) never reads it |
 | 0x14 | f32 | priority (GL `glPrioritizeTextures`) |
 | 0x18 | u32 | last-use stamp (sr's LRU counter) |
-| 0x1c | u32 | bytes of all levels |
+| 0x1c | u32 | bytes of all levels, in the format at +0x30 (allocTextureData's allocation) |
 | 0x20 | u32 | width of level `first` (power of two, clamped to Info min/max and aspect ratio, reduced by `setTextureReduction`) |
 | 0x24 | u32 | height of level `first` |
 | 0x28 | u32 | first level (0) |
 | 0x2c | u32 | last level (mip chain down to the minimum size, unless the source asks for no mipmaps and Info flag 0x40 is clear) |
-| 0x30 | u32 | index into the driver's `PixelFormatList` |
+| 0x30 | u32 | index into the driver's `PixelFormatList`: **the format the pixel data are in**. createNewTexture wraps each level in an `srColorSurface` of the matched list format and has the texture fill it (`getMipmapData`), converting from the source on the way; GL picks its `glTexImage2D` format and type from this index alone |
 | 0x34 | u32 | [unknown] (from a per-texture hint table at srGERD+0x1fc4) |
-| 0x38 | ptr[12] | pixel data per level (absolute level index); tightly packed rows, pitch = (width >> (level − first)) × bytes per pixel. Twelve levels cover 2048 down to 1, so a driver should report at most 2048 as its maximum texture size [I] |
+| 0x38 | ptr[12] | pixel data per level (absolute level index), in the +0x30 format; tightly packed rows, pitch = (width >> (level − first)) × bytes per pixel, height >> (level − first) rows. sr.dll does **not** clamp these to 1: the tail of a non-square chain has a 0 width or height and 0 bytes (allocTextureData 0x100321f0). Twelve levels cover 2048 down to 1, so a driver should report at most 2048 as its maximum texture size [I] |
 | 0x68 | ptr | **driver handle**: sr sets 0 on creation, the driver owns it, `deleteTexture` clears it |
 | 0x74 | u32 | [unknown] flag from the source (`Dimensions` flag 0x20) [I] |
 
-Palettised textures: the pixel data are 8-bit indices; sr.dll keeps the `srPalette` and binds it with
-`bindPalette` before `bindTexture` (changeTexture 0x10032700) [C]. The sky TGAs are palettised, so under GL
-they go through the index path; GL also forces their alpha to opaque.
+Palettised textures: only when the driver lists an index format (type 3) and sr.dll matches it are the pixel
+data 8-bit indices; sr.dll then keeps the `srPalette` and binds it with `bindPalette` before `bindTexture`
+(changeTexture 0x10032700) [C]. The sky TGAs are palettised, so under GL they go through the index path; GL
+also forces their alpha to opaque. Without an index format in the list the indices are expanded by sr.dll,
+but +0x04 still says "type 3", which is what misled srDD_Vulkan's first phase-3 build into refusing almost
+every texture in game (correction 2026-12-20).
 
 ### 3.6 Palette
 
@@ -722,8 +727,10 @@ No other module imports from an `srDD_*.dll`, and only sr.dll holds the device p
 - **The matrix is row-major** in memory with column vectors (GL transposes before `glLoadMatrixf`).
 - **Client arrays die after the call** (4.4). Copy, never keep pointers. `fence` must mean "done reading".
 - **Upload in `bindTexture`**: with Info flag 0x20 sr.dll may free its CPU copy right after the bind.
-  Advertise only what you can upload; without an index format sr.dll should convert palettised images
-  (the sky) itself [I], which avoids the palette path entirely. If you do offer it, expand indices with
+  The data are in the list entry at `formatIndex` (+0x30); `Texture.format` (+0x04) is the *source* format
+  and must not be used to read the pixels (3.5). Level sizes can reach 0 on one side.
+  Advertise only what you can upload; without an index format sr.dll converts palettised images
+  (the sky) itself [C], which avoids the palette path entirely. If you do offer it, expand indices with
   the palette bound just before.
 - **Report a real aspect ratio** (Info +0x34) and texture size, or sr.dll pads textures to squares.
 - **The driver owns fullscreen** (2.3, openWindow). Restore the mode and window style in `closeWindow`.

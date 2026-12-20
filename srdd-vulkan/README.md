@@ -40,12 +40,17 @@ played in the game yet; play with DirectX7 until it has.
 - **Textures**: `bindTexture` uploads every level the first time (handle at +0x68), because sr.dll may
   free its copy right after. `texSubImage` / `texImage` update a level, in order with the frame's draws.
   `deleteTexture` frees the image once the GPU is done with it. Samplers from `setTextureParameters`.
-  Only RGBA8 is offered, so sr.dll expands palettised (the sky) and 16-bit images itself.
+  Only RGBA8 is offered, so sr.dll converts every image (16-bit, 24-bit, L8, palettised: the sky) to RGBA8
+  itself; the data's format is the list entry at `formatIndex`. `Texture.format` (+0x04) only describes
+  the source image and is counted per format in the log summary. (The first phase-3 build read it as the
+  data's format and refused nearly every texture in game: fixed.)
 - extCommand 0xF01 (HMG_3DE forwarding `WM_ACTIVATEAPP`) and 0xF00 (fog range) are ignored, as in DX7.
 - Minimised: frames are recorded but not shown, without blocking. A window destroyed under the driver
   is noticed and nothing waits on it.
 - Calls are counted; `srDD_Vulkan.log` (next to the DLL) has the first three calls of each slot, a
-  summary at `closeWindow`, a "still running" line every 60 s, and the totals at unload.
+  summary at `closeWindow`, a "still running" line every 60 s, and the totals at unload. Warnings that can
+  repeat per call are logged five times each, then only counted in the summary, and the file is capped at
+  32 MB.
 
 ## Trying it
 
@@ -105,7 +110,9 @@ The render tests drive the driver the way sr.dll does and read pixels and depth 
 modes, depth test and write, scissor (draws and clears), a viewport sub-rectangle, blending, alpha test,
 colour write, byte colours with stride 0 and the in-game array mask, strips, fans, u8/u16 indices,
 `drawArrays`, polygon offset, specular, fog; then a checkerboard texture uploaded at the bind, modulate,
-the detail stage, a mip chain, `texSubImage` between and inside frames, and an unsupported format.
+the detail stage, a mip chain, `texSubImage` between and inside frames, every source format the game
+sends (565, 1555, 4444, 24-bit, L8, palettised with `bindPalette`) as sr.dll passes them, a non-square chain
+with 0-byte levels, the warning rate limit, and an unsupported format.
 
 ## Code
 
