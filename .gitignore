@@ -6,5 +6,8 @@ CLAUDE.local.md
 .claude/worktrees/
 .claude/settings.local.json
 
+# local reference material (analysis output, notes); never committed
+.scratch/
+
 # engine build folder
 engine/build*/
