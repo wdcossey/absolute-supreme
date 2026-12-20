@@ -494,3 +494,33 @@ TEST_CASE("physics: the head in the snow is reported") {
   r.step({}, &flat);
   CHECK(r.events().headHit);
 }
+
+TEST_CASE("physics: halfpipe fixplanes pull the rider onto the lip's plane") {
+  RiderSettings s = noGravity(true);
+  RiderPhysics r(quietGeneric(), quietPlayer(), BoardPhysics{}, s);
+  r.setFixplanePoints({{-10, 5, 0}, {10, -3, 0}, {50, 0, 50}});  // the odd third point is dropped
+  // Normal (b - a) x up = +z here: the distance is z, within the segment only.
+  CHECK_NEAR(r.fixplaneDistance(0, {3, -7, 0.5f}), 0.5, 1e-6);
+  CHECK(r.fixplaneDistance(0, {10.5f, 0, 0.5f}) > 1e30f);
+  CHECK(r.fixplaneDistance(1, {0, 0, 0}) > 1e30f);
+  // 0.5 m in front (inside hjf_plane_pos_width 0.7), at rest: an impulse of hjf_p_factor * 0.5 * m.
+  r.reset({0, -50, 0.5f}, Mat3{}, {}, true);
+  r.setFixplanePoints({{-10, 0, 0}, {10, 0, 0}});
+  r.step({}, nullptr);
+  CHECK_NEAR(r.body().velocity().z, -0.5, 1e-4);
+  // The damping (hjf_d_factor) takes the speed across back out and the spring sets it again: with
+  // both factors -1 the velocity across is minus the distance, an exponential approach (1 % a tick).
+  r.step({}, nullptr);
+  CHECK_NEAR(r.body().velocity().z, -0.495, 1e-3);
+  for (int i = 0; i < 98; ++i) r.step({}, nullptr);
+  CHECK_NEAR(r.body().position().z, 0.5 * std::pow(0.99, 100), 0.01);
+  // Out of range (1 m in front) or not on a halfpipe: nothing.
+  r.reset({0, -50, 1.0f}, Mat3{}, {}, true);
+  r.step({}, nullptr);
+  CHECK_NEAR(r.body().velocity().z, 0.0, 1e-6);
+  RiderPhysics flat(quietGeneric(), quietPlayer(), BoardPhysics{}, noGravity(false));
+  flat.setFixplanePoints({{-10, 0, 0}, {10, 0, 0}});
+  flat.reset({0, -50, 0.5f}, Mat3{}, {}, true);
+  flat.step({}, nullptr);
+  CHECK_NEAR(flat.body().velocity().z, 0.0, 1e-6);
+}

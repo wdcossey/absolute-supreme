@@ -72,8 +72,8 @@ The order inside the step; what phase 1 implements is marked **(P1)**.
    speed closes a fraction f of its gap to Vref: 0.1 % per tick towards 20 m/s with the shipped values.
    Note that |v| is the move of the last tick, so on the ground this also drops the part of |P| the
    contact kept (above).
-5. Halfpipe processing when the level's halfpipe flag is set (FUN_1009dad0, FUN_10080bb0, FUN_1009d970;
-   the hjf_* plane keys). Not decoded.
+5. Halfpipe processing when the level's halfpipe flag is set (global object +0x174): the fixplane spring
+   **(P2)** and a rotation helper (FUN_10080bb0, not decoded); below.
 6. **Forces (P1)**, air or ground branch, below, plus gravity (0, m * 9.81, 0), m = plrcnf mass; the
    turning and flipping torques and the spin damping **(P2)**.
 7. **Integrate (P1)** with dt = 0.01, then clamp |L| to 2 m.
@@ -147,6 +147,27 @@ order nose, middle, tail, head:
 (FUN_10096d80) looks landing_reacting_time ahead, from landing_start_height up:
 p = x + v T + (0, 9.81 T^2 + landing_prediction_offset, 0); if that point is under the ground the
 target becomes the ground's down normal there. The torque is small: 0.5 rad of roll takes about 4.5 s.
+
+## Halfpipe fixplanes [C]
+
+Halfpipe levels place `Fixplane_Point` objects (four in Alpine and Village, five in Forest; the game
+warns "illegal fixplane point count" for an odd count and uses count & ~1, at most 4: FUN_10097320).
+Each pair (in the order of the game's object list; taken as file order [I]) spans a vertical plane
+through one lip of the pipe (FUN_1009db80): a and b with y = 0, n = normalize((b - a) x (0, 10, 0)),
+offset n . a. The distance of a point p is d = n . p - offset, counted only while the foot point lies
+between a and b (the two distances to them add up to at most 1.01 lengths; FUN_1009dcb0).
+
+Each airborne tick (FUN_1009d970) the first plane with -hjf_plane_neg_width <= d <= hjf_plane_pos_width
+(2 and 0.7) gives an impulse at the centre of mass:
+
+    j = (hjf_p_factor d + hjf_d_factor (n . v)) m n          (both factors -1 shipped and by default)
+
+With both factors -1 that sets the speed across the plane to -d: the rider drifts back onto the lip's
+plane, 1 % of the distance a tick, so an air out of the pipe comes back down into it. The plane's
+normal is remembered (+0x450, flag +0x45c), and while it is set the air righting turns the rider's
+down axis towards -n instead of the landing target (FUN_1009dad0, with the halfpipe constants 0.15 and
+0.975). The same -n goes to a rotation helper (FUN_10080bb0, a table of angles and FUN_100807f0) that
+adds angular momentum in the air; it is not decoded.
 
 ## Angular dynamics [C]
 
@@ -302,6 +323,8 @@ game's value for a missing key [C]; "shipped" is the 1.035 file.
 | fall_impulse_limit / tumble_impulse_limit | +0xf8 / +0x140 | 700 / 200 | | landing impact: fall / stumble |
 | fall_end_speed / fall_wait_time | +0xf4 / +0xfc | 0.5 / 2.5 | | the end of a fall |
 | fall_friction_factor_fluid / _norm | +0x100 / +0x104 | 10 / 6 | 7.5 / 8 | ground friction, fallen |
+| hjf_p_factor / hjf_d_factor | +0x108 / +0x10c | -1 / -1 | -1 / -1 | halfpipe fixplane spring / damping |
+| hjf_plane_pos_width / _neg_width | +0x110 / +0x114 | 0.7 / 2 | 0.7 / 2 | fixplane range in front / behind |
 | spin_scale / flip_scale | +0x118 / +0x11c | 1 / 2.5 | 1 / 2.5 | take-off angular impulses |
 | jump_init_magnitude_factor / jump_max_load_time | +0x120 / +0x124 | 0.6 / 2 | 0.4 / 0.85 | jump power from the charge time |
 | jump_move_time_len / jump_move_up | +0x128 / +0x12c | 0.04 / 0.3 | 0.04 / 0.3 | jump push |
@@ -354,11 +377,22 @@ shipped files (error = distance to the recorded position):
 | HALFPIPE | 11 | 0.17 m / 0.89 m | 0.54 m / 1.0 m / 1.1 m / 1.1 m / 1.1 m |
 | RAMP | 7 | 1.7 mm / 0.15 m | 0.2 mm / 0.3 mm / 1 mm / 1 mm / 0.15 m |
 
+Halfpipe airs are mostly not free flight (the fixplane acts on them), so the cut above keeps only 11
+short pieces. Cut only at teleports, the three halfpipe guides give 17 flights:
+
+| Halfpipe flights (17) | Per tick median / p95 | At landing median / p75 / p90 / max |
+|---|---|---|
+| without the fixplanes | 0.29 m / 3.5 m | 1.01 / 1.14 / 3.4 / 6.3 m |
+| with the fixplanes | 0.08 m / 3.5 m | 0.27 / 0.96 / 3.3 / 6.2 m |
+
+The spring explains most of the typical air; the tail is the undecoded rotation helper, the walls and
+collisions.
+
 Track and ramp flights are reproduced to millimetres: gravity, linear drag and the speed compensation are
 the whole flight model. The tail is a trick with spin or flip input (the compensation pauses; the replay
 does not record the input), collisions the cut misses and falls; one Forest flight shows a mid-air object
-hit after which the drag is air_fluid_friction_coeff_fall (fallen). Halfpipe flights miss by decimetres
-to a metre: the halfpipe code (step 5) is not modelled.
+hit after which the drag is air_fluid_friction_coeff_fall (fallen). The halfpipe pieces miss by decimetres
+to a metre without the fixplanes (they run without them here; see the halfpipe table above).
 
 **Straight runs on the snow:** 118 windows of 1 s on the Tracks courses (on the ground throughout, canting
 below 0.02, heading change below 2 degrees, speed above 5 m/s), started from the recorded state, the
@@ -421,8 +455,8 @@ guide's depth and the stale object heights.
 
 - PRACTICE's guide.dat fits the flight model worse than any other file (best median 0.15 m at landing):
   a different rider config, or a recording from an older build?
-- The halfpipe branch (hjf_* keys, the halfpipe flag at +0x174 of the global object) and the halfpipe
-  flights.
+- The halfpipe rotation helper (FUN_10080bb0, FUN_100807f0, the angle table at 0x10169bcc) and the
+  order of the fixplane points in the game's object list.
 - FUN_1009cc30 (resting contact on objects, 23 KB) and the object collisions; the nose-only / tail-only
   edge corrections; where the ice_* keys are used.
 - The trick-state air-control factor (request +0x9c .. +0xa8) and the trick code that sets spin and flip

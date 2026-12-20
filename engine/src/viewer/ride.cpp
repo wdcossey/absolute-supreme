@@ -2,6 +2,9 @@
 
 #include <cmath>
 #include <cstdio>
+#include <vector>
+
+#include "core/strings.hpp"
 
 namespace supreme::viewer {
 
@@ -40,7 +43,17 @@ RideSession::RideSession(const GameFs& fs, const level::Level& level, RiderView&
     if (!ch->boardConfigFile.empty()) physics::loadBoard(fs, ch->boardConfigFile, board_);
   }
   controller_ = physics::Controller(generic_);
-  rider_ = std::make_unique<physics::RiderPhysics>(generic_, player_, board_);
+  physics::RiderSettings settings;
+  settings.halfpipe = toLowerAscii(level.ref.type) == "halfpipe";
+  rider_ = std::make_unique<physics::RiderPhysics>(generic_, player_, board_, settings);
+  if (settings.halfpipe) {
+    std::vector<physics::Vec3> points;
+    for (std::size_t i : level.objects.ofType("Fixplane_Point")) {
+      const level::Vec3 p = level.objects.objects[i].position;
+      points.push_back({p.x, p.y, p.z});
+    }
+    rider_->setFixplanePoints(points);
+  }
   view_.setDriven(true);
   restart();
 }

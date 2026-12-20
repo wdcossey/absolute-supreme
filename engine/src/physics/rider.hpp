@@ -121,6 +121,13 @@ class RiderPhysics {
   // the contact points' depth follows it (FUN_10098360 reads the board matrix of the pose each tick).
   void setBoardFrame(const Mat3& rotation, Vec3 position);
 
+  // The halfpipe's Fixplane_Point objects (positions, file order): each pair spans a vertical plane
+  // through a lip; in the air near one (settings().halfpipe) a spring pulls the rider onto it and the
+  // righting turns it towards the plane. 0, 2 or 4 points are used (an odd one is dropped).
+  void setFixplanePoints(const std::vector<Vec3>& points);
+  // Signed distance of p from fixplane i (0, 1) across the plane, or FLT_MAX past its ends / no plane.
+  float fixplaneDistance(std::size_t i, Vec3 p) const noexcept;
+
   // One 10 ms tick. With ground == nullptr the rider never touches anything (pure flight).
   void step(const RiderInput& input, const Ground* ground);
 
@@ -184,6 +191,16 @@ class RiderPhysics {
   Vec3 filteredAccel_;                 // +0x42c: 0.98 / 0.02 filtered acceleration
   Vec3 airTarget_{0.0f, 1.0f, 0.0f};   // request +0x88
   float clearance_ = 0.0f, lastClearance_ = 0.0f;  // +0x398, +0x39c
+
+  struct Fixplane {
+    Vec3 a, b;          // the two points, y = 0
+    Vec3 normal;        // horizontal, (b - a) x up
+    float offset = 0;   // normal . a
+    float inverseLength = 0;
+  };
+  std::vector<Fixplane> fixplanes_;    // physics +0x460, +0x49c
+  bool fixplaneHit_ = false;           // +0x45c: a plane acted in the last airborne tick
+  Vec3 fixplaneNormal_;                // +0x450
 };
 
 // The rotation matrix of a rotation vector (angle = its length, right-handed): HMG_HTL_2!M3x3_V3_Spin.

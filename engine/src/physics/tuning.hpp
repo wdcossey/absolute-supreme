@@ -48,6 +48,10 @@ struct GenericPhysics {
   float fall_wait_time = 2.5f;                         // +0xfc ... after this long on the ground
   float fall_friction_factor_fluid = 10.0f;            // +0x100 fluid friction while fallen
   float fall_friction_factor_norm = 6.0f;              // +0x104 Coulomb factor while fallen
+  float hjf_p_factor = -1.0f;                          // +0x108 halfpipe plane spring (per m, times m) ...
+  float hjf_d_factor = -1.0f;                          // +0x10c ... and damping (times m)
+  float hjf_plane_pos_width = 0.7f;                    // +0x110 the plane acts this far in front ...
+  float hjf_plane_neg_width = 2.0f;                    // +0x114 ... and this far behind
   float spin_scale = 1.0f;                             // +0x118 take-off spin impulse (times m)
   float flip_scale = 2.5f;                             // +0x11c take-off flip impulse (times m)
   float jump_init_magnitude_factor = 0.6f;             // +0x120 jump strength without charging

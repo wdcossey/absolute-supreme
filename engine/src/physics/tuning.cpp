@@ -55,6 +55,10 @@ GenericPhysics GenericPhysics::parse(const config::Segment& root) {
   SUPREME_KEY(fall_wait_time);
   SUPREME_KEY(fall_friction_factor_fluid);
   SUPREME_KEY(fall_friction_factor_norm);
+  SUPREME_KEY(hjf_p_factor);
+  SUPREME_KEY(hjf_d_factor);
+  SUPREME_KEY(hjf_plane_pos_width);
+  SUPREME_KEY(hjf_plane_neg_width);
   SUPREME_KEY(spin_scale);
   SUPREME_KEY(flip_scale);
   SUPREME_KEY(jump_init_magnitude_factor);

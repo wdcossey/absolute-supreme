@@ -1,6 +1,7 @@
 #include "physics/rider.hpp"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 
 #include "level/level.hpp"
@@ -127,6 +128,7 @@ void RiderPhysics::reset(Vec3 position, const Mat3& rotation, Vec3 velocity, boo
   turnAccum_ = flipAccum_ = filteredAccel_ = {};
   airTarget_ = {0.0f, 1.0f, 0.0f};
   clearance_ = lastClearance_ = 0.0f;
+  fixplaneHit_ = false;
   setBoardFrame(Mat3{}, {0.0f, settings_.rideHeight - kBoardPoints[0].y, 0.0f});
   for (std::size_t i = 0; i < 3; ++i) points_[i] = boardTarget_[i];
   points_[3] = kHeadPoint;
@@ -149,6 +151,36 @@ void RiderPhysics::setBoardFrame(const Mat3& rotation, Vec3 position) {
     const Vec3 p = rotation * kBoardPoints[i] + position;
     boardTarget_[i] = {kBoardPoints[i].x, p.y, kBoardPoints[i].z};
   }
+}
+
+void RiderPhysics::setFixplanePoints(const std::vector<Vec3>& points) {
+  // FUN_10097320 / FUN_1009db80: pairs of points, y dropped; the normal is (b - a) x (0, 10, 0),
+  // normalised.
+  fixplanes_.clear();
+  fixplaneHit_ = false;
+  const std::size_t n = std::min<std::size_t>(points.size() & ~std::size_t{1}, 4);
+  for (std::size_t i = 0; i + 1 < n; i += 2) {
+    Fixplane f;
+    f.a = {points[i].x, 0.0f, points[i].z};
+    f.b = {points[i + 1].x, 0.0f, points[i + 1].z};
+    const float len = length(f.b - f.a);
+    if (!(len > 0.0f)) continue;
+    f.normal = unit(cross(f.b - f.a, Vec3{0.0f, 10.0f, 0.0f}));
+    f.offset = dot(f.normal, f.a);
+    f.inverseLength = 1.0f / len;
+    fixplanes_.push_back(f);
+  }
+}
+
+float RiderPhysics::fixplaneDistance(std::size_t i, Vec3 p) const noexcept {
+  // FUN_1009dcb0: distance across the plane; past the segment's ends (the foot point farther than
+  // 1.01 lengths from the two points together) it does not count.
+  if (i >= fixplanes_.size()) return FLT_MAX;
+  const Fixplane& f = fixplanes_[i];
+  const float d = dot(f.normal, p) - f.offset;
+  const Vec3 q{p.x - d * f.normal.x, 0.0f, p.z - d * f.normal.z};
+  if ((length(q - f.a) + length(f.b - q)) * f.inverseLength > 1.01f) return FLT_MAX;
+  return d;
 }
 
 float RiderPhysics::referenceSpeed() const noexcept {
@@ -200,6 +232,23 @@ void RiderPhysics::step(const RiderInput& in, const Ground* ground) {
   if (riding && v.y > 0.0f) {
     const float f = referenceFactor();
     body_.setMomentumMagnitude(m * referenceSpeed() * f + speed * m * (1.0f - f));
+  }
+
+  // 2b. Halfpipe (FUN_1009d970, in the air): near a fixplane, a spring and damper impulse along its
+  //     normal pulls the rider onto it (hjf_p_factor per metre, hjf_d_factor per m/s, times m).
+  //     The game also runs a rotation helper here (FUN_10080bb0, not decoded).
+  if (settings_.halfpipe && airborne_ && !fixplanes_.empty()) {
+    fixplaneHit_ = false;
+    for (std::size_t i = 0; i < fixplanes_.size(); ++i) {
+      const float d = fixplaneDistance(i, body_.position());
+      if (d < -generic_.hjf_plane_neg_width || d > generic_.hjf_plane_pos_width) continue;
+      const Vec3& n = fixplanes_[i].normal;
+      const float j = (generic_.hjf_p_factor * d + dot(n, body_.velocity()) * generic_.hjf_d_factor) * m;
+      body_.addImpulse(n * j);
+      fixplaneHit_ = true;
+      fixplaneNormal_ = n;
+      break;
+    }
   }
 
   // 3. Forces through the centre of mass, and the steering torques.
@@ -366,7 +415,9 @@ void RiderPhysics::contact(const RiderInput& in, const Ground& ground, bool ridi
       // target (world down, or the landing surface's).
       const float torque = settings_.halfpipe ? kHalfpipeRightingTorque : kAirRightingTorque;
       const float keep = settings_.halfpipe ? kHalfpipeRightingKeep : kAirRightingKeep;
-      const Vec3 axis = unit(cross(column(r, 1), airTarget_)) * (torque * m);
+      // On a halfpipe the last fixplane's normal (turned down) replaces the target.
+      const Vec3 target = settings_.halfpipe && fixplaneHit_ ? fixplaneNormal_ * -1.0f : airTarget_;
+      const Vec3 axis = unit(cross(column(r, 1), target)) * (torque * m);
       body_.setAngularMomentum(axis * (1.0f - keep) + body_.angularMomentum() * keep);
       body_.clampAngularMomentum(m + m);
     }

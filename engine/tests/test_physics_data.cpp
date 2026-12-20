@@ -149,7 +149,7 @@ constexpr std::size_t kSkip = 6;
 // Airborne runs of at least 10 frames (not from frame 0: replays start with a hold before the race), cut
 // short where the recorded path stops being free flight: an acceleration more than 25 m/s^2 off gravity
 // plus drag means a collision, a fall or the halfpipe wall.
-std::vector<Flight> flights(const ReplayFile& f, float mass, float drag) {
+std::vector<Flight> flights(const ReplayFile& f, float mass, float drag, float cut = 25.0f) {
   std::vector<Flight> out;
   const std::size_t n = f.p.size();
   for (std::size_t i = 0; i < n;) {
@@ -173,7 +173,7 @@ std::vector<Flight> flights(const ReplayFile& f, float mass, float drag) {
     for (std::size_t k = s + 1; k < e; ++k) {
       const Vec3 v0 = velocityAt(f, k), v1 = velocityAt(f, k + 1);
       const Vec3 free = v0 * (-drag / mass) + Vec3{0.0f, kGravity, 0.0f};
-      if (length((v1 - v0) * (1.0f / kDt) - free) > 25.0f) {
+      if (length((v1 - v0) * (1.0f / kDt) - free) > cut) {
         e = k;
         break;
       }
@@ -184,13 +184,15 @@ std::vector<Flight> flights(const ReplayFile& f, float mass, float drag) {
 }
 
 // Simulates a flight from its recorded take-off state; errors per tick (frames start+1 .. end).
-std::vector<double> simulateFlight(const ReplayFile& f, const Flight& fl, const GenericPhysics& gen, float mass) {
+std::vector<double> simulateFlight(const ReplayFile& f, const Flight& fl, const GenericPhysics& gen, float mass,
+                                   const std::vector<Vec3>* fixplanes = nullptr) {
   PlayerPhysics player;
   player.mass = mass;
   RiderSettings settings;
   settings.halfpipe = isHalfpipe(f);
   RiderPhysics rider(gen, player, BoardPhysics{}, settings);
   rider.reset(f.p[fl.start], f.r[fl.start], velocityAt(f, fl.start), true);
+  if (fixplanes) rider.setFixplanePoints(*fixplanes);
   std::vector<double> err;
   for (std::size_t k = fl.start + 1; k <= fl.end; ++k) {
     rider.step({}, nullptr);
@@ -245,10 +247,30 @@ TEST_CASE("physics: flights from take-off to landing follow the replays [data]")
   const std::vector<ReplayFile> files = loadReplays(fs);
   REQUIRE(files.size() >= 50);
 
-  Stats tracks, halfpipe, ramp;
+  Stats tracks, halfpipe, ramp, pipeFree, pipePlanes;
   std::size_t total = 0;
+  std::size_t fixplanePoints = 0;
   for (const ReplayFile& f : files) {
     const float m = bestMass(f, masses, gen);
+    if (isHalfpipe(f)) {
+      // The halfpipe's fixplanes (Fixplane_Point objects); its flights are mostly not free, so here
+      // they are cut only at teleports, and run with and without the planes.
+      const level::Level lvl = level::loadLevel(fs, f.ref);
+      std::vector<Vec3> points;
+      for (std::size_t i : lvl.objects.ofType("Fixplane_Point")) {
+        const level::Vec3 p = lvl.objects.objects[i].position;
+        points.push_back({p.x, p.y, p.z});
+      }
+      fixplanePoints += points.size();
+      for (const Flight& fl : flights(f, m, gen.air_fluid_friction_coeff, 1e9f)) {
+        const std::vector<double> a = simulateFlight(f, fl, gen, m);
+        const std::vector<double> b = simulateFlight(f, fl, gen, m, &points);
+        pipeFree.perTick.insert(pipeFree.perTick.end(), a.begin(), a.end());
+        pipeFree.atEnd.push_back(a.back());
+        pipePlanes.perTick.insert(pipePlanes.perTick.end(), b.begin(), b.end());
+        pipePlanes.atEnd.push_back(b.back());
+      }
+    }
     Stats& s = isHalfpipe(f) ? halfpipe : (isRamp(f) ? ramp : tracks);
     for (const Flight& fl : flights(f, m, gen.air_fluid_friction_coeff)) {
       const std::vector<double> err = simulateFlight(f, fl, gen, m);
@@ -262,6 +284,9 @@ TEST_CASE("physics: flights from take-off to landing follow the replays [data]")
   report("Tracks", tracks);
   report("HALFPIPE", halfpipe);
   report("RAMP", ramp);
+  std::printf("halfpipe flights cut only at teleports (%zu fixplane points over the halfpipe levels):\n", fixplanePoints);
+  report("no planes", pipeFree);
+  report("planes", pipePlanes);
 
   REQUIRE(tracks.atEnd.size() >= 1000);
   // Gravity, drag and the reference-speed pull reproduce track flights to millimetres. The tail is mid-air
@@ -270,6 +295,12 @@ TEST_CASE("physics: flights from take-off to landing follow the replays [data]")
   CHECK(percentile(tracks.atEnd, 0.75) < 0.02);
   CHECK(percentile(tracks.atEnd, 0.9) < 0.05);
   CHECK(percentile(tracks.perTick, 0.5) < 0.005);
+  // The fixplane spring explains much of the halfpipe airs (the rotation helper FUN_10080bb0 and the
+  // walls are not modelled).
+  if (!pipePlanes.atEnd.empty()) {
+    CHECK(percentile(pipePlanes.atEnd, 0.5) < 0.5 * percentile(pipeFree.atEnd, 0.5));
+    CHECK(percentile(pipePlanes.perTick, 0.5) < 0.5 * percentile(pipeFree.perTick, 0.5));
+  }
 }
 
 TEST_CASE("physics: straight runs on the snow follow the replays [data]") {
