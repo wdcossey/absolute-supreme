@@ -123,14 +123,24 @@ dxwrapper is built from its own repository: clone it into a `dxwrapper` folder n
 build the Win32 Release configuration. `deploy.ps1` picks up `dxwrapper\bin\Release\stub.dll` and
 `dxwrapper.dll` from there (or pass `-DxWrapperBin <folder>`). See [`deploy/README.md`](deploy/README.md).
 
-`deploy\package.ps1 [-Version <label>]` builds the player zip in `build\package` from the same files and
-fails if any binary imports a Visual C++/UCRT/D3DX runtime (everything links the CRT statically).
+The experimental Vulkan renderer (`srDD_Vulkan.dll`, phase 1) is a separate project, see
+[`srdd-vulkan/README.md`](srdd-vulkan/README.md):
+```
+cmake -S srdd-vulkan -B srdd-vulkan/build -G "Visual Studio 18 2026" -A Win32
+cmake --build srdd-vulkan/build --config Release
+ctest --test-dir srdd-vulkan/build -C Release
+```
+
+`deploy\package.ps1 [-Version <label>]` builds the player zip in `build\package` from the same files (plus
+`srDD_Vulkan.dll`, inactive in `optional\`, so build `srdd-vulkan` first) and fails if any binary imports a
+Visual C++/UCRT/D3DX runtime (everything links the CRT statically).
 
 ### CI and releases
 
 `.github/workflows/ci.yml` runs on every push to `main` and on pull requests: it builds dxwrapper from
-upstream at a pinned commit (`DXWRAPPER_REF`, cached), builds `Supreme.asi` with warnings as errors, and
-uploads the package as an artifact. Pushing a `v*` tag also publishes a GitHub release with the zip.
+upstream at a pinned commit (`DXWRAPPER_REF`, cached), builds `Supreme.asi` and `srDD_Vulkan.dll` with warnings
+as errors, runs their tests (the Vulkan render test reports "Skipped" on runners without a GPU), and uploads
+the package as an artifact. Pushing a `v*` tag also publishes a GitHub release with the zip.
 `Supreme.log` names the build (`==== Supreme.asi <tag or ci-commit> loaded`; local builds say `dev`).
 
 ## Credits

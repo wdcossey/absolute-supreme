@@ -1,0 +1,9 @@
+LIBRARY srDD_Vulkan
+EXPORTS
+  srDDGetDriverApiVersion
+  srDDGetDriverName
+  srDDConfigureDriver
+  srDDGetDeviceCount
+  srDDGetDeviceName
+  srDDInitDevice
+  srDDVulkanGetLastError

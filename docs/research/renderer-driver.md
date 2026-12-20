@@ -53,7 +53,16 @@ virtual addresses at the default image base (`0x10000000` for every DLL here). "
 | Card list (Display_Config) | `HMG_3DE.dll` 0x1000a920 (`Engine::Available_Cards`) | `srSystem::scanLibraries("srDD*")`, then for each DLL `srDDGetDeviceCount` and `srDDGetDriverName` through `srDynamicLibrary::getFunction` [C] |
 | Card match | `HMG_3DE.dll` 0x1000ac10 | Calls `srDDConfigureDriver("DISABLENONDISPLAYDEVICES=0,DISABLEPRIMARYHEL=1, ENABLETRIPLEBUFFER=0")` on every driver, compares `srDDGetDriverName()` with the card's name, then walks `srDDGetDeviceName` / `srDDGetDeviceCount` [C] |
 | Mode list | `HMG_3DE.dll` 0x1000af60 | If the card's name is `"OpenGL"` it returns a fixed list (0x1000b230: 640×480, 800×600, 1024×768 …, 16 bit). Otherwise `srGERD::loadDevice(name, NULL, card)`, `createContext(hwnd)`, `getDisplayModeCount` / `getDisplayModeInfo` (i.e. the driver's `getWindowList`) [C] |
-| Real open | `HMG_3DE.dll` 0x1000b435 / 0x1000b64f / 0x1000b696 … | `srGERD::loadDevice(api_name, NULL, card_id)`, `createContext`, `openWindow` [C] |
+| Real open | `HMG_3DE.dll` 0x1000b3e0 (`Engine::Open_Display`) → 0x1000b620 (`Engine::Open_Window`) | `srGERD::loadDevice(api_name, NULL, card_id)`, `createContext`, `setSwapInterval(0)`, then the mode search below and `openWindow` [C] |
+
+**How the mode is chosen** (`Open_Window` 0x1000b620) [C]: fullscreen walks `getDisplayModeCount` /
+`getDisplayModeInfo` (the driver's `getWindowList`, copied by sr.dll) for an entry whose width, height
+**and bits per pixel** all equal `rd_config.txt`'s `width`, `height` and `depth`, and opens that index.
+No match: it logs "Cant open required display mode" and opens **index 0**, which is why a missing mode
+drops the game to 640×480 (the first entry). A driver should list every resolution at 16 and 32 bpp.
+The game also asks for no vsync (`setSwapInterval(0)`) before opening; the driver sees it as an
+`update` with swap interval 0. `Available_Resolutions` (0x1000af60) creates a context only to read the
+list, then calls `deleteContext` and deletes the srGERD without opening a window.
 
 `api_name` and `card_id` come from `rd_config.txt` (read by `Supreme.exe`, passed to
 `Engine::Select_Card`). `Display_Config.exe` lists cards through `Engine::Available_Cards`, so a new
@@ -312,7 +321,7 @@ u32 bits per pixel } [C].
 | 0x04 | in | u32 | debug flag (sr sets 1 when its debug config bit is on) |
 | 0x08 | in | ptr | debug print callback, `void __cdecl (const char*)` (`srGERD::debugWrite` @0x10022fb0) |
 | 0x0c | out | u32 | driver API version (`0x128`) |
-| 0x10 | out | u32 | driver ID (`e_driverID`; DX7 2, GL 3; `srGERD::getDriverID`) |
+| 0x10 | out | u32 | driver ID (`e_driverID`; DX7 2, GL 3; `srGERD::getDriverID`). Only use: the srGERD constructor keeps its device list sorted by it, so the lowest ID is `getFirst()`, the "best available" fallback of HMG_3DE's Open_Display [C] |
 | 0x14 | out | char[64] | driver name |
 | 0x54 | out | char[64] | version string |
 
@@ -322,17 +331,17 @@ sr.dll pre-fills defaults (`initDDInfo` @0x100231f0), then calls getInfo [C].
 
 | Off | Type | sr default | GL | Meaning |
 |---|---|---|---|---|
-| 0x00 | u32 | 0 | max viewport w | max buffer width (openWindow refuses larger) |
+| 0x00 | u32 | 0 | max viewport w | max buffer width (openWindow refuses larger); DX7: the largest display mode |
 | 0x04 | u32 | 0 | max viewport h | max buffer height |
 | 0x08 | u32 | 4 | `GL_SUBPIXEL_BITS` | sub-pixel bits [I] |
-| 0x0c | u32 | 0x10 | 0x20 | depth bits [I] |
+| 0x0c | u32 | 0x10 | 0x20 | depth bits [C: DX7 sets 32/24/16/8 from the z-buffer depth caps] |
 | 0x10 | f32 | 1.0 | – | [unknown] |
 | 0x14 | f32 | 65536.0 | – | [unknown, depth scale?] |
-| 0x18 | u32 | 0 | 0x60 | flags: 0x20 = sr may free its CPU copy of a texture after `bindTexture` (changeTexture → releaseTextureSurfaceData); 0x40 = always build the mip chain (evaluateTextureDimensions) [C] |
-| 0x1c | u32 | 0x100 | 0x100 | [unknown; palette size?] |
+| 0x18 | u32 | 0 | 0x60 (DX7 0x20) | flags: 0x20 = sr may free its CPU copy of a texture after `bindTexture` (changeTexture → releaseTextureSurfaceData); 0x40 = always build the mip chain (evaluateTextureDimensions) [C] |
+| 0x1c | u32 | 0x100 | 0x100 | [unknown; palette size?] (DX7 writes 200) |
 | 0x20 | f32 | 1/255 | 1/255 | [unknown; colour quantum] |
 | 0x24 | u32 | 0x200000 | 0x1000000 | texture memory in bytes [I] |
-| 0x28 | u32 | 1 | 1 | texture stages (sr clamps to 2; `getMaxTextureStages`) |
+| 0x28 | u32 | 1 | 1 | texture stages (sr clamps to 2; `getMaxTextureStages`); DX7: the device's stage count, at most 2, 1 with `DISABLEDETAILTEXTURES` |
 | 0x2c | u32 | 1 | 1 | minimum texture size |
 | 0x30 | u32 | 0x100 | `GL_MAX_TEXTURE_SIZE` | maximum texture width and height |
 | 0x34 | u32 | 1 | max size; 8 on 3Dfx; **1 for any unknown renderer** | maximum aspect ratio (1 = square only) |
@@ -402,7 +411,7 @@ driver [C unless marked]:
 | 0x2c | u32 | last level (mip chain down to the minimum size, unless the source asks for no mipmaps and Info flag 0x40 is clear) |
 | 0x30 | u32 | index into the driver's `PixelFormatList` |
 | 0x34 | u32 | [unknown] (from a per-texture hint table at srGERD+0x1fc4) |
-| 0x38 | ptr[12] | pixel data per level (absolute level index); tightly packed rows, pitch = (width >> (level − first)) × bytes per pixel |
+| 0x38 | ptr[12] | pixel data per level (absolute level index); tightly packed rows, pitch = (width >> (level − first)) × bytes per pixel. Twelve levels cover 2048 down to 1, so a driver should report at most 2048 as its maximum texture size [I] |
 | 0x68 | ptr | **driver handle**: sr sets 0 on creation, the driver owns it, `deleteTexture` clears it |
 | 0x74 | u32 | [unknown] flag from the source (`Dimensions` flag 0x20) [I] |
 
@@ -625,7 +634,9 @@ projection per camera/scene (the game draws 8 layered scenes per frame, see arch
 `invalidateResidentTextures` (`deleteTexture` 24 for each), `invalidatePalette` (`deletePalette` 29),
 `closeTexCache`, then `closeWindow` (9), then sr's `resetStatistics` and `accumRelease`.
 A new `openWindow` (8) follows; textures are uploaded again on their next `bindTexture`.
-`deleteContext` (31) on shutdown.
+`deleteContext` (31) on shutdown. `srGERD::deleteContext` (0x10023410) runs its own `closeWindow` first, so
+the driver always sees `closeWindow` before `deleteContext`, even though HMG_3DE's `Open_Display` calls
+`deleteContext` before `closeWindow` on a device it reuses [C].
 
 ---
 
@@ -660,7 +671,7 @@ No other module imports from an `srDD_*.dll`, and only sr.dll holds the device p
 
 1. **Clear and flip.** Exports, `getDriverInfo`, `createContext` (`VkSurfaceKHR` from the HWND, device,
    no swapchain yet), `getInfo` (max size ≥ the game's resolution), `getWindowList` (must contain the
-   `rd_config.txt` resolution, or sr.dll refuses the mode), `getTextureFormats` (RGBA8 only is enough to
+   `rd_config.txt` resolution at its depth, or HMG_3DE falls back to the first entry, see 1.1), `getTextureFormats` (RGBA8 only is enough to
    start), `openWindow` (swapchain; fullscreen as borderless or with `ChangeDisplaySettings`),
    `setClearValues`/`clearBuffers`, `beginFrame`/`endFrame`/`flipFrame` (present), `closeWindow`,
    `deleteContext`. Everything else as no-ops. The game should run with a cleared screen.
@@ -698,12 +709,19 @@ No other module imports from an `srDD_*.dll`, and only sr.dll holds the device p
 - **Threading**: sr.dll takes its own critical section around driver calls and `flushRenderers` yields
   while renderers are busy (`srThread::yield`); one thread at a time can be assumed [I].
 - **Fog was never visible under OpenGL**, and the stock look is DX7's: use DX7 (3.10) as the reference.
+- **The game is not DPI aware** (nothing in Supreme.exe, Supreme.asi or dxwrapper.ini, `ConfigureDpiAwareness = 0`,
+  sets it). On a scaled desktop Windows virtualises its coordinates: on a 3840×2160 monitor at 125 % the
+  monitor rectangle and the window's client area read as 3072×1728, so a borderless swapchain is created at
+  that size and DWM stretches it to the panel [C: seen with the srDD_Vulkan harness, which is DPI-unaware too].
+  The window exists before sr.dll loads the driver, so the driver cannot fix this for that window; it needs
+  per-monitor DPI awareness set at process start (Supreme.asi) or a manifest.
 
 ### 7.4 Selecting it
 
 - `rd_config.txt`: `api_name = "Vulkan";` and `card_id = 0;`. sr.dll then loads `srDD_Vulkan.dll`.
+- Done on `feature/srdd-vulkan-29` (`srdd-vulkan/`, phase 1, and the `supreme-asi` change below).
 - `supreme-asi/src/renderer.cpp` pins the renderer: `kDrivers` lists the five shipped drivers and
-  `canonicalName` returns "" for anything else, so today `[Display] Renderer = Vulkan` logs a warning and
+  `canonicalName` returns "" for anything else, so before that change `[Display] Renderer = Vulkan` logs a warning and
   falls back to DirectX7, and the `LoadLibrary` hook would refuse `srDD_Vulkan.dll` whenever another driver
   is pinned. To support it: add `"Vulkan"` to `kDrivers`, return `"0"` from `defaultCard("Vulkan")`, and
   update the `--renderer` help text (`supreme-asi/src/cmdline.cpp`) and the `[Display] Renderer` comment

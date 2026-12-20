@@ -25,6 +25,10 @@ WHAT'S IN HERE
   dxwrapper.ini           its settings (fullscreen/borderless/windowed, anti-aliasing, vsync)
   Supreme.asi             the fixes: startup crash, widescreen, controller, no-CD, ...
   Supreme.ini             settings for Supreme.asi (every option is explained inside)
+  optional\srDD_Vulkan.dll  experimental Vulkan renderer, phase 1: the game runs but shows only a
+                          cleared screen, no 3D yet. To try it, copy it next to Supreme.exe and
+                          start with --renderer Vulkan (or set Renderer = Vulkan in Supreme.ini).
+                          Leave it out for normal play.
 
   Command-line options for one launch: Supreme.exe --help
   Problems: Supreme.log in the game folder says what was loaded and applied.
@@ -32,3 +36,5 @@ WHAT'S IN HERE
 LICENCES
   dxwrapper (c) Elisha Riedlinger and contributors, zlib licence plus third-party components:
   see licenses\dxwrapper-License.txt.
+  optional\srDD_Vulkan.dll is built with the Khronos Vulkan headers (c) The Khronos Group Inc.,
+  Apache-2.0 or MIT: see licenses\Vulkan-Headers-MIT.txt.
