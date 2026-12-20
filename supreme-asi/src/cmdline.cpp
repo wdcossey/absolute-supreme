@@ -7,6 +7,8 @@
 #include <cctype>
 #include <functional>
 
+#include "file_redirect.hpp"
+
 namespace supreme {
 namespace {
 
@@ -159,13 +161,20 @@ const std::vector<Flag>& flags() {
          return o.play.rivals = v[0] - '0', true;
        }},
       {"--file", true, "--file PATH:KEY=VALUE  Override any key in any config file, e.g.\n"
-                       "                       --file Data/Detail_Config.txt:player_shadow=0",
+                       "                       --file Data/Detail_Config.txt:player_shadow=0\n"
+                       "                       KEY changes the key everywhere in the file; BLOCK.KEY only inside\n"
+                       "                       blocks named BLOCK (OUTER.INNER.KEY for nested ones), e.g.\n"
+                       "                       --file Data/General/ingamecamera.txt:in_game_camera.min_height=1",
        [](LaunchOptions& o, const std::string& v) {
-         const auto colon = v.rfind(':');
-         const auto eq = v.find('=', colon == std::string::npos ? 0 : colon);
-         if (colon == std::string::npos || eq == std::string::npos || colon == 0 || eq == colon + 1) return false;
+         // The key ends at the first '=' and starts after the last ':' before it, so paths and
+         // values may contain dots and values may contain ':' and '='.
+         const auto eq = v.find('=');
+         const auto colon = eq == std::string::npos ? std::string::npos : v.rfind(':', eq);
+         if (colon == std::string::npos || colon == 0 || eq == colon + 1) return false;
+         const std::string key = v.substr(colon + 1, eq - colon - 1);
+         if (!files::parseScopedKey(key).valid) return false;
          const std::string path = normalisePath(v.substr(0, colon));
-         o.files[path].keys[v.substr(colon + 1, eq - colon - 1)] = v.substr(eq + 1);
+         o.files[path].keys[key] = v.substr(eq + 1);
          o.applied.push_back(path + ": " + v.substr(colon + 1));
          return true;
        }},
@@ -210,15 +219,18 @@ std::string usageText() {
 }
 
 LaunchOptions parseCommandLine() {
-  LaunchOptions options;
   int argc = 0;
   LPWSTR* argvW = CommandLineToArgvW(GetCommandLineW(), &argc);
-  if (!argvW) return options;
+  if (!argvW) return {};
 
   std::vector<std::string> args;
   for (int i = 1; i < argc; ++i) args.push_back(narrow(argvW[i]));
   LocalFree(argvW);
+  return parseArguments(args);
+}
 
+LaunchOptions parseArguments(const std::vector<std::string>& args) {
+  LaunchOptions options;
   for (size_t i = 0; i < args.size(); ++i) {
     std::string arg = args[i];
     if (arg.rfind("--", 0) != 0) {

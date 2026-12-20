@@ -6,6 +6,7 @@
 #include <iterator>
 #include <string>
 
+#include "file_redirect.hpp"
 #include "log.hpp"
 
 namespace supreme::fixes {
@@ -14,7 +15,7 @@ namespace {
 
 struct KeyFix {
   const char* file;   // relative to the game folder, lower case, forward slashes
-  const char* key;
+  const char* key;    // "key" or block-scoped "Block.key" (see files::mergeConfig)
   const char* value;  // raw, written as "key\t= value;"
   const char* unlessExists = nullptr;  // skip the fix if this file (relative, like `file`) is there
 };
@@ -71,6 +72,14 @@ bool exists(const std::wstring& gameDir, const char* relative) {
 
 }  // namespace
 
+bool overriddenByPlayer(const FileOverride& o, const std::string& fixKey) {
+  const files::ScopedKey fix = files::parseScopedKey(fixKey);
+  for (const auto& [k, v] : o.keys) {
+    if (_stricmp(k.c_str(), fixKey.c_str()) == 0 || _stricmp(k.c_str(), fix.key.c_str()) == 0) return true;
+  }
+  return false;
+}
+
 int addStockDataFixes(const std::wstring& gameDir, std::map<RelativePath, FileOverride>& files) {
   int added = 0, notNeeded = 0;
   for (const KeyFix& fix : kFixes) {
@@ -80,9 +89,7 @@ int addStockDataFixes(const std::wstring& gameDir, std::map<RelativePath, FileOv
     }
     FileOverride& o = files[fix.file];
     if (o.replaceWhole) continue;  // the player replaced the whole file
-    bool present = false;
-    for (const auto& [k, v] : o.keys) present = present || _stricmp(k.c_str(), fix.key) == 0;
-    if (present) continue;  // the player's --file override wins
+    if (overriddenByPlayer(o, fix.key)) continue;  // the player's --file override wins
     o.keys[fix.key] = fix.value;
     ++added;
   }

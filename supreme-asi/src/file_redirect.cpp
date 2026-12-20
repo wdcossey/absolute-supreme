@@ -36,12 +36,6 @@ std::string lower(std::string s) {
   return s;
 }
 
-std::string trim(const std::string& s) {
-  const auto b = s.find_first_not_of(" \t");
-  const auto e = s.find_last_not_of(" \t");
-  return b == std::string::npos ? std::string() : s.substr(b, e - b + 1);
-}
-
 std::string narrow(const std::wstring& w) {
   int size = WideCharToMultiByte(CP_ACP, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
   std::string out(size > 0 ? size - 1 : 0, '\0');
@@ -110,12 +104,14 @@ std::string redirect(const RelativePath& rel, DWORD access) {
   std::lock_guard lock(g_mutex);
   const std::string target = tempPathFor(rel);
   const bool writing = (access & (GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA)) != 0;
+  std::vector<std::string> unmatched;
   if (!writing) {
     const std::string original = readFile(g_gameDir + std::string(rel.begin(), rel.end()));
     std::ofstream out(target, std::ios::binary | std::ios::trunc);
-    out << mergeConfig(original, g_overrides[rel]);
+    out << mergeConfig(original, g_overrides[rel], &unmatched);
   }
   SLOG("%s %s -> %s", writing ? "write" : "read ", rel.c_str(), target.c_str());
+  for (const std::string& name : unmatched) SLOG("  %s: no block matches %s, skipped", rel.c_str(), name.c_str());
   return target;
 }
 
@@ -181,35 +177,6 @@ bool isGameModule(HMODULE module) {
 }
 
 }  // namespace
-
-std::string mergeConfig(const std::string& original, const FileOverride& override) {
-  if (override.replaceWhole) return override.content;
-
-  std::set<std::string> done;
-  std::string out;
-  std::istringstream in(original);
-  std::string line;
-  while (std::getline(in, line)) {
-    const bool cr = !line.empty() && line.back() == '\r';
-    if (cr) line.pop_back();
-    const auto eq = line.find('=');
-    if (eq != std::string::npos) {
-      const std::string key = trim(line.substr(0, eq));
-      for (const auto& [k, v] : override.keys) {
-        if (_stricmp(k.c_str(), key.c_str()) == 0) {
-          line = key + "\t= " + v + ";";
-          done.insert(lower(k));
-          break;
-        }
-      }
-    }
-    out += line + (cr ? "\r\n" : "\n");
-  }
-  for (const auto& [k, v] : override.keys) {
-    if (!done.count(lower(k))) out += k + "\t= " + v + ";\r\n";
-  }
-  return out;
-}
 
 void install(const std::wstring& gameDir, const std::map<RelativePath, FileOverride>& overrides,
              bool musicRedirect) {
