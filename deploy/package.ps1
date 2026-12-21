@@ -2,6 +2,7 @@ param(
   [string]$DxWrapperBin = "$PSScriptRoot\..\dxwrapper\bin\Release",
   [string]$AsiBuild = "$PSScriptRoot\..\supreme-asi\build\Release",
   [string]$VulkanBuild = "$PSScriptRoot\..\srdd\build\Release",
+  [string]$VpBuild = "$PSScriptRoot\..\srvp\build\Release",
   [string]$OutDir = "$PSScriptRoot\..\build\package",
   [string]$Version = 'dev'
 )
@@ -25,6 +26,8 @@ $files = @(
   @{ From = "$DxWrapperBin\License.txt";                 To = 'licenses\dxwrapper-License.txt' },
   # Opt-in: inactive in optional\ (the game only looks for srDD_*.dll next to Supreme.exe).
   @{ From = "$VulkanBuild\srDD_Vulkan.dll";              To = 'optional\srDD_Vulkan.dll' },
+  # Opt-in too: sr.dll uses every srVP_*.dll next to Supreme.exe, so in optional\ it is inactive.
+  @{ From = "$VpBuild\srVP_Modern.dll";                  To = 'optional\srVP_Modern.dll' },
   @{ From = "$VulkanBuild\..\_deps\vulkanheaders-src\LICENSES\MIT.txt"; To = 'licenses\Vulkan-Headers-MIT.txt' }
 )
 foreach ($f in $files) {

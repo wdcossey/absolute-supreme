@@ -1,0 +1,6 @@
+LIBRARY srVP_Modern
+EXPORTS
+  srGetVectorProcessorAPI
+  srGetVectorProcessorID
+  srInitVectorProcessor
+  srvpIsNative
