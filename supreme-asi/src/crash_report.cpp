@@ -39,6 +39,46 @@ void describeAddress(const void* address, char* out, size_t size) {
   }
 }
 
+// A stack value is probably a return address when it points into executable image memory just after a
+// call instruction (E8 rel32, or FF /2 with a register or memory operand).
+bool looksLikeReturnAddress(uintptr_t value) {
+  if (value < 0x10000) return false;
+  MEMORY_BASIC_INFORMATION mbi{};
+  if (!VirtualQuery(reinterpret_cast<const void*>(value), &mbi, sizeof(mbi)) || mbi.Type != MEM_IMAGE) return false;
+  if (!(mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) return false;
+  const auto* p = reinterpret_cast<const unsigned char*>(value);
+  __try {
+    if (p[-5] == 0xE8) return true;
+    for (int len : {2, 3, 6, 7})
+      if (p[-len] == 0xFF && ((p[-len + 1] >> 3) & 7) == 2) return true;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  }
+  return false;
+}
+
+// Logs the registers and the likely return addresses on the stack (a poor man's backtrace: also catches
+// stale frames, but after a corrupted return the frames just below esp are the interesting ones).
+void logStack(const CONTEXT* c) {
+  SLOG("  registers: eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx eip %08lx", c->Eax,
+       c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Ebp, c->Esp, c->Eip);
+  const uintptr_t esp = c->Esp;
+  int found = 0;
+  for (uintptr_t a = esp - 0x80; a < esp + 0x2000 && found < 16; a += 4) {
+    uintptr_t value = 0;
+    __try {
+      value = *reinterpret_cast<const uintptr_t*>(a);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+      if (a >= esp) break;
+      continue;
+    }
+    if (!looksLikeReturnAddress(value)) continue;
+    char name[MAX_PATH + 32];
+    describeAddress(reinterpret_cast<const void*>(value), name, sizeof(name));
+    SLOG("  stack %s0x%03lx: %s", a < esp ? "-" : "+", static_cast<unsigned long>(a < esp ? esp - a : a - esp), name);
+    ++found;
+  }
+}
+
 bool serious(DWORD code) {
   switch (code) {
     case EXCEPTION_ACCESS_VIOLATION:
@@ -73,6 +113,7 @@ LONG CALLBACK vectoredHandler(EXCEPTION_POINTERS* info) {
          r->ExceptionInformation[0] == 1 ? "writing" : r->ExceptionInformation[0] == 8 ? "executing" : "reading",
          reinterpret_cast<void*>(r->ExceptionInformation[1]), where, GetCurrentThreadId(), caller,
          n == kMaxExceptions ? " [further ones are not logged]" : "");
+    if (n <= 4) logStack(info->ContextRecord);
   } else {
     SLOG("exception: code 0x%08lx at %s (thread %lu, [esp] %s)%s", r->ExceptionCode, where, GetCurrentThreadId(), caller,
          n == kMaxExceptions ? " [further ones are not logged]" : "");
