@@ -19,6 +19,7 @@ add_library(Supreme SHARED
   src/config.cpp
   src/iat.cpp
   src/dinput_filter.cpp
+  src/joystick_format.cpp
   src/dialog_skip.cpp
   src/cmdline.cpp
   src/file_redirect.cpp
@@ -61,10 +62,11 @@ if(SUPREME_BUILD_TESTS)
     src/benchmark.cpp
     src/iat.cpp
     src/log.cpp
+    src/joystick_format.cpp
   )
   target_include_directories(supreme_tests PRIVATE src)
-  target_compile_definitions(supreme_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_link_libraries(supreme_tests PRIVATE shell32)
+  target_compile_definitions(supreme_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500)
+  target_link_libraries(supreme_tests PRIVATE shell32 dxguid)
   target_compile_options(supreme_tests PRIVATE /W4 /permissive- /utf-8)
   add_test(NAME supreme_tests COMMAND supreme_tests)
 endif()

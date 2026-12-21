@@ -1,5 +1,6 @@
 // Unit tests for Supreme.asi code that runs without the game: config merging (plain and
-// block-scoped keys), the built-in stock-data fixes and command-line parsing.
+// block-scoped keys), the built-in stock-data fixes, command-line parsing and the joystick
+// data-format pairing.
 // A tiny self-contained harness: build the supreme_tests target and run it (or `ctest`).
 // Pass test names to run only those.
 #include <windows.h>
@@ -12,6 +13,7 @@
 #include "cmdline.hpp"
 #include "file_redirect.hpp"
 #include "benchmark.hpp"
+#include "joystick_format.hpp"
 #include "stock_fixes.hpp"
 
 namespace {
@@ -520,6 +522,54 @@ TEST(benchmark_option_sets_play_and_replay) {
       supreme::parseArguments({"--play", "alpine/easy", "--benchmark", "Data/Levels/Village/Tracks/Easy/replays/x.dat"});
   CHECK_EQ(both.play.env, "alpine");
   CHECK(!supreme::parseArguments({"--replay", "0"}).warnings.empty());  // reserved for watching replays
+// ---------------------------------------------------------------------------------------------
+// joystick::formatOffsets (#53): the c_dfDIJoystick offset each device object gets
+
+namespace js = supreme::joystick;
+
+constexpr DWORD axisId(DWORD n) { return DIDFT_ABSAXIS | DIDFT_MAKEINSTANCE(n); }
+constexpr DWORD buttonId(DWORD n) { return DIDFT_PSHBUTTON | DIDFT_MAKEINSTANCE(n); }
+
+std::string hex(DWORD v) {
+  char b[16];
+  std::snprintf(b, sizeof(b), "0x%lx", v);
+  return b;
+}
+
+TEST(joystick_format_is_c_dfDIJoystick) {
+  const DIDATAFORMAT& f = js::standardFormat();
+  CHECK(f.dwNumObjs == 44 && f.dwDataSize == sizeof(DIJOYSTATE) && f.dwFlags == DIDF_ABSAXIS);
+  CHECK(f.rgodf[1].pguid == &GUID_YAxis && f.rgodf[1].dwOfs == 4);
+  CHECK(f.rgodf[8].pguid == &GUID_POV && f.rgodf[8].dwOfs == 0x20);
+  CHECK(f.rgodf[12].pguid == nullptr && f.rgodf[12].dwOfs == 0x30 && f.rgodf[43].dwOfs == 0x4f);
+  CHECK(f.rgodf[0].dwType == 0x80ffff03 && f.rgodf[8].dwType == 0x80ffff10 && f.rgodf[12].dwType == 0x80ffff0c);
+}
+
+// A DualSense in the order Wine enumerates it: axes as the HID report has them (X Y Z Rz Rx Ry),
+// a vendor axis, the hat, 14 buttons. Each lands at its DIJOYSTATE place, not at its index.
+TEST(joystick_offsets_dualsense_order) {
+  std::vector<js::Object> objects = {
+      {GUID_XAxis, axisId(0)},  {GUID_YAxis, axisId(1)},  {GUID_ZAxis, axisId(2)}, {GUID_RzAxis, axisId(3)},
+      {GUID_RxAxis, axisId(4)}, {GUID_RyAxis, axisId(5)}, {GUID_Unknown, axisId(6)},
+      {GUID_POV, DIDFT_POV | DIDFT_MAKEINSTANCE(0)}};
+  for (DWORD b = 0; b < 14; ++b) objects.push_back({GUID_Button, buttonId(b)});
+  const std::vector<DWORD> o = js::formatOffsets(objects, js::standardFormat());
+  CHECK(o.size() == objects.size());
+  const DWORD expected[] = {0x0, 0x4, 0x8, 0x14, 0xc, 0x10, js::kUnmatched, 0x20};
+  for (size_t i = 0; i < 8; ++i) CHECK_EQ(hex(o[i]), hex(expected[i]));
+  for (DWORD b = 0; b < 14; ++b) CHECK_EQ(hex(o[8 + b]), hex(0x30 + b));
+}
+
+// Sliders fill the two slider slots in order; a 33rd button has no place.
+TEST(joystick_offsets_sliders_and_overflow) {
+  std::vector<js::Object> objects = {{GUID_Slider, axisId(0)}, {GUID_Slider, axisId(1)}, {GUID_Slider, axisId(2)}};
+  for (DWORD b = 0; b < 33; ++b) objects.push_back({GUID_Button, buttonId(b)});
+  const std::vector<DWORD> o = js::formatOffsets(objects, js::standardFormat());
+  CHECK_EQ(hex(o[0]), "0x18");
+  CHECK_EQ(hex(o[1]), "0x1c");
+  CHECK_EQ(hex(o[2]), hex(js::kUnmatched));
+  CHECK_EQ(hex(o[3 + 31]), "0x4f");
+  CHECK_EQ(hex(o[3 + 32]), hex(js::kUnmatched));
 }
 
 }  // namespace

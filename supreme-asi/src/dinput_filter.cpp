@@ -13,7 +13,11 @@
 #include <windows.h>
 #include <dinput.h>
 
+#include <cstring>
+#include <vector>
+
 #include "iat.hpp"
+#include "joystick_format.hpp"
 #include "log.hpp"
 
 namespace supreme::dinput {
@@ -63,30 +67,117 @@ BOOL reportSystemDevice(EnumContext& ctx, REFGUID guid, DWORD devType, const cha
 
 bool wants(DWORD requested, DWORD type) { return requested == 0 || requested == type; }
 
-// The standard joystick format (c_dfDIJoystick), entry for entry as HMG_Cetsup_DI.dll's own copy
-// at 0x1000c430: X Y Z Rx Ry Rz, two sliders, four POVs, 32 buttons, into a DIJOYSTATE.
-// (DIDFT_OPTIONAL and DIDOI_ASPECTPOSITION as literals: dinput.h may guard them by DIRECTINPUT_VERSION.)
-constexpr DWORD kOptional = 0x80000000;
-constexpr DWORD kAspectPosition = 0x00000100;
-constexpr DWORD kAxis = kOptional | DIDFT_ANYINSTANCE | DIDFT_AXIS;
-constexpr DWORD kPov = kOptional | DIDFT_ANYINSTANCE | DIDFT_POV;
-constexpr DWORD kButton = kOptional | DIDFT_ANYINSTANCE | DIDFT_BUTTON;
+struct AllObjects {
+  std::vector<joystick::Object> objects;
+  std::vector<DIDEVICEOBJECTINSTANCEA> instances;
+};
 
-const DIDATAFORMAT& joystickFormat() {
-  static DIOBJECTDATAFORMAT objects[44];
-  static DIDATAFORMAT format;
-  if (format.dwSize == 0) {
-    const GUID* const axes[8] = {&GUID_XAxis, &GUID_YAxis,  &GUID_ZAxis,  &GUID_RxAxis,
-                                 &GUID_RyAxis, &GUID_RzAxis, &GUID_Slider, &GUID_Slider};
-    int n = 0;
-    for (int i = 0; i < 8; ++i) objects[n++] = {axes[i], static_cast<DWORD>(i * 4), kAxis, kAspectPosition};
-    for (int i = 0; i < 4; ++i) objects[n++] = {&GUID_POV, static_cast<DWORD>(0x20 + i * 4), kPov, 0};
-    for (int i = 0; i < 32; ++i) objects[n++] = {nullptr, static_cast<DWORD>(0x30 + i), kButton, 0};
-    format = {sizeof(DIDATAFORMAT), sizeof(DIOBJECTDATAFORMAT), DIDF_ABSAXIS, sizeof(DIJOYSTATE),
-              static_cast<DWORD>(n), objects};
-  }
-  return format;
+BOOL CALLBACK collectObject(LPCDIDEVICEOBJECTINSTANCEA object, LPVOID context) {
+  auto* all = static_cast<AllObjects*>(context);
+  all->objects.push_back({object->guidType, object->dwType});
+  // Copy only what DirectInput filled in: a DX3-sized instance is shorter than this header's.
+  DIDEVICEOBJECTINSTANCEA copy = {};
+  std::memcpy(&copy, object, object->dwSize && object->dwSize < sizeof(copy) ? object->dwSize : sizeof(copy));
+  all->instances.push_back(copy);
+  return DIENUM_CONTINUE;
 }
+
+// Joysticks: HMG_Cetsup_DI.dll enumerates a joystick's objects and files each one under the dwOfs
+// EnumObjects reports, then sets c_dfDIJoystick and reads buffered events, which carry data-format
+// offsets; an event whose offset it never filed is dropped. Windows reports matching offsets.
+// Wine's EnumObjects always reports its internal layout, data format or not, so there only X
+// (offset 0 in both) got through: stick Y and every button were dropped (#53). This wrapper
+// reports each object's data-format offset instead, paired the way Wine pairs them for events.
+// Everything else goes straight to the real device (the game QueryInterfaces for
+// IDirectInputDevice2A right after enumerating and uses that from then on).
+class JoystickProxy final : public IDirectInputDeviceA {
+ public:
+  explicit JoystickProxy(IDirectInputDeviceA* real) : real_(real) {}
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, LPVOID* object) override {
+    if (!object) return E_POINTER;
+    if (riid == IID_IUnknown || riid == IID_IDirectInputDeviceA) {
+      *object = this;
+      AddRef();
+      return S_OK;
+    }
+    return real_->QueryInterface(riid, object);
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    real_->AddRef();
+    return static_cast<ULONG>(InterlockedIncrement(&refs_));
+  }
+  ULONG STDMETHODCALLTYPE Release() override {
+    ULONG realRefs = real_->Release();
+    if (InterlockedDecrement(&refs_) == 0) delete this;
+    return realRefs;
+  }
+
+  HRESULT STDMETHODCALLTYPE EnumObjects(LPDIENUMDEVICEOBJECTSCALLBACKA callback, LPVOID userData,
+                                        DWORD flags) override {
+    if (!callback) return real_->EnumObjects(callback, userData, flags);
+    // Every object, in the device's own order (the order its data format is matched in).
+    AllObjects all;
+    HRESULT hr = real_->EnumObjects(collectObject, &all, DIDFT_ALL);
+    if (FAILED(hr)) return hr;
+    const std::vector<DWORD> offsets = joystick::formatOffsets(all.objects, joystick::standardFormat());
+
+    const bool first = !logged_;
+    logged_ = true;
+    int changed = 0;
+    for (size_t i = 0; i < all.instances.size(); ++i) {
+      DIDEVICEOBJECTINSTANCEA& o = all.instances[i];
+      // Objects without a place in the format get offsets beyond it, so they can't collide.
+      const DWORD ofs = offsets[i] != joystick::kUnmatched ? offsets[i] : 0x1000 + static_cast<DWORD>(i);
+      if (first) SLOG("  joystick object '%s' type 0x%08lX: offset 0x%lx -> 0x%lx", o.tszName, o.dwType, o.dwOfs, ofs);
+      if (o.dwOfs != ofs) ++changed;
+      o.dwOfs = ofs;
+    }
+    if (first) SLOG("  joystick objects: %zu, offsets changed for %d", all.instances.size(), changed);
+
+    for (const DIDEVICEOBJECTINSTANCEA& o : all.instances) {
+      if (flags != DIDFT_ALL && !(DIDFT_GETTYPE(o.dwType) & DIDFT_GETTYPE(flags))) continue;
+      if (callback(&o, userData) != DIENUM_CONTINUE) break;
+    }
+    return DI_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE GetCapabilities(LPDIDEVCAPS caps) override { return real_->GetCapabilities(caps); }
+  HRESULT STDMETHODCALLTYPE GetProperty(REFGUID guid, LPDIPROPHEADER header) override {
+    return real_->GetProperty(guid, header);
+  }
+  HRESULT STDMETHODCALLTYPE SetProperty(REFGUID guid, LPCDIPROPHEADER header) override {
+    return real_->SetProperty(guid, header);
+  }
+  HRESULT STDMETHODCALLTYPE Acquire() override { return real_->Acquire(); }
+  HRESULT STDMETHODCALLTYPE Unacquire() override { return real_->Unacquire(); }
+  HRESULT STDMETHODCALLTYPE GetDeviceState(DWORD size, LPVOID data) override {
+    return real_->GetDeviceState(size, data);
+  }
+  HRESULT STDMETHODCALLTYPE GetDeviceData(DWORD size, LPDIDEVICEOBJECTDATA data, LPDWORD count, DWORD flags) override {
+    return real_->GetDeviceData(size, data, count, flags);
+  }
+  HRESULT STDMETHODCALLTYPE SetDataFormat(LPCDIDATAFORMAT format) override { return real_->SetDataFormat(format); }
+  HRESULT STDMETHODCALLTYPE SetEventNotification(HANDLE event) override { return real_->SetEventNotification(event); }
+  HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND window, DWORD level) override {
+    return real_->SetCooperativeLevel(window, level);
+  }
+  HRESULT STDMETHODCALLTYPE GetObjectInfo(LPDIDEVICEOBJECTINSTANCEA info, DWORD object, DWORD how) override {
+    return real_->GetObjectInfo(info, object, how);
+  }
+  HRESULT STDMETHODCALLTYPE GetDeviceInfo(LPDIDEVICEINSTANCEA info) override { return real_->GetDeviceInfo(info); }
+  HRESULT STDMETHODCALLTYPE RunControlPanel(HWND owner, DWORD flags) override {
+    return real_->RunControlPanel(owner, flags);
+  }
+  HRESULT STDMETHODCALLTYPE Initialize(HINSTANCE instance, DWORD version, REFGUID guid) override {
+    return real_->Initialize(instance, version, guid);
+  }
+
+ private:
+  IDirectInputDeviceA* real_;
+  LONG refs_ = 1;
+  bool logged_ = false;
+};
 
 class DirectInputProxy final : public IDirectInputA {
  public:
@@ -122,13 +213,12 @@ class DirectInputProxy final : public IDirectInputA {
       info.dwSize = sizeof(info);
       if (SUCCEEDED((*device)->GetDeviceInfo(&info))) {
         SLOG("CreateDevice: %s '%s' -> 0x%08lX", typeName(info.dwDevType), info.tszProductName, hr);
-        // HMG_Cetsup_DI files a joystick's axes and buttons by the offsets EnumObjects reports,
-        // and only then sets this format; GetDeviceData events carry format offsets. Windows
-        // reports the same offsets either way, Wine its own until a format is set, so there
-        // the stick's Y and every button were dropped (#53). Set the game's format first.
+        // Set the game's own format first (Windows then reports data-format offsets, as
+        // documented) and hand out the wrapper that makes Wine do the same (#53).
         if (GET_DIDEVICE_TYPE(info.dwDevType) == DIDEVTYPE_JOYSTICK) {
-          const HRESULT format = (*device)->SetDataFormat(&joystickFormat());
-          SLOG("  joystick data format set before the game enumerates its objects -> 0x%08lX", format);
+          const HRESULT format = (*device)->SetDataFormat(&joystick::standardFormat());
+          SLOG("  joystick: data format set -> 0x%08lX; object offsets reported in it", format);
+          *device = new JoystickProxy(*device);
         }
       }
     } else {
