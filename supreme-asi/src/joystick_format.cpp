@@ -1,5 +1,8 @@
 #include "joystick_format.hpp"
 
+#include <algorithm>
+#include <numeric>
+
 namespace supreme::joystick {
 namespace {
 
@@ -47,6 +50,13 @@ std::vector<DWORD> formatOffsets(const std::vector<Object>& objects, const DIDAT
     }
   }
   return offsets;
+}
+
+std::vector<size_t> reportOrder(const std::vector<DWORD>& offsets) {
+  std::vector<size_t> order(offsets.size());
+  std::iota(order.begin(), order.end(), size_t{0});
+  std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return offsets[a] < offsets[b]; });
+  return order;  // kUnmatched is the largest DWORD, so those come last
 }
 
 }  // namespace supreme::joystick

@@ -87,7 +87,9 @@ BOOL CALLBACK collectObject(LPCDIDEVICEOBJECTINSTANCEA object, LPVOID context) {
 // offsets; an event whose offset it never filed is dropped. Windows reports matching offsets.
 // Wine's EnumObjects always reports its internal layout, data format or not, so there only X
 // (offset 0 in both) got through: stick Y and every button were dropped (#53). This wrapper
-// reports each object's data-format offset instead, paired the way Wine pairs them for events.
+// reports each object's data-format offset instead, paired the way Wine pairs them for events,
+// and in data-format order: Wine lists the axes backwards (Ry first) and the game takes its
+// steering and stance axes by position (with Ry, the DualSense's R2 at rest, it steered hard left).
 // Everything else goes straight to the real device (the game QueryInterfaces for
 // IDirectInputDevice2A right after enumerating and uses that from then on).
 class JoystickProxy final : public IDirectInputDeviceA {
@@ -135,7 +137,8 @@ class JoystickProxy final : public IDirectInputDeviceA {
     }
     if (first) SLOG("  joystick objects: %zu, offsets changed for %d", all.instances.size(), changed);
 
-    for (const DIDEVICEOBJECTINSTANCEA& o : all.instances) {
+    for (size_t i : joystick::reportOrder(offsets)) {
+      const DIDEVICEOBJECTINSTANCEA& o = all.instances[i];
       if (flags != DIDFT_ALL && !(DIDFT_GETTYPE(o.dwType) & DIDFT_GETTYPE(flags))) continue;
       if (callback(&o, userData) != DIENUM_CONTINUE) break;
     }

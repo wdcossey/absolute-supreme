@@ -560,6 +560,23 @@ TEST(joystick_offsets_dualsense_order) {
   for (DWORD b = 0; b < 14; ++b) CHECK_EQ(hex(o[8 + b]), hex(0x30 + b));
 }
 
+// Wine lists a DualSense's axes backwards (seen in Lutris): Ry Rx Rz Z Y X, hat, buttons, and a
+// collection. Reported in format order the game finds X first and Y second, as on Windows.
+TEST(joystick_offsets_wine_reverse_axes) {
+  std::vector<js::Object> objects = {
+      {GUID_RyAxis, axisId(4)}, {GUID_RxAxis, axisId(3)}, {GUID_RzAxis, axisId(5)},
+      {GUID_ZAxis, axisId(2)},  {GUID_YAxis, axisId(1)},  {GUID_XAxis, axisId(0)},
+      {GUID_POV, DIDFT_POV | DIDFT_MAKEINSTANCE(0)},      {GUID_Button, buttonId(0)},
+      {GUID_Button, buttonId(1)}, {GUID_Unknown, DIDFT_COLLECTION | DIDFT_NODATA}};
+  const std::vector<DWORD> o = js::formatOffsets(objects, js::standardFormat());
+  const DWORD expected[] = {0x10, 0xc, 0x14, 0x8, 0x4, 0x0, 0x20, 0x30, 0x31, js::kUnmatched};
+  for (size_t i = 0; i < objects.size(); ++i) CHECK_EQ(hex(o[i]), hex(expected[i]));
+  const std::vector<size_t> order = js::reportOrder(o);
+  const size_t expectedOrder[] = {5, 4, 3, 1, 0, 2, 6, 7, 8, 9};
+  CHECK(order.size() == objects.size());
+  for (size_t i = 0; i < order.size(); ++i) CHECK(order[i] == expectedOrder[i]);
+}
+
 // Sliders fill the two slider slots in order; a 33rd button has no place.
 TEST(joystick_offsets_sliders_and_overflow) {
   std::vector<js::Object> objects = {{GUID_Slider, axisId(0)}, {GUID_Slider, axisId(1)}, {GUID_Slider, axisId(2)}};

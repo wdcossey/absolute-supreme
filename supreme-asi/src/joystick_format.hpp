@@ -26,4 +26,9 @@ constexpr DWORD kUnmatched = 0xffffffff;
 // type overlaps the entry's and whose GUID equals the entry's, when the entry names one.
 std::vector<DWORD> formatOffsets(const std::vector<Object>& objects, const DIDATAFORMAT& format);
 
+// The order to report objects in: by format offset (X Y Z Rx Ry Rz, sliders, POVs, buttons), as
+// Windows lists a joystick; unmatched ones last, in their own order. Wine lists the axes the other
+// way round (Ry first), and the game takes its steering / stance axes by position (#53).
+std::vector<size_t> reportOrder(const std::vector<DWORD>& offsets);
+
 }  // namespace supreme::joystick
