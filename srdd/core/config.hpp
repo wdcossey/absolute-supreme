@@ -24,6 +24,7 @@ struct RendererConfig {
   bool foreground = true;     // openWindow activates the game window (DirectInput and the hotkeys need it)
   bool hotkeys = true;        // F8 / F9 / F11 / F12 while the game window has the focus
   WireMode wireframe = WireMode::Off;  // debug views (need the GPU's non-solid fill modes)
+  bool fpu24 = true;          // createContext sets the x87 to 24-bit precision, as Direct3D 7 does (#56); false = keep
 };
 
 // The settings in use. Read from Supreme.ini on first use.

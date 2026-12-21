@@ -36,7 +36,7 @@ bool parseNumber(const std::string& s, long& out) {
 
 }  // namespace
 
-const char* const kConfigKeys[] = {"AntiAliasing", "AnisotropicFiltering", "VSync", "Overlay", "Wireframe", "Foreground", "Hotkeys"};
+const char* const kConfigKeys[] = {"AntiAliasing", "AnisotropicFiltering", "VSync", "Overlay", "Wireframe", "Foreground", "Hotkeys", "FpuPrecision"};
 const size_t kConfigKeyCount = sizeof(kConfigKeys) / sizeof(kConfigKeys[0]);
 
 void loadConfigFrom(RendererConfig& c, const wchar_t* iniPath, bool useEnvironment, std::vector<std::string>& messages) {
@@ -166,6 +166,15 @@ bool applyConfigValue(RendererConfig& c, const std::string& keyIn, const std::st
     }
     return true;
   }
+  if (key == "fpuprecision") {
+    if (v == "24") c.fpu24 = true;
+    else if (v == "keep" || v == "game") c.fpu24 = false;
+    else {
+      error = "FpuPrecision = \"" + value + "\": use 24 or keep";
+      return false;
+    }
+    return true;
+  }
   error = "unknown setting \"" + trim(keyIn) + "\"";
   return false;
 }
@@ -198,8 +207,9 @@ const char* wireName(WireMode m) {
 
 std::string describeConfig(const RendererConfig& c) {
   char text[256];
-  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s, Overlay %s, Wireframe %s", c.antiAliasing,
-           c.anisotropy, vsyncName(c.vsync), overlayName(c.overlay), wireName(c.wireframe));
+  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s, Overlay %s, Wireframe %s, FpuPrecision %s",
+           c.antiAliasing, c.anisotropy, vsyncName(c.vsync), overlayName(c.overlay), wireName(c.wireframe),
+           c.fpu24 ? "24" : "keep");
   return text;
 }
 
