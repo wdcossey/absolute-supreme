@@ -194,6 +194,24 @@ const std::vector<Flag>& flags() {
          }
          return true;
        }},
+      {"--fps", false, "--fps                  Vulkan renderer: show the FPS counter (same as --overlay fps; F9 cycles it)",
+       [](LaunchOptions& o, const std::string&) {
+         o.ini["renderer.overlay"] = "fps";
+         o.applied.push_back("Supreme.ini: Renderer.Overlay=fps");
+         SetEnvironmentVariableA("SRDD_OVERLAY", "fps");
+         return true;
+       }},
+      {"--overlay", true, "--overlay MODE         Vulkan renderer overlay: off, fps, graph (fps + frame times) or stats",
+       [](LaunchOptions& o, const std::string& v) {
+         const std::string mode = lower(v);
+         if (mode != "off" && mode != "fps" && mode != "graph" && mode != "stats") return false;
+         o.ini["renderer.overlay"] = mode;
+         o.applied.push_back("Supreme.ini: Renderer.Overlay=" + mode);
+         SetEnvironmentVariableA("SRDD_OVERLAY", mode.c_str());
+         return true;
+       }},
+      {"--profile", false, "--profile              Log where the game thread spends its time (Supreme.log, every 10 s)",
+       [](LaunchOptions& o, const std::string&) { return o.ini["general.profile"] = "1", true; }},
       {"--log", false, "--log / --no-log       Write Supreme.log",
        [](LaunchOptions& o, const std::string&) { return o.ini["general.enablelog"] = "1", true; }},
       {"--no-log", false, nullptr,

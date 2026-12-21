@@ -233,6 +233,9 @@ bool VulkanBackend::pickPhysicalDevice() {
     return false;
   }
   vkGetPhysicalDeviceMemoryProperties(physical_, &memory_);
+  for (uint32_t i = 0; i < memory_.memoryTypeCount; ++i) {
+    VSTEP("memory type %u: heap %u, flags 0x%x", i, memory_.memoryTypes[i].heapIndex, memory_.memoryTypes[i].propertyFlags);
+  }
   char version[64];
   driverVersionString(properties_, version, sizeof(version));
   VLOG("using \"%s\", driver %s, queue family %u", properties_.deviceName, version, queueFamily_);
@@ -253,6 +256,9 @@ bool VulkanBackend::createDevice() {
   std::vector<VkExtensionProperties> available(extensionCount);
   vkEnumerateDeviceExtensionProperties(physical_, nullptr, &extensionCount, available.data());
   available.resize(extensionCount);
+  for (const VkExtensionProperties& e : available) {
+    if (strstr(e.extensionName, "memory") || strstr(e.extensionName, "map")) VSTEP("device extension %s", e.extensionName);
+  }
   std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
   // A negative viewport height flips y the GL way (spec 7.3); without it the projection flips y instead.
   negativeViewport_ = hasExtension(available, VK_KHR_MAINTENANCE1_EXTENSION_NAME);
@@ -971,6 +977,7 @@ bool VulkanBackend::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, Bu
   bi.usage = usage;
   bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
   VSLOW("createBuffer (vkCreateBuffer + vkAllocateMemory + vkMapMemory)");
+  VSTEP("createBuffer %llu bytes: vkCreateBuffer", static_cast<unsigned long long>(size));
   VkResult r = vkCreateBuffer(device_, &bi, nullptr, &out.buffer);
   if (r != VK_SUCCESS) {
     out.buffer = VK_NULL_HANDLE;
@@ -991,6 +998,7 @@ bool VulkanBackend::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, Bu
     destroyBuffer(out);
     return false;
   }
+  VSTEP("createBuffer: vkBindBufferMemory + vkMapMemory (memory type %d)", type);
   vkBindBufferMemory(device_, out.buffer, out.memory, 0);
   if ((r = vkMapMemory(device_, out.memory, 0, VK_WHOLE_SIZE, 0, &mapped)) != VK_SUCCESS) {
     vkError("vkMapMemory", r);
@@ -999,6 +1007,14 @@ bool VulkanBackend::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, Bu
   }
   out.mapped = static_cast<unsigned char*>(mapped);
   out.size = size;
+  // Touch every page once, here, where a stall is easy to place in the log (on the Mac under Wine the
+  // first write past the first page of a mapped buffer stalled at the game's first texture upload).
+  VSTEP("createBuffer: mapped at %p, touching %llu bytes", mapped, static_cast<unsigned long long>(size));
+  for (VkDeviceSize at = 0; at < size; at += 4096) {
+    if (at == 4096 || at == 65536 || at == (1u << 20)) VSTEP("createBuffer: touching page at +0x%llx", static_cast<unsigned long long>(at));
+    static_cast<volatile unsigned char*>(mapped)[at] = 0;
+  }
+  VSTEP("createBuffer: all pages touched");
   out.coherent = (memory_.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
   return true;
 }
@@ -1031,6 +1047,7 @@ bool VulkanBackend::createImage(uint32_t width, uint32_t height, uint32_t levels
   VkResult r;
   {
     VSLOW("vkCreateImage");
+    VSTEP("vkCreateImage %ux%u, %u level(s), format %d", width, height, levels, static_cast<int>(format));
     r = vkCreateImage(device_, &ii, nullptr, &out.image);
   }
   if (r != VK_SUCCESS) {
@@ -1046,6 +1063,7 @@ bool VulkanBackend::createImage(uint32_t width, uint32_t height, uint32_t levels
   ai.memoryTypeIndex = static_cast<uint32_t>(type);
   if (type >= 0) {
     VSLOW("vkAllocateMemory (image)");
+    VSTEP("vkAllocateMemory (image) %llu bytes, memory type %d", static_cast<unsigned long long>(req.size), type);
     r = vkAllocateMemory(device_, &ai, nullptr, &out.memory);
   }
   if (type < 0 || r != VK_SUCCESS) {
@@ -1054,6 +1072,7 @@ bool VulkanBackend::createImage(uint32_t width, uint32_t height, uint32_t levels
     destroyImage(out);
     return false;
   }
+  VSTEP("vkBindImageMemory + vkCreateImageView");
   vkBindImageMemory(device_, out.image, out.memory, 0);
   VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
   vi.image = out.image;
@@ -1130,6 +1149,7 @@ bool VulkanBackend::beginRecording() {
   VkResult r;
   {
     VSLOW("vkWaitForFences (frame)");
+    VSTEP("beginRecording: vkWaitForFences (frame %u)", frameIndex_);
     r = vkWaitForFences(device_, 1, &f.fence, VK_TRUE, kFenceTimeoutNs);
   }
   if (r != VK_SUCCESS) {
@@ -1142,6 +1162,7 @@ bool VulkanBackend::beginRecording() {
   f.pool = 0;
   boundSet_ = VK_NULL_HANDLE;
   f.uploadOpen = false;
+  VSTEP("beginRecording: vkResetCommandBuffer + vkBeginCommandBuffer");
   vkResetCommandBuffer(f.cmd, 0);
   VkCommandBufferBeginInfo begin = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -1251,6 +1272,7 @@ bool VulkanBackend::submit(VkSemaphore wait, VkSemaphore signal) {
   vkResetFences(device_, 1, &f.fence);
   {
     VSLOW("vkQueueSubmit");
+    VSTEP("vkQueueSubmit");
     r = vkQueueSubmit(queue_, 1, &si, f.fence);
   }
   f.serial = ++submitSerial_;
@@ -1277,6 +1299,7 @@ bool VulkanBackend::submitAndWait() {
   Frame& f = frames_[frameIndex_];
   if (!submit(VK_NULL_HANDLE, VK_NULL_HANDLE)) return false;
   VSLOW("submitAndWait (fence)");
+  VSTEP("submitAndWait: vkWaitForFences");
   const VkResult r = vkWaitForFences(device_, 1, &f.fence, VK_TRUE, kFenceTimeoutNs);
   if (r != VK_SUCCESS) {
     vkError("vkWaitForFences (wait)", r);
@@ -1309,6 +1332,7 @@ bool VulkanBackend::acquireAndBlit(const Scissor* dst, const Scissor* src, K cou
   VkResult r = VK_SUCCESS;
   for (int attempt = 0; attempt < 2; ++attempt) {
     VSLOW("vkAcquireNextImageKHR");
+    VSTEP("vkAcquireNextImageKHR");
     r = vkAcquireNextImageKHR(device_, swapchain_, kAcquireTimeoutNs, f.acquired, VK_NULL_HANDLE, &imageIndex_);
     if (r != VK_ERROR_OUT_OF_DATE_KHR) break;
     if (!createSwapchain() || !swapchain_) return false;
@@ -1397,6 +1421,7 @@ void VulkanBackend::presentImage() {
   VkResult r;
   {
     VSLOW("vkQueuePresentKHR");
+    VSTEP("vkQueuePresentKHR");
     r = vkQueuePresentKHR(queue_, &pi);
   }
   if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) {

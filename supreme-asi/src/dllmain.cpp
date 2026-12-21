@@ -8,6 +8,7 @@
 #include "cmdline.hpp"
 #include "config.hpp"
 #include "controller.hpp"
+#include "crash_report.hpp"
 #include "dialog_skip.hpp"
 #include "dinput_filter.hpp"
 #include "engine_log.hpp"
@@ -15,6 +16,7 @@
 #include "game_config.hpp"
 #include "instant_play.hpp"
 #include "log.hpp"
+#include "profiler.hpp"
 #include "renderer.hpp"
 #include "stock_fixes.hpp"
 #include "vulkan_window.hpp"
@@ -68,7 +70,13 @@ void onGameMain() {
     text += "\nThe game will start without them. Use --help for the list of options.";
     MessageBoxA(nullptr, text.c_str(), "Supreme Snowboarding - Supreme.asi", MB_OK | MB_ICONWARNING);
   }
-  if (g_config.engineLog) supreme::engine::enableLogging();
+  supreme::crash::install();
+  if (g_config.engineLog) {
+    // The engine truncates HMGEHLOG.TXT at every start: keep the previous run's (a crash's) as .prev.
+    MoveFileExW(L"HMGEHLOG.TXT", L"HMGEHLOG.prev.TXT", MOVEFILE_REPLACE_EXISTING);
+    supreme::engine::enableLogging();
+  }
+  if (g_config.profile) supreme::profiler::startForCurrentThread();  // this is the game's WinMain thread
 }
 
 // A full install has every texture set (hires / medres / lores / vlores, in 24bit and 256). A trimmed

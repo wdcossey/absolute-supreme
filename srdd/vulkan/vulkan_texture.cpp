@@ -152,6 +152,7 @@ bool VulkanBackend::bindTextures(const DrawState& state) {
 
 BackendTexture* VulkanBackend::createTexture(uint32_t width, uint32_t height, uint32_t levels, const TextureLevel* data) {
   VSLOW("createTexture (Vulkan)");
+  VSTEP("createTexture %ux%u, %u level(s): beginRecording", width, height, levels);
   if (!device_ || !beginRecording()) return nullptr;
   auto* obj = new TextureObject();
   obj->width = width;
@@ -166,6 +167,7 @@ BackendTexture* VulkanBackend::createTexture(uint32_t width, uint32_t height, ui
 
   // A new image is not used by anything recorded yet, so it goes into the upload command buffer, which
   // runs before this frame's drawing.
+  VSTEP("createTexture: uploadCommands");
   VkCommandBuffer cmd = uploadCommands();
   imageBarrier(cmd, obj->image.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
                VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -178,6 +180,7 @@ BackendTexture* VulkanBackend::createTexture(uint32_t width, uint32_t height, ui
     VkBuffer buffer;
     VkDeviceSize offset;
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(l.width) * l.height * 4;
+    VSTEP("createTexture: level %u, %llu bytes: allocate + memcpy", level, static_cast<unsigned long long>(bytes));
     void* p = allocate(bytes, 16, buffer, offset);
     if (!p) break;
     memcpy(p, l.data, static_cast<size_t>(bytes));
@@ -191,6 +194,7 @@ BackendTexture* VulkanBackend::createTexture(uint32_t width, uint32_t height, ui
     c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
     c.imageExtent = {l.width, l.height, 1};
   }
+  VSTEP("createTexture: vkCmdCopyBufferToImage");
   if (n) vkCmdCopyBufferToImage(cmd, staging, obj->image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, n, copies);
   imageBarrier(cmd, obj->image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,

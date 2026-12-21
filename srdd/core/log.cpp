@@ -68,6 +68,11 @@ SlowScope::~SlowScope() {
   if (took >= thresholdMs_) line("slow: %s took %.1f ms", what_, took);
 }
 
+bool stepAllowed() {
+  static volatile LONG left = 400;
+  return InterlockedDecrement(&left) >= 0;
+}
+
 void setExiting() {
   g_exiting = true;
 }

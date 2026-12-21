@@ -160,9 +160,46 @@ void* __cdecl hookedInitDevice(int index) {
   return device;
 }
 
+// sr.dll's srVectorProcessor::loadBest goes through every srVP_*.dll next to it: it asks each for its
+// priority (srGetVectorProcessorID) and, when that is at least the best so far, calls its
+// srInitVectorProcessor, which returns NULL when the CPU lacks what that pipeline needs. The highest
+// priority that accepts is used. Logged so we can see the pick on
+// platforms where it matters (Rosetta is slow at the x87 pipelines, fine with SSE).
+using VpIdFn = long(__cdecl*)();
+using VpInitFn = void*(__cdecl*)();
+VpIdFn g_vpId = nullptr;
+VpInitFn g_vpInit = nullptr;
+std::string g_vpIdName, g_vpInitName;
+std::set<std::string> g_vpIdLogged;
+
+long __cdecl hookedVpId() {
+  const long id = g_vpId ? g_vpId() : -1;
+  if (g_vpIdLogged.insert(g_vpIdName).second) SLOG("Renderer: vertex pipeline %s: priority %ld", g_vpIdName.c_str(), id);
+  return id;
+}
+
+void* __cdecl hookedVpInit() {
+  void* vp = g_vpInit ? g_vpInit() : nullptr;
+  SLOG("Renderer: vertex pipeline %s %s", g_vpInitName.c_str(),
+       vp ? "accepts this CPU (in use unless a higher priority one accepts too)" : "declines this CPU");
+  return vp;
+}
+
 FARPROC WINAPI hookedGetProcAddress(HMODULE module, LPCSTR name) {
   FARPROC proc = g_getProcAddress(module, name);
   if (!proc || reinterpret_cast<ULONG_PTR>(name) <= 0xffff) return proc;
+  if (strcmp(name, "srGetVectorProcessorID") == 0 || strcmp(name, "srInitVectorProcessor") == 0) {
+    char vpPath[MAX_PATH] = {};
+    GetModuleFileNameA(module, vpPath, MAX_PATH);
+    if (name[2] == 'G') {
+      g_vpId = reinterpret_cast<VpIdFn>(proc);
+      g_vpIdName = fileNameOf(vpPath);
+      return reinterpret_cast<FARPROC>(&hookedVpId);
+    }
+    g_vpInit = reinterpret_cast<VpInitFn>(proc);
+    g_vpInitName = fileNameOf(vpPath);
+    return reinterpret_cast<FARPROC>(&hookedVpInit);
+  }
   const bool init = strcmp(name, "srDDInitDevice") == 0, count = strcmp(name, "srDDGetDeviceCount") == 0;
   if (!init && !count) return proc;
   char path[MAX_PATH] = {};

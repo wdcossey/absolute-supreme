@@ -30,6 +30,15 @@ class SlowScope {
 }  // namespace srdd::log
 
 #define VLOG(...) ::srdd::log::line(__VA_ARGS__)
+namespace srdd::log {
+// The first few hundred VSTEP lines are logged (start-up only), the rest are dropped: a trace of
+// where the driver is when something stalls at start-up and nothing else gets logged.
+bool stepAllowed();
+}  // namespace srdd::log
+#define VSTEP(...)                                                  \
+  do {                                                              \
+    if (::srdd::log::stepAllowed()) ::srdd::log::line("  step: " __VA_ARGS__); \
+  } while (0)
 #define SRDD_SLOW_CAT2(a, b) a##b
 #define SRDD_SLOW_CAT(a, b) SRDD_SLOW_CAT2(a, b)
 // VSLOW("what") or VSLOW("what", ms): times the rest of the enclosing scope.

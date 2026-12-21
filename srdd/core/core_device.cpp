@@ -617,6 +617,8 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
   }
   if (!windowOpen_) return;
   VSLOW("flipFrame", 100.0);
+  TimeIn timing(driverMs_[kTimeFlip]);
+  VSTEP("flipFrame: present");
   const double flipAt = log::nowMs();
   if (lastFlipMs_ > 0 && flipAt - lastFlipMs_ > slowestFrameMs_) slowestFrameMs_ = flipAt - lastFlipMs_;
   lastFlipMs_ = flipAt;
@@ -640,6 +642,14 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
          "%lu draws, %lu triangles, %zu pipelines, %zu textures",
          frames * 1000.0 / static_cast<double>(now - lastStatsLog_), (now - lastStatsLog_) / 1000.0, slowestFrameMs_,
          framesPresented_, framesSkipped_, draws_, triangles_, backend_->pipelineCount(), backend_->textureCount());
+    const double perFrame = frames ? 1.0 / frames : 0.0;
+    const double inDriver = driverMs_[kTimeDraw] + driverMs_[kTimeFlip] + driverMs_[kTimeBuffer] + driverMs_[kTimeTexture] +
+                            driverMs_[kTimeClear];
+    VLOG("  in the driver: %.1f ms per frame (draws %.1f, flip %.1f, buffer reads %.1f, textures %.1f, clears %.1f); "
+         "the rest of the frame time is the game's own",
+         inDriver * perFrame, driverMs_[kTimeDraw] * perFrame, driverMs_[kTimeFlip] * perFrame, driverMs_[kTimeBuffer] * perFrame,
+         driverMs_[kTimeTexture] * perFrame, driverMs_[kTimeClear] * perFrame);
+    for (double& ms : driverMs_) ms = 0;
     lastStatsLog_ = now;
     framesAtStats_ = framesPresented_;
     slowestFrameMs_ = 0;
@@ -657,6 +667,7 @@ void CoreDevice::setClearValues(const ClearValues* values) {
 }
 
 void CoreDevice::clearBuffers(const BufferFlags* flags) {
+  TimeIn timing(driverMs_[kTimeClear]);
   const K bits = flags ? flags->bits : 0;
   trace(14, "0x%lx", bits);
   // Colour (bit 0) and depth (bit 1); there is no stencil buffer (bit 2), as in DX7's clear.
@@ -687,6 +698,7 @@ bool CoreDevice::readBack() {
 }
 
 Error CoreDevice::bufferOp(const BufferCommand* command) {
+  TimeIn timing(driverMs_[kTimeBuffer]);
   if (!command) {
     trace(15, "null");
     return kInvalidValue;
@@ -871,6 +883,7 @@ bool CoreDevice::edgeState(const DrawState& s, DrawState& e) const {
 }
 
 void CoreDevice::drawElements(K primitive, K count, K indexType, const void* indices) {
+  TimeIn timing(driverMs_[kTimeDraw]);
   trace(40, "primitive %lu, %lu indices, type %lu, %p", primitive, count, indexType, indices);
   if (!indices || count == 0 || count > (1u << 24) || indexType > 2) return;
   uint32_t lowest = 0, highest = 0;
@@ -897,6 +910,7 @@ void CoreDevice::drawElements(K primitive, K count, K indexType, const void* ind
 }
 
 void CoreDevice::drawArrays(K primitive, J first, K count) {
+  TimeIn timing(driverMs_[kTimeDraw]);
   trace(41, "primitive %lu, first %ld, %lu", primitive, first, count);
   if (first < 0 || count == 0 || count > (1u << 24)) return;
   DrawState state;
@@ -945,6 +959,7 @@ CoreDevice::CoreTexture* CoreDevice::lookup(Texture* t) {
 }
 
 CoreDevice::CoreTexture* CoreDevice::upload(Texture* t) {
+  TimeIn timing(driverMs_[kTimeTexture]);
   VSLOW("texture upload (bindTexture)");
   if (t->formatIndex >= kTextureFormats) {
     diagnostics_.warn("texture format index",
@@ -999,6 +1014,7 @@ CoreDevice::CoreTexture* CoreDevice::upload(Texture* t) {
     }
   }
   BackendTexture* gpu = backend_->createTexture(static_cast<uint32_t>(t->width), static_cast<uint32_t>(t->height), levelCount, levels);
+  VSTEP("upload: backend createTexture returned %p", static_cast<void*>(gpu));
   if (!gpu) return nullptr;
   auto* obj = new CoreTexture();
   obj->gpu = gpu;
@@ -1073,12 +1089,14 @@ void CoreDevice::deleteTexture(Texture* t) {
 }
 
 void CoreDevice::texImage(Texture* t, K level) {
+  TimeIn timing(driverMs_[kTimeTexture]);
   trace(25, "%p, level %lu", static_cast<void*>(t), level);
   if (!t || !backend_->hasContext()) return;
   if (CoreTexture* obj = lookup(t)) uploadLevels(obj, t, level, 0, 0, ~0ul, ~0ul);
 }
 
 void CoreDevice::texSubImage(Texture* t, K level, K x0, K y0, K x1, K y1) {
+  TimeIn timing(driverMs_[kTimeTexture]);
   trace(26, "%p, level %lu, (%lu,%lu)-(%lu,%lu)", static_cast<void*>(t), level, x0, y0, x1, y1);
   if (!t || !backend_->hasContext()) return;
   if (CoreTexture* obj = lookup(t)) uploadLevels(obj, t, level, x0, y0, x1, y1);  // not uploaded yet: the bind will
