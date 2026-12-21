@@ -8,6 +8,7 @@
 
 #include "log.hpp"
 #include "modern.hpp"
+#include "verify.hpp"
 
 using namespace srvp;
 
@@ -121,6 +122,19 @@ extern "C" SrVP* srInitVectorProcessor() {
   }
   logf("srVP_Modern: %d of %d slots native (SSE2), %d forwarded", native, kSlotCount - 1, kSlotCount - 1 - native);
   SrVP* vp = createModern(inner);
+  // SRVP_VERIFY=1 (or a path to an original srVP_*.dll): compare every call with srVP_Generic.dll.
+  if (const std::string verify = env("SRVP_VERIFY"); !verify.empty() && verify != "0") {
+    const std::string path = verify == "1" ? ownDirectory() + "srVP_Generic.dll" : verify;
+    HMODULE module = LoadLibraryA(path.c_str());
+    using InitFn = SrVP* (*)();
+    auto init = module ? reinterpret_cast<InitFn>(GetProcAddress(module, "srInitVectorProcessor")) : nullptr;
+    SrVP* reference = init ? init() : nullptr;
+    if (reference) {
+      logf("srVP_Modern: SRVP_VERIFY, comparing with %s", path.c_str());
+      if (SrVP* verifier = createVerifier(vp, reference)) return verifier;
+    }
+    logf("srVP_Modern: SRVP_VERIFY: could not load %s, running unchecked", path.c_str());
+  }
   if (env("SRVP_STATS") == "1") {
     g_counting = new LoggingCounter(vp);
     logf("srVP_Modern: SRVP_STATS=1, counting calls per slot (logged when the game exits)");
@@ -134,6 +148,9 @@ extern "C" int srvpIsNative(int slot) { return isNative(slot) ? 1 : 0; }
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID reserved) {
   // At process exit (reserved != null) sr.dll may never release the pipeline: log the counts here.
-  if (reason == DLL_PROCESS_DETACH && reserved) dumpCounts();
+  if (reason == DLL_PROCESS_DETACH && reserved) {
+    dumpCounts();
+    if (!env("SRVP_VERIFY").empty()) verifyReport();
+  }
   return TRUE;
 }

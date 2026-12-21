@@ -25,8 +25,10 @@ add_library(srVP_Modern SHARED
   src/modern_arith.cpp
   src/modern_memory.cpp
   src/slot_names.cpp
+  src/verify.cpp
+  tests/slot_table.cpp
   src/srVP_Modern.def)
-target_include_directories(srVP_Modern PRIVATE include src)
+target_include_directories(srVP_Modern PRIVATE include src tests)
 target_compile_definitions(srVP_Modern PRIVATE ${SRVP_DEFINES})
 # SSE2 is MSVC's default for x86; spelled out because it is the point of this DLL.
 target_compile_options(srVP_Modern PRIVATE ${SRVP_WARNINGS} /arch:SSE2)

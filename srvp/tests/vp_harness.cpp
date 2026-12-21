@@ -28,6 +28,7 @@ using namespace srvp::test;
 
 namespace {
 
+int g_alias = 0;  // --alias k (see buildCase)
 constexpr SRDWORD kPool = 96;  // size of the arrays index tables point into
 constexpr size_t kGuard = 64;  // bytes after every buffer that must stay untouched
 
@@ -233,6 +234,21 @@ bool buildCase(int slot, SRDWORD n, Rng& rng, Case& c) {
       buf.b = buf.a;
     }
 
+  // --alias k: the output array is also the k-th input array of the same element size (in-place calls,
+  // e.g. normalize(v, v, ...)), as sr.dll and the game do.
+  if (g_alias) {
+    int out = -1, seen = 0;
+    for (int k = 0; k < s.count && out < 0; ++k)
+      if (s.p[k].kind == Kind::OutPtr && !s.p[k].pool) out = k;
+    if (out < 0) return false;
+    int in = -1;
+    for (int k = 0; k < s.count; ++k)
+      if (k != out && s.p[k].kind == Kind::InPtr && !s.p[k].pool && elemSize(s.p[k].elem) == elemSize(s.p[out].elem) &&
+          ++seen == g_alias) in = k;
+    if (in < 0) return false;
+    plan.args[in].buffer = plan.args[out].buffer;
+  }
+
   auto bufOf = [&](int k) -> Buffer& { return c.buffers[plan.args[k].buffer]; };
   auto sync = [&](Buffer& b) { b.b = b.a; };
   const bool coin = rng.below(2) == 0;
@@ -416,6 +432,7 @@ int main(int argc, char** argv) {
     else if (a == "--ref" && i + 1 < argc) ref = argv[++i];
     else if (a == "--all") all = true;
     else if (a == "--min-n" && i + 1 < argc) minN = static_cast<SRDWORD>(atoi(argv[++i]));
+    else if (a == "--alias" && i + 1 < argc) g_alias = atoi(argv[++i]);
     else if (a == "--inner" && i + 1 < argc) inner = argv[++i];
     else if (a == "-v") verbose = true;
     else if (a == "--pow-report") powReport = true;
@@ -505,7 +522,7 @@ int main(int argc, char** argv) {
       for (uint32_t seed = 0; seed < 8 && first.empty(); ++seed) {
         Rng rng(slot * 7919u + n * 131u + seed);
         Case c;
-        buildCase(slot, n, rng, c);
+        if (!buildCase(slot, n, rng, c)) break;  // --alias: no such input
         const bool fr = kSlots[slot].ret == Ret::Float;
         CallResult ra = callSlot(a, slot, c.argsA.data(), static_cast<int>(c.argsA.size()), fr);
         CallResult rb = callSlot(b, slot, c.argsB.data(), static_cast<int>(c.argsB.size()), fr);
