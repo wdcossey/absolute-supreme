@@ -82,23 +82,28 @@ Tested 2026-12-20: Apple M6 (12 cores), macOS 27.2, CrossOver 26.3, Rosetta 2 in
 | Keyboard | `DirectInput filter (joysticks)`: system mouse + `Wine Keyboard`. |
 | Display modes | 2560x1440 and 1920x1080 both opened fullscreen. |
 
-**What doesn't (yet): race speed.** Menus run at about 50 fps; races at **8-10 FPS**, even at 1920x1080 with
-anti-aliasing off. It is not the CPU: a sample of a race showed about 1.7 of 12 cores busy, with both the game
-thread and Wine's render thread (`wined3d_cs`) mostly waiting. That points to a per-frame CPU/GPU sync
-(something in a race reading or locking a surface) that is cheap on Windows but expensive at the bottom of this
-chain: Direct3D 7 -> dxwrapper Dd7to9 -> Direct3D 9 -> wined3d -> OpenGL -> Apple's OpenGL-on-Metal. The
-planned fix is our own Vulkan renderer (Vulkan -> MoltenVK -> Metal). Untested stopgaps, one at a time:
+**Race speed: use the Vulkan renderer and srVP_Modern.** With the default chain (Direct3D 7 -> dxwrapper ->
+Direct3D 9 -> wined3d -> OpenGL on Metal), menus run at about 50 fps but races at only 8-10 fps. The
+2026-12-21 tests found why: `--profile` showed the game thread spending about half its time in the game's 1999
+x87 geometry code (`srVP_PentiumII.dll`), which runs slowly under CrossOver's x86 translation. The cause was not
+the frame-buffer lock first suspected (#42).
 
-| # | Change | Idea |
-|---|---|---|
-| 1 | `dxwrapper.ini` `[Compatibility]`: `Dd7to9 = 0` | Wine's own `ddraw` takes D3D7 directly, skipping the D3D9 step. `Supreme.asi` still loads (`LoadPlugins`), but dxwrapper's FPS counter does not. |
-| 2 | Bottle registry `HKCU\Software\Wine\Direct3D`: `renderer` = `vulkan` | wined3d on MoltenVK instead of OpenGL. |
-| 3 | Same key: `csmt` = DWORD 0 | No separate render thread; it costs more than it saves when every frame syncs. |
-| 4 | `dxwrapper.ini` `[d3d9]`: `EnableVSync = 0` | Quick to rule out. |
+| Setup | Race fps (Apple M6, 2560x1440) |
+|---|---|
+| DirectX7 via dxwrapper (default) | 8-10 |
+| `srDD_Vulkan.dll` (`Renderer = Vulkan`) | 25-35 |
+| `srDD_Vulkan.dll` + `srVP_Modern.dll` | 47-60, 90+ in places |
 
-Settings used for the test (`dxwrapper.ini` `[d3d9]`): `AntiAliasing = 0`, `DisableAntiAliasing = 1`,
-`AnisotropicFiltering = 4`, `ShowFPSCounter = 1` (dxwrapper's FPS overlay; it only shows with `Dd7to9 = 1`).
-Lowering resolution and AA made no visible difference.
+To get it, copy both from the zip's `optional` folder next to `Supreme.exe` and set `Renderer = Vulkan` in
+`Supreme.ini` (`[Display]`), or start with `--renderer Vulkan` for one launch. `--fps` shows the frame rate.
+On a Mac the F-keys (F9 overlay, F12 screenshot) need **fn**.
+
+**Known issues on macOS:**
+- `--profile` crashes the game under CrossOver: pausing the thread hundreds of times a second corrupts it
+  (the game jumps to an address made of float data). `Supreme.asi` refuses to start the profiler under Wine
+  on macOS; `SUPREME_PROFILE_WINE=1` forces it.
+- Instant play (`--play`) crashes when it goes back to the menus (after a race, or on a second restart). This
+  happens on every platform; see #48.
 
 ## First run checklist
 
