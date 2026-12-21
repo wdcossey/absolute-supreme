@@ -78,6 +78,7 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play`; `[Fixes] RivalsFallback`: `-p` rivals take a random AI path instead of asserting (#5) |
 | `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook. `Widescreen = pillarbox`: 4:3 planes kept, `srGERD::setViewPort` to a centred 4:3 rect and black bars, via HMG_3DE's imports of `srGERD::clear` / `flipFrame` (races and menus) |
 | `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |
+| `menu_guard` | wraps Supreme.exe's `Menu::Change_Page/Load_Page/Discard_Page` imports: logs page changes (`menu:`), loads a page `-p` never loaded before `Change_Page` uses it (#48: Main_Menu's `UI_Menu::Change_Page` doesn't null-check its lookup) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
 | `renderer` | `[Display] Renderer` (default DirectX7): creates a missing `rd_config.txt` (only Display_Config writes it; without it WinMain throws "Cant open config file"), pins api_name/card_id via `file_redirect`, hooks sr.dll LoadLibrary/GetProcAddress (other `srDD_*` refused, device list logged, out-of-range card_id warned) |
 | `game_config` | reads `key = value;` from the game's own text configs |
