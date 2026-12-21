@@ -210,6 +210,8 @@ const std::vector<Flag>& flags() {
          SetEnvironmentVariableA("SRDD_OVERLAY", mode.c_str());
          return true;
        }},
+      {"--profile", false, "--profile              Log where the game thread spends its time (Supreme.log, every 10 s)",
+       [](LaunchOptions& o, const std::string&) { return o.ini["general.profile"] = "1", true; }},
       {"--log", false, "--log / --no-log       Write Supreme.log",
        [](LaunchOptions& o, const std::string&) { return o.ini["general.enablelog"] = "1", true; }},
       {"--no-log", false, nullptr,

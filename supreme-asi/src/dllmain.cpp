@@ -15,6 +15,7 @@
 #include "game_config.hpp"
 #include "instant_play.hpp"
 #include "log.hpp"
+#include "profiler.hpp"
 #include "renderer.hpp"
 #include "stock_fixes.hpp"
 #include "vulkan_window.hpp"
@@ -69,6 +70,7 @@ void onGameMain() {
     MessageBoxA(nullptr, text.c_str(), "Supreme Snowboarding - Supreme.asi", MB_OK | MB_ICONWARNING);
   }
   if (g_config.engineLog) supreme::engine::enableLogging();
+  if (g_config.profile) supreme::profiler::startForCurrentThread();  // this is the game's WinMain thread
 }
 
 // A full install has every texture set (hires / medres / lores / vlores, in 24bit and 256). A trimmed
