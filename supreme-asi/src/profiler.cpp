@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -136,10 +137,30 @@ DWORD WINAPI samplerThread(LPVOID) {
   }
 }
 
+// Wine on macOS (CrossOver on Apple silicon translates the x86 code itself): pausing the game thread
+// about 500 times a second corrupts it. Every such run crashed within a minute, jumping to an address
+// that held float data, and the same rides without --profile did not crash (#46).
+bool onWineMac() {
+  HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+  using HostFn = void(__cdecl*)(const char**, const char**);
+  auto host = ntdll ? reinterpret_cast<HostFn>(GetProcAddress(ntdll, "wine_get_host_version")) : nullptr;
+  if (!host) return false;
+  const char* sys = nullptr;
+  const char* release = nullptr;
+  host(&sys, &release);
+  return sys && strcmp(sys, "Darwin") == 0;
+}
+
 }  // namespace
 
 void startForCurrentThread() {
   if (g_target) return;
+  char force[8] = {};
+  if (onWineMac() && !(GetEnvironmentVariableA("SUPREME_PROFILE_WINE", force, sizeof force) && force[0] == '1')) {
+    SLOG("profile: off under Wine on macOS, where pausing the game thread crashes the game (set "
+         "SUPREME_PROFILE_WINE=1 to sample anyway)");
+    return;
+  }
   if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_target,
                        THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | SYNCHRONIZE, FALSE, 0)) {
     SLOG("profile: could not open the game thread (error %lu)", GetLastError());
