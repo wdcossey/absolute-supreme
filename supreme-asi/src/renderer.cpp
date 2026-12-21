@@ -160,9 +160,10 @@ void* __cdecl hookedInitDevice(int index) {
   return device;
 }
 
-// sr.dll's srVectorProcessor::loadBest asks every srVP_*.dll for its priority (srGetVectorProcessorID),
-// then, from the highest down, calls srInitVectorProcessor, which returns NULL when the CPU lacks
-// what that pipeline needs. The last one that accepts is used. Logged so we can see the pick on
+// sr.dll's srVectorProcessor::loadBest goes through every srVP_*.dll next to it: it asks each for its
+// priority (srGetVectorProcessorID) and, when that is at least the best so far, calls its
+// srInitVectorProcessor, which returns NULL when the CPU lacks what that pipeline needs. The highest
+// priority that accepts is used. Logged so we can see the pick on
 // platforms where it matters (Rosetta is slow at the x87 pipelines, fine with SSE).
 using VpIdFn = long(__cdecl*)();
 using VpInitFn = void*(__cdecl*)();
@@ -170,32 +171,6 @@ VpIdFn g_vpId = nullptr;
 VpInitFn g_vpInit = nullptr;
 std::string g_vpIdName, g_vpInitName;
 std::set<std::string> g_vpIdLogged;
-bool g_sseOnModernCpus = false;
-
-// srVP_KNI.dll's CPU check (called from srInitVectorProcessor): after CPUID 1 it requires
-// family == 6 (jne -> fail at +0xB0D5) and then model == 7 (je -> accept at +0xB0EB).
-void patchKniCpuCheck(HMODULE kni) {
-  auto* base = reinterpret_cast<unsigned char*>(kni);
-  static const unsigned char kFamilyJne[] = {0x0f, 0x85, 0x26, 0x00, 0x00, 0x00};
-  static const unsigned char kModelJe[] = {0x0f, 0x84, 0x05, 0x00, 0x00, 0x00};
-  static const unsigned char kNops[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
-  static const unsigned char kJmp[] = {0x90, 0xe9, 0x05, 0x00, 0x00, 0x00};  // nop; jmp to the same target
-  unsigned char* family = base + 0xB0D5;
-  unsigned char* model = base + 0xB0EB;
-  if (memcmp(family, kNops, 6) == 0 && memcmp(model, kJmp, 6) == 0) return;  // already patched (same load)
-  if (memcmp(family - 3, "\x83\xf8\x06", 3) != 0 || memcmp(family, kFamilyJne, 6) != 0 ||
-      memcmp(model - 3, "\x83\xf8\x07", 3) != 0 || memcmp(model, kModelJe, 6) != 0) {
-    SLOG("Renderer: srVP_KNI.dll is not the build we know (CPU check bytes differ); SSEPipeline not applied");
-    return;
-  }
-  DWORD old = 0;
-  if (!VirtualProtect(family, model + 6 - family, PAGE_EXECUTE_READWRITE, &old)) return;
-  memcpy(family, kNops, 6);
-  memcpy(model, kJmp, 6);
-  VirtualProtect(family, model + 6 - family, old, &old);
-  FlushInstructionCache(GetCurrentProcess(), family, model + 6 - family);
-  SLOG("Renderer: srVP_KNI.dll CPU check relaxed in memory (SSEPipeline = 1): it now accepts any CPU with SSE");
-}
 
 long __cdecl hookedVpId() {
   const long id = g_vpId ? g_vpId() : -1;
@@ -223,7 +198,6 @@ FARPROC WINAPI hookedGetProcAddress(HMODULE module, LPCSTR name) {
     }
     g_vpInit = reinterpret_cast<VpInitFn>(proc);
     g_vpInitName = fileNameOf(vpPath);
-    if (g_sseOnModernCpus && _stricmp(g_vpInitName.c_str(), "srVP_KNI.dll") == 0) patchKniCpuCheck(module);
     return reinterpret_cast<FARPROC>(&hookedVpInit);
   }
   const bool init = strcmp(name, "srDDInitDevice") == 0, count = strcmp(name, "srDDGetDeviceCount") == 0;
@@ -316,8 +290,7 @@ std::string prepare(const std::wstring& gameDir, const Options& options,
   return driver;
 }
 
-void install(const std::string& driver, bool sseOnModernCpus) {
-  g_sseOnModernCpus = sseOnModernCpus;
+void install(const std::string& driver) {
   g_driver = driver;
   HMODULE sr = GetModuleHandleW(L"sr.dll");
   if (!sr) {

@@ -117,8 +117,7 @@ void start() {
   const std::string driver = supreme::renderer::prepare(dir, {g_config.renderer}, g_options.files);
   if (g_config.fixStockData) supreme::fixes::addStockDataFixes(dir, g_options.files);
   supreme::files::install(dir, options.files, g_config.musicFixPaths);
-  supreme::renderer::install(_stricmp(g_config.renderer.c_str(), "config") == 0 ? std::string() : driver,
-                             g_config.ssePipeline);
+  supreme::renderer::install(_stricmp(g_config.renderer.c_str(), "config") == 0 ? std::string() : driver);
   if (driver == "Vulkan") supreme::vulkan_window::install();  // DPI awareness, quit on close
   if (g_config.rivalsFallback) {
     supreme::play::installRivalsFallback();

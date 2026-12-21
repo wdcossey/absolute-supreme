@@ -55,7 +55,6 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.musicFixPaths = ini.getBool("CD", "Redirect", ini.getBool("Music", "FixPaths", true));
   config.fixStockData = ini.getBool("Fixes", "StockData", true);
   config.rivalsFallback = ini.getBool("Fixes", "RivalsFallback", true);
-  config.ssePipeline = ini.getBool("Fixes", "SSEPipeline", false);
 
   config.renderer = ini.get("Display", "Renderer", "DirectX7");
   config.widescreen = ini.get("Display", "Widescreen", "auto");
