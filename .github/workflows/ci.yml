@@ -94,6 +94,18 @@ jobs:
           ctest --test-dir srdd/build -C Release -V
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Build srVP_Modern.dll
+        shell: pwsh
+        # The comparison with the original srVP_*.dll needs the game's files, which CI does not have:
+        # those tests report "Skipped"; the build itself (warnings as errors) is what CI checks.
+        run: |
+          cmake -S srvp -B srvp/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build srvp/build --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir srvp/build -C Release -V
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Package (and check for redistributable dependencies)
         shell: pwsh
         env:

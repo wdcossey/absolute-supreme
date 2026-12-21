@@ -30,6 +30,10 @@ WHAT'S IN HERE
                           in Supreme.ini; F8 vsync, F9 overlay, F11 edges/wireframe, F12 screenshot).
                           To try it, copy it next to Supreme.exe and start with --renderer Vulkan
                           (or set Renderer = Vulkan in Supreme.ini). Leave it out for normal play.
+  optional\srVP_Modern.dll  experimental vertex pipeline in SSE2, replacing the game's 1999 x87
+                          one (srVP_*.dll). Mostly helps on Apple silicon (Rosetta). To try it,
+                          copy it next to Supreme.exe; the game picks it up by itself, with any
+                          renderer. srVP_Modern.log says what it did. Delete it to go back.
 
   Command-line options for one launch: Supreme.exe --help
   Problems: Supreme.log in the game folder says what was loaded and applied.
