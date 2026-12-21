@@ -63,6 +63,31 @@ BOOL reportSystemDevice(EnumContext& ctx, REFGUID guid, DWORD devType, const cha
 
 bool wants(DWORD requested, DWORD type) { return requested == 0 || requested == type; }
 
+// The standard joystick format (c_dfDIJoystick), entry for entry as HMG_Cetsup_DI.dll's own copy
+// at 0x1000c430: X Y Z Rx Ry Rz, two sliders, four POVs, 32 buttons, into a DIJOYSTATE.
+// (DIDFT_OPTIONAL and DIDOI_ASPECTPOSITION as literals: dinput.h may guard them by DIRECTINPUT_VERSION.)
+constexpr DWORD kOptional = 0x80000000;
+constexpr DWORD kAspectPosition = 0x00000100;
+constexpr DWORD kAxis = kOptional | DIDFT_ANYINSTANCE | DIDFT_AXIS;
+constexpr DWORD kPov = kOptional | DIDFT_ANYINSTANCE | DIDFT_POV;
+constexpr DWORD kButton = kOptional | DIDFT_ANYINSTANCE | DIDFT_BUTTON;
+
+const DIDATAFORMAT& joystickFormat() {
+  static DIOBJECTDATAFORMAT objects[44];
+  static DIDATAFORMAT format;
+  if (format.dwSize == 0) {
+    const GUID* const axes[8] = {&GUID_XAxis, &GUID_YAxis,  &GUID_ZAxis,  &GUID_RxAxis,
+                                 &GUID_RyAxis, &GUID_RzAxis, &GUID_Slider, &GUID_Slider};
+    int n = 0;
+    for (int i = 0; i < 8; ++i) objects[n++] = {axes[i], static_cast<DWORD>(i * 4), kAxis, kAspectPosition};
+    for (int i = 0; i < 4; ++i) objects[n++] = {&GUID_POV, static_cast<DWORD>(0x20 + i * 4), kPov, 0};
+    for (int i = 0; i < 32; ++i) objects[n++] = {nullptr, static_cast<DWORD>(0x30 + i), kButton, 0};
+    format = {sizeof(DIDATAFORMAT), sizeof(DIOBJECTDATAFORMAT), DIDF_ABSAXIS, sizeof(DIJOYSTATE),
+              static_cast<DWORD>(n), objects};
+  }
+  return format;
+}
+
 class DirectInputProxy final : public IDirectInputA {
  public:
   explicit DirectInputProxy(IDirectInputA* real) : real_(real) {}
@@ -92,11 +117,19 @@ class DirectInputProxy final : public IDirectInputA {
 
   HRESULT STDMETHODCALLTYPE CreateDevice(REFGUID guid, LPDIRECTINPUTDEVICEA* device, LPUNKNOWN outer) override {
     HRESULT hr = real_->CreateDevice(guid, device, outer);
-    if (log::enabled() && SUCCEEDED(hr) && device && *device) {
+    if (SUCCEEDED(hr) && device && *device) {
       DIDEVICEINSTANCEA info = {};
       info.dwSize = sizeof(info);
       if (SUCCEEDED((*device)->GetDeviceInfo(&info))) {
         SLOG("CreateDevice: %s '%s' -> 0x%08lX", typeName(info.dwDevType), info.tszProductName, hr);
+        // HMG_Cetsup_DI files a joystick's axes and buttons by the offsets EnumObjects reports,
+        // and only then sets this format; GetDeviceData events carry format offsets. Windows
+        // reports the same offsets either way, Wine its own until a format is set, so there
+        // the stick's Y and every button were dropped (#53). Set the game's format first.
+        if (GET_DIDEVICE_TYPE(info.dwDevType) == DIDEVTYPE_JOYSTICK) {
+          const HRESULT format = (*device)->SetDataFormat(&joystickFormat());
+          SLOG("  joystick data format set before the game enumerates its objects -> 0x%08lX", format);
+        }
       }
     } else {
       SLOG("CreateDevice -> 0x%08lX", hr);
