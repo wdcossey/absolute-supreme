@@ -15,6 +15,7 @@
 #include "file_redirect.hpp"
 #include "game_config.hpp"
 #include "instant_play.hpp"
+#include "menu_guard.hpp"
 #include "log.hpp"
 #include "profiler.hpp"
 #include "renderer.hpp"
@@ -77,6 +78,7 @@ void onGameMain() {
     supreme::engine::enableLogging();
   }
   if (g_config.profile) supreme::profiler::startForCurrentThread();  // this is the game's WinMain thread
+  supreme::menu::install();  // Main_Menu.dll is loaded by now (a static import of Supreme.exe)
 }
 
 // A full install has every texture set (hires / medres / lores / vlores, in 24bit and 256). A trimmed

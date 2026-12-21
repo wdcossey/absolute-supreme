@@ -33,6 +33,7 @@ add_library(Supreme SHARED
   src/vulkan_window.cpp
   src/profiler.cpp
   src/crash_report.cpp
+  src/menu_guard.cpp
 )
 set_target_properties(Supreme PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "Supreme")
 target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500
