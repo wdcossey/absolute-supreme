@@ -12,6 +12,7 @@ Claims are marked **confirmed** (seen in code and checked against the data) or *
 | [formats-animation.md](formats-animation.md) | `.skl` rider animation, skinning, the Morph_State animation state machine, trick → animation table, `.hms` video, `.vue` |
 | [formats-levels.md](formats-levels.md) | Level config chain, terrain (height maps, B-spline surface, material maps), shadow maps, objects, AI paths, minimap |
 | [renderer-driver.md](renderer-driver.md) | The sr.dll ↔ `srDD_*.dll` driver interface: exports, the 43-slot vtable, structs, the srShader word, how vertex arrays reach the driver, call order, what a new (Vulkan) driver needs |
+| [framebuffer-lock.md](framebuffer-lock.md) | The per-frame frame-buffer lock in races (#42): the sun/light flare occlusion test, its cost on DX7 / dxwrapper / Wine / Vulkan, fixes |
 
 ## Parser results
 
