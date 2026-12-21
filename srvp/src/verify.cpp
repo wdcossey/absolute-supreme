@@ -89,13 +89,24 @@ bool isFloatElem(Elem e) {
 }
 
 // Copies memory that may be unreadable (a zone past the end of the caller's buffer); false if it is not.
-bool safeCopy(void* dst, const void* src, size_t bytes) {
-  __try {
-    memcpy(dst, src, bytes);
-    return true;
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
-    return false;
+// Checked with VirtualQuery rather than __try: a fault would still reach Supreme.asi's crash logger (a
+// vectored handler) and read like a crash.
+bool readable(const void* p, size_t bytes) {
+  auto a = reinterpret_cast<uintptr_t>(p);
+  const uintptr_t end = a + bytes;
+  while (a < end) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!VirtualQuery(reinterpret_cast<const void*>(a), &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT ||
+        (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+      return false;
+    a = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
   }
+  return true;
+}
+bool safeCopy(void* dst, const void* src, size_t bytes) {
+  if (!readable(src, bytes)) return false;
+  memcpy(dst, src, bytes);
+  return true;
 }
 
 struct Output {
@@ -197,6 +208,12 @@ extern "C" uint64_t __cdecl verifyDispatch(void* self, int slot, const uint32_t*
     o.param = k;
     o.p = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(args[k]));
     o.bytes = (s.p[k].kind == Kind::OutRef ? 1 : n) * elemSize(s.p[k].elem);
+    if (slot == 156) {  // srRemapInverse scatters: dst[map[i]] = i, so dst reaches max(map) + 1
+      const auto* map = reinterpret_cast<const SRDWORD*>(static_cast<uintptr_t>(args[1]));
+      SRDWORD top = 0;
+      for (SRDWORD i = 0; i < n; ++i) top = map[i] + 1 > top ? map[i] + 1 : top;
+      o.bytes = size_t(top) * 4;
+    }
     o.elem = s.p[k].elem;
     o.before.assign(o.bytes + kZone, 0);
     memcpy(o.before.data(), o.p, o.bytes);
