@@ -160,9 +160,12 @@ Enter, F1/F2 camera, E in debug mode) and F10 (Windows' menu key).
 | F11 | Wireframe: off -> edges -> wireframe -> off |
 | F12 | Screenshot: the finished game frame (the resolved frame buffer at the game's resolution, without the overlay) as `screenshots\supreme_YYYYMMDD_HHMMSS.png` next to the exe |
 
+On a Mac keyboard (CrossOver), the top row sends media keys by default: hold **fn** (fn+F9), or turn on
+"Use F1, F2, etc. keys as standard function keys" in macOS Keyboard settings.
+
 A change made with a hotkey lasts until the game exits (`Supreme.ini` is not written).
 
-**`--set Renderer.Key=Value` works for one launch** (e.g. `--set Renderer.Overlay=stats`). Supreme.asi
+**`--set Renderer.Key=Value` works for one launch** (e.g. `--set Renderer.Overlay=stats`; `--fps` and `--overlay MODE` are shortcuts for the overlay). Supreme.asi
 keeps `--set` overrides in memory and doesn't write `Supreme.ini`, so for each `renderer.*` override it
 sets `SRDD_<KEY>` in the process environment at start-up, before `sr.dll` loads the driver. The driver
 lets those win over the file.
