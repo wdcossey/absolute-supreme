@@ -28,6 +28,10 @@ std::string prepare(const std::wstring& gameDir, const Options& options,
 // pipeline) probes are logged, and the driver's device list is written to Supreme.log once the game has
 // opened its device. A card_id beyond the end of the list (another PC or monitor setup, Wine) is reported
 // with the list, since the game then stops. An empty `driver` only logs.
-void install(const std::string& driver);
+// sseOnModernCpus ([Fixes] SSEPipeline): srVP_KNI.dll (the SSE pipeline, highest priority) only accepts
+// CPU family 6, model 7 (the 1999 Pentium III "Katmai"), so every later CPU, and Rosetta, gets the x87/MMX
+// srVP_PentiumII. When set, that check is patched in memory (only after its bytes are verified) so KNI
+// accepts any CPU; KNI's own SSE and timing tests still run.
+void install(const std::string& driver, bool sseOnModernCpus = false);
 
 }  // namespace supreme::renderer
