@@ -6,6 +6,8 @@
 // counts calls (the log summary). The back end only draws.
 #pragma once
 
+#include "log.hpp"
+
 #include <map>
 #include <memory>
 #include <string>
@@ -127,6 +129,18 @@ class CoreDevice final : public Device {
   ULONGLONG lastStatsLog_ = 0;
   unsigned long framesAtStats_ = 0;
   double lastFlipMs_ = 0, slowestFrameMs_ = 0;
+  // Time spent inside the driver since the last "still running" line, by kind (ms): tells the game's own
+  // CPU time apart from the driver's when a platform is slow.
+  enum TimeKind { kTimeDraw, kTimeFlip, kTimeBuffer, kTimeTexture, kTimeClear, kTimeKinds };
+  double driverMs_[kTimeKinds] = {};
+  struct TimeIn {
+    double& total;
+    double start;
+    explicit TimeIn(double& t) : total(t), start(log::nowMs()) {}
+    ~TimeIn() { total += log::nowMs() - start; }
+    TimeIn(const TimeIn&) = delete;
+    TimeIn& operator=(const TimeIn&) = delete;
+  };
   std::map<std::string, unsigned long> sourceFormats_;  // textures per source format (Texture +0x04)
 
   // Context and window
