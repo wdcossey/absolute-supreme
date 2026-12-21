@@ -256,7 +256,11 @@ GL object fields used below: +0x68/+0x6c window width/height, +0x78 HWND, +0x7c 
   buffer, not the viewport [C].
 - **bufferOp** (15): direct frame buffer access for `srGERD::lockBuffer` (3.9). GL implements ops 0–9:
   begin/end 2D, read, write, fill and blended write of horizontal or vertical spans, on the colour (RGBA8)
-  or depth (float) buffer. Returns 2 for anything else.
+  or depth (float) buffer. Returns 2 for anything else. DX7 (0x1000e2e0): op 0 is
+  `IDirectDrawSurface7::Lock` of the whole back buffer (`DDLOCK_WAIT | DDLOCK_NOSYSLOCK`, not read-only;
+  the result is ignored), op 1 `Unlock`, ops 2–9 copy through the locked pointer. **Used every race
+  frame** by the sun/light flare occlusion test (one lock, one pixel read per on-screen probe), not just
+  for screenshots: see [framebuffer-lock.md](framebuffer-lock.md) [C].
 - **setViewPort** (18) and **setScissor** (17): top-left origin rectangles; GL flips y (`H − y − h`). GL
   disables the scissor test when the rectangle covers the whole window. DX7 has no scissor test: setScissor
   (0x1000d1e0) sets the D3D viewport to viewport ∩ scissor, so both clip. DX7's setViewPort (0x100071b0)
@@ -650,7 +654,9 @@ projection per camera/scene (the game draws 8 layered scenes per frame, see arch
 1. `beginFrame`: a pending flip first when auto-flip is on; `update` (16) if frame state changed; then
    `beginFrame` (10).
 2. `clear`: `setViewPort`/`setProjectionMatrix` if dirty, `setClearValues` (19), `clearBuffers` (14).
-3. Draws (4.1), repeated per scene/camera with new viewport and projection.
+3. Draws (4.1), repeated per scene/camera with new viewport and projection. In races one of them is
+   `Dazzle_Model`, which locks the buffer: `flushFrame` ×2, `bufferOp` 0, `getBufferPixelFormat`, one
+   `bufferOp` 2 per probe on screen (often none), `bufferOp` 1 ([framebuffer-lock.md](framebuffer-lock.md)).
 4. `endFrame`: `flushRenderers` (sorted draws), then `endFrame` (11).
 5. `flipFrame`: `flush` → `flushFrame` (12), `flipFrame` (13), then `getStatistics` (4).
 
@@ -681,6 +687,7 @@ the process on `WM_CLOSE`. `isBusy` (7) is never called; GL and DX7 return 1.
 | `HMG_3DE.dll` | calls `srDDGetDeviceCount`, `srDDGetDriverName`, `srDDConfigureDriver`, `srDDGetDeviceName` directly (card listing) | 0x1000a920, 0x1000ac10 [C] |
 | `HMG_3DE.dll` | special-cases the name `"OpenGL"` with a fixed mode list | 0x1000af60 [C] |
 | `Supreme_Game.dll`, `HMG_3DE.dll` | call `srGERD::drawElements` / `setDataPtr` directly (still through sr.dll) | 4.5 [C] |
+| `Supreme_Game.dll`, `HMG_3DE.dll` | call `srGERD::lockBuffer` / `unlockBuffer` (→ `bufferOp` 0/1/2): the flare occlusion test every race frame (Supreme_Game 0x1003c0f0) and the flag-gated screenshot/video grab (`Engine::Buffer`, HMG_3DE 0x10013dd0) | [framebuffer-lock.md](framebuffer-lock.md) [C] |
 | `sr.dll` `srDebugDD` | wraps the device for call counting | 0x10024fa2 [C] |
 | `Supreme.asi` (this repo) | hooks sr.dll's `LoadLibraryA/ExA` and `GetProcAddress` to refuse other drivers and log `srDDGetDeviceCount` / `srDDInitDevice` | `supreme-asi/src/renderer.cpp` |
 
@@ -716,7 +723,8 @@ No other module imports from an `srDD_*.dll`, and only sr.dll holds the device p
    `deleteTexture`, `setTextureParameters` (samplers), env modes 0–3, blending, alpha test (discard).
 4. **The full state set.** Fog (factor in specular.w, colour from `setFogColor`, mode bits 8–9), specular
    add, the second texture stage (bits 25–31; detail textures), polygon mode and offset, `update` (vsync,
-   gamma in a final pass), `bufferOp` reads (screenshots), statistics.
+   gamma in a final pass), `bufferOp` reads (the per-frame flare occlusion test in races, and
+   screenshots; see framebuffer-lock.md), statistics.
 
 ### 7.3 Traps
 
