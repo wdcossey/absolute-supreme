@@ -15,7 +15,7 @@ namespace supreme::renderer {
 namespace {
 
 constexpr const char* kRdConfig = "rd_config.txt";
-// The five shipped drivers, plus our own srDD_Vulkan.dll (srdd-vulkan/, opt-in).
+// The five shipped drivers, plus our own srDD_Vulkan.dll (srdd/, opt-in).
 constexpr const char* kDrivers[] = {"DirectX7", "DirectX6", "OpenGL", "Glide3x", "Software2", "Vulkan"};
 
 // Device number (card_id) Display_Config.exe picks for the hardware T&L device with dxwrapper's

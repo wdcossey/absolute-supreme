@@ -1,14 +1,19 @@
-// Test harness for srDD_Vulkan.dll. Loads the driver the way sr.dll does (LoadLibraryA, then
-// GetProcAddress by name for the six exports) and calls the device through its vtable.
+// Test harness for our srDD drivers (srDD_Vulkan.dll, and any other back end on the shared core).
+// Loads the driver the way sr.dll does (LoadLibraryA, then GetProcAddress by name for the six
+// exports) and calls the device through its vtable. The driver's name is taken from the file name
+// (srDD_<name>.dll), so the same tests run against every back end.
 //
-//   srdd_vulkan_harness [--interface] [--render] [--fullscreen] [--dll PATH]
+//   srdd_harness [--interface] [--render] [--fullscreen] [--foreground] [--dll PATH]
 //
 // --interface  exports, vtable and the query slots; needs no GPU.
 // --render     createContext, openWindow (windowed 640x480), clears with read-back, flips, a resize,
-//              a reopen, then teardown. Exits 77 (skipped) when there is no Vulkan device or
+//              a reopen, then teardown. Exits 77 (skipped) when the back end finds no device or
 //              nothing to present to.
 // --fullscreen also opens the window "fullscreen" (borderless over the monitor; the display mode is
 //              never changed). Not part of ctest: it covers the screen for a moment.
+// --foreground another window has the focus, then openWindow must activate the game's window (the
+//              driver's Foreground setting); the focus is given back afterwards. Not part of ctest:
+//              it takes the focus for a moment. Other runs set Foreground = 0 so they never take it.
 // With no test option, --interface and --render run. The default DLL is srDD_Vulkan.dll next to the exe.
 #include <windows.h>
 
@@ -28,6 +33,20 @@ namespace harness {
 
 int g_passed = 0;
 int g_failed = 0;
+std::string g_logPath;
+SetOptionFn g_setOption = nullptr;
+QueryFn g_query = nullptr;
+CaptureFn g_capture = nullptr;
+
+bool setOption(const char* key, const char* value) {
+  return g_setOption && g_setOption(key, value) == 0;
+}
+
+std::string query(const char* key) {
+  char out[256] = {};
+  if (!g_query || g_query(key, out, sizeof(out)) != 0) return std::string();
+  return out;
+}
 
 void check(bool ok, const char* format, ...) {
   char text[512];
@@ -71,7 +90,16 @@ struct Driver {
   GetDeviceNameFn deviceName = nullptr;
   InitDeviceFn initDevice = nullptr;
   int(__cdecl* lastError)(const char**) = nullptr;
+  std::string expectedName;  // from the file name: srDD_<name>.dll
 };
+
+// "C:\\x\\srDD_Vulkan.dll" -> "Vulkan"
+std::string nameFromPath(const std::string& path) {
+  std::string file = path.substr(path.find_last_of("\\/") + 1);
+  const size_t dot = file.find_last_of('.');
+  if (dot != std::string::npos) file = file.substr(0, dot);
+  return file.size() > 5 && _strnicmp(file.c_str(), "srDD_", 5) == 0 ? file.substr(5) : file;
+}
 
 bool load(Driver& d) {
   d.module = LoadLibraryA(d.path.c_str());
@@ -87,14 +115,20 @@ bool load(Driver& d) {
   d.deviceCount = reinterpret_cast<GetDeviceCountFn>(GetProcAddress(d.module, "srDDGetDeviceCount"));
   d.deviceName = reinterpret_cast<GetDeviceNameFn>(GetProcAddress(d.module, "srDDGetDeviceName"));
   d.initDevice = reinterpret_cast<InitDeviceFn>(GetProcAddress(d.module, "srDDInitDevice"));
-  d.lastError = reinterpret_cast<int(__cdecl*)(const char**)>(GetProcAddress(d.module, "srDDVulkanGetLastError"));
+  d.lastError = reinterpret_cast<int(__cdecl*)(const char**)>(GetProcAddress(d.module, "srDDGetLastStatus"));
+  if (!d.lastError) {  // the first srDD_Vulkan builds
+    d.lastError = reinterpret_cast<int(__cdecl*)(const char**)>(GetProcAddress(d.module, "srDDVulkanGetLastError"));
+  }
+  g_setOption = reinterpret_cast<SetOptionFn>(GetProcAddress(d.module, "srDDSetOption"));
+  g_query = reinterpret_cast<QueryFn>(GetProcAddress(d.module, "srDDQuery"));
+  g_capture = reinterpret_cast<CaptureFn>(GetProcAddress(d.module, "srDDCaptureFrame"));
   const bool all = d.apiVersion && d.name && d.configure && d.deviceCount && d.deviceName && d.initDevice;
   check(all, "the six srDD exports resolve by undecorated name");
   return all;
 }
 
 int status(const Driver& d, const char** message) {
-  static const char* none = "(no srDDVulkanGetLastError export)";
+  static const char* none = "(no srDDGetLastStatus export)";
   *message = none;
   return d.lastError ? d.lastError(message) : 5;
 }
@@ -119,7 +153,7 @@ std::string logPath(const Driver& d) {
   std::string dir = d.path;
   const size_t slash = dir.find_last_of("\\/");
   dir = slash == std::string::npos ? std::string() : dir.substr(0, slash + 1);
-  return dir + "srDD_Vulkan.log";
+  return dir + "srDD_" + d.expectedName + ".log";
 }
 
 std::string readFile(const std::string& path) {
@@ -165,7 +199,8 @@ void interfaceTests(Driver& d) {
   const K version = d.apiVersion();
   check(version >= kApiVersion, "srDDGetDriverApiVersion() = 0x%lx (>= 0x128)", version);
   const char* name = d.name();
-  check(name && strcmp(name, "Vulkan") == 0, "srDDGetDriverName() = \"%s\"", name ? name : "(null)");
+  check(name && _stricmp(name, d.expectedName.c_str()) == 0, "srDDGetDriverName() = \"%s\" (the file name says \"%s\")",
+        name ? name : "(null)", d.expectedName.c_str());
   d.configure("DISABLENONDISPLAYDEVICES=0,DISABLEPRIMARYHEL=1, ENABLETRIPLEBUFFER=0");
   d.configure(nullptr);
   check(true, "srDDConfigureDriver accepts HMG_3DE's DirectX option string and NULL");
@@ -199,7 +234,7 @@ void interfaceTests(Driver& d) {
   di.srApiVersion = kApiVersion;
   callSlot<void>(device, 32, &di);
   check(di.driverApiVersion == kApiVersion, "slot 32 getDriverInfo: driver API 0x%lx", di.driverApiVersion);
-  check(terminated(di.name) && strcmp(di.name, "Vulkan") == 0, "slot 32 getDriverInfo: name \"%s\"", di.name);
+  check(terminated(di.name) && _stricmp(di.name, d.expectedName.c_str()) == 0, "slot 32 getDriverInfo: name \"%s\"", di.name);
   check(terminated(di.version) && di.version[0], "slot 32 getDriverInfo: version \"%s\", driver id %lu", di.version,
         di.driverId);
 
@@ -316,7 +351,7 @@ void interfaceTests(Driver& d) {
   check(true, "slot 0: device deleted through the scalar deleting destructor");
   const std::string log = readFile(logPath(d));
   check(log.find("call counts (") != std::string::npos && log.find("further calls are only counted") != std::string::npos,
-        "srDD_Vulkan.log next to the DLL has the call counts (%s)", logPath(d).c_str());
+        "the log next to the DLL has the call counts (%s)", logPath(d).c_str());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -417,15 +452,15 @@ void colourFrames(Device* device, const OpenInfo& open, HWND hwnd, const char* l
 }
 
 int renderTests(Driver& d, bool fullscreen) {
-  printf("render (needs a Vulkan GPU and a visible window)\n");
+  printf("render (needs a GPU for this back end and a visible window)\n");
   const HINSTANCE instance = GetModuleHandleW(nullptr);
   WNDCLASSW wc = {};
   wc.lpfnWndProc = windowProc;
   wc.hInstance = instance;
   wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-  wc.lpszClassName = L"srDDVulkanHarness";
+  wc.lpszClassName = L"srDDHarness";
   RegisterClassW(&wc);
-  HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"srDD_Vulkan harness", WS_OVERLAPPEDWINDOW, 40, 40, 100, 100,
+  HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"srDD harness", WS_OVERLAPPEDWINDOW, 40, 40, 100, 100,
                               nullptr, nullptr, instance, nullptr);
   if (!hwnd) {
     note("SKIP: could not create a window (error %lu)", GetLastError());
@@ -509,6 +544,7 @@ int renderTests(Driver& d, bool fullscreen) {
   colourFrames(device, open, hwnd, "windowed 640x480");
   drawTests(device, open, hwnd);
   textureTests(device, open, hwnd);
+  featureTests(device, open, hwnd);
 
   LARGE_INTEGER t0, t1, freq;
   QueryPerformanceFrequency(&freq);
@@ -596,33 +632,147 @@ int renderTests(Driver& d, bool fullscreen) {
 
 }  // namespace
 
+// Hands the foreground to window, the way bringToFront does it, for the test's own windows.
+void activate(HWND window) {
+  if (!window || !IsWindow(window)) return;
+  HWND before = GetForegroundWindow();
+  const DWORD self = GetCurrentThreadId();
+  const DWORD other = before ? GetWindowThreadProcessId(before, nullptr) : 0;
+  const bool attached = other && other != self && AttachThreadInput(self, other, TRUE);
+  BringWindowToTop(window);
+  SetForegroundWindow(window);
+  if (attached) AttachThreadInput(self, other, FALSE);
+  pump();
+}
+
+// --foreground (opt-in: it takes the focus for a moment). Another window has the foreground (one of
+// ours, made active first); openWindow must make the game's window the active one, as DX7 does. The
+// window that had the foreground before the test gets it back.
+// --hold-focus MS: a helper process for foregroundTest. Shows a window, takes the foreground and keeps
+// it until killed or MS pass, so the foreground belongs to another process, as when the game is started
+// from a launcher or a background shell.
+int holdFocus(DWORD ms) {
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  WNDCLASSW wc = {};
+  wc.lpfnWndProc = windowProc;
+  wc.hInstance = instance;
+  wc.lpszClassName = L"srDDHarnessHoldFocus";
+  RegisterClassW(&wc);
+  HWND window = CreateWindowExW(0, wc.lpszClassName, L"srDD harness: another program", WS_OVERLAPPEDWINDOW, 80, 80, 320, 200,
+                                nullptr, nullptr, instance, nullptr);
+  ShowWindow(window, SW_SHOW);
+  activate(window);
+  const ULONGLONG end = GetTickCount64() + ms;
+  while (GetTickCount64() < end && IsWindow(window)) {
+    pump();
+    Sleep(10);
+  }
+  return 0;
+}
+
+int foregroundTest(Driver& d) {
+  printf("foreground (takes the focus for a moment, then gives it back)\n");
+  HWND previous = GetForegroundWindow();
+  // Another process takes the foreground first: a second harness in --hold-focus mode.
+  char exe[MAX_PATH] = {}, command[MAX_PATH + 32] = {};
+  GetModuleFileNameA(nullptr, exe, MAX_PATH);
+  snprintf(command, sizeof(command), "\"%s\" --hold-focus 8000", exe);
+  STARTUPINFOA si = {sizeof(si)};
+  PROCESS_INFORMATION pi = {};
+  const bool helper = CreateProcessA(nullptr, command, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi) != 0;
+  DWORD foregroundPid = 0;
+  for (int i = 0; helper && i < 200; ++i) {  // up to 2 s for its window to come up
+    GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
+    if (foregroundPid == pi.dwProcessId) break;
+    Sleep(10);
+  }
+  const bool otherProcess = helper && foregroundPid == pi.dwProcessId;
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
+  WNDCLASSW wc = {};
+  wc.lpfnWndProc = windowProc;
+  wc.hInstance = instance;
+  wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+  wc.lpszClassName = L"srDDHarnessForeground";
+  RegisterClassW(&wc);
+  HWND other = CreateWindowExW(0, wc.lpszClassName, L"srDD harness: another window", WS_OVERLAPPEDWINDOW, 80, 80, 320, 200,
+                               nullptr, nullptr, instance, nullptr);
+  HWND game = CreateWindowExW(0, wc.lpszClassName, L"srDD harness: game window", WS_OVERLAPPEDWINDOW, 40, 40, 100, 100,
+                              nullptr, nullptr, instance, nullptr);
+  setClientSize(game, 640, 480);
+  ShowWindow(game, SW_SHOWNOACTIVATE);
+  if (!otherProcess) {  // no helper: one of our own windows, which only tests the easy case
+    ShowWindow(other, SW_SHOW);
+    activate(other);
+  }
+  note("before openWindow the foreground is %s", otherProcess                     ? "another process's window"
+                                                 : GetForegroundWindow() == other ? "another window of this process"
+                                                                                  : "some other program's window");
+  Device* device = d.initDevice(0);
+  int result = 0;
+  if (device && device->createContext(static_cast<K>(reinterpret_cast<UINT_PTR>(game))) == kOk) {
+    setOption("Foreground", "1");
+    OpenInfo open = {640, 480, -1};
+    OpenResult opened = {};
+    const Error e = device->openWindow(&open, &opened);
+    pump();
+    const bool front = GetForegroundWindow() == game;
+    check(e == kOk && front && query("foreground") == "1", "openWindow made the game window the foreground window (%s)",
+          front ? "yes" : "no");
+    check(!(GetWindowLongW(game, GWL_EXSTYLE) & WS_EX_TOPMOST), "and did not make it topmost (Alt+Tab keeps working)");
+    device->closeWindow();
+    device->deleteContext();
+  } else {
+    note("SKIP: no context");
+    result = kSkip;
+  }
+  delete device;
+  DestroyWindow(game);
+  DestroyWindow(other);
+  if (helper) {
+    TerminateProcess(pi.hProcess, 0);  // the helper this test started
+    WaitForSingleObject(pi.hProcess, 2000);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+  }
+  activate(previous);
+  note("the foreground went back to the window that had it before: %s", GetForegroundWindow() == previous ? "yes" : "no");
+  return result;
+}
+
 int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IONBF, 0);
-  bool runInterface = false, runRender = false, fullscreen = false;
+  bool runInterface = false, runRender = false, fullscreen = false, runForeground = false;
   Driver d;
   for (int i = 1; i < argc; ++i) {
     if (strcmp(argv[i], "--interface") == 0) runInterface = true;
     else if (strcmp(argv[i], "--render") == 0) runRender = true;
     else if (strcmp(argv[i], "--fullscreen") == 0) runRender = fullscreen = true;
+    else if (strcmp(argv[i], "--foreground") == 0) runForeground = true;
+    else if (strcmp(argv[i], "--hold-focus") == 0 && i + 1 < argc) return holdFocus(static_cast<DWORD>(atoi(argv[++i])));
     else if (strcmp(argv[i], "--dll") == 0 && i + 1 < argc) d.path = argv[++i];
     else {
-      printf("usage: srdd_vulkan_harness [--interface] [--render] [--fullscreen] [--dll PATH]\n");
+      printf("usage: srdd_harness [--interface] [--render] [--fullscreen] [--foreground] [--dll PATH]\n");
       return 2;
     }
   }
-  if (!runInterface && !runRender) runInterface = runRender = true;
+  if (!runInterface && !runRender && !runForeground) runInterface = runRender = true;
   if (d.path.empty()) {
     char exe[MAX_PATH] = {};
     GetModuleFileNameA(nullptr, exe, MAX_PATH);
     d.path = exe;
     d.path = d.path.substr(0, d.path.find_last_of("\\/") + 1) + "srDD_Vulkan.dll";
   }
-  printf("srDD_Vulkan harness: %s\n", d.path.c_str());
+  d.expectedName = nameFromPath(d.path);
+  g_logPath = logPath(d);
+  printf("srDD harness: %s (driver \"%s\")\n", d.path.c_str(), d.expectedName.c_str());
   if (!load(d)) {
     printf("FAILED: the driver could not be loaded\n");
     return 1;
   }
+  // The driver activates the game's window at openWindow; the tests must not take the owner's focus.
+  setOption("Foreground", "0");
   int renderResult = 0;
+  if (runForeground) renderResult = foregroundTest(d);
   if (runInterface) interfaceTests(d);
   if (runRender) renderResult = renderTests(d, fullscreen);
   const bool skipped = renderResult == kSkip;

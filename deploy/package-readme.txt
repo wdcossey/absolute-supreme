@@ -25,10 +25,11 @@ WHAT'S IN HERE
   dxwrapper.ini           its settings (fullscreen/borderless/windowed, anti-aliasing, vsync)
   Supreme.asi             the fixes: startup crash, widescreen, controller, no-CD, ...
   Supreme.ini             settings for Supreme.asi (every option is explained inside)
-  optional\srDD_Vulkan.dll  experimental Vulkan renderer, phase 1: the game runs but shows only a
-                          cleared screen, no 3D yet. To try it, copy it next to Supreme.exe and
-                          start with --renderer Vulkan (or set Renderer = Vulkan in Supreme.ini).
-                          Leave it out for normal play.
+  optional\srDD_Vulkan.dll  experimental Vulkan renderer: draws the same scene as DirectX7, with
+                          MSAA, anisotropic filtering, vsync options and an FPS overlay ([Renderer]
+                          in Supreme.ini; F8 vsync, F9 overlay, F11 edges/wireframe, F12 screenshot).
+                          To try it, copy it next to Supreme.exe and start with --renderer Vulkan
+                          (or set Renderer = Vulkan in Supreme.ini). Leave it out for normal play.
 
   Command-line options for one launch: Supreme.exe --help
   Problems: Supreme.log in the game folder says what was loaded and applied.

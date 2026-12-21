@@ -1,0 +1,13 @@
+LIBRARY srDD_@SRDD_NAME@
+EXPORTS
+  srDDGetDriverApiVersion
+  srDDGetDriverName
+  srDDConfigureDriver
+  srDDGetDeviceCount
+  srDDGetDeviceName
+  srDDInitDevice
+  srDDGetLastStatus
+  srDDSetOption
+  srDDQuery
+  srDDCaptureFrame
+  srDD@SRDD_NAME@GetLastError=srDDGetLastStatus

@@ -123,16 +123,16 @@ dxwrapper is built from its own repository: clone it into a `dxwrapper` folder n
 build the Win32 Release configuration. `deploy.ps1` picks up `dxwrapper\bin\Release\stub.dll` and
 `dxwrapper.dll` from there (or pass `-DxWrapperBin <folder>`). See [`deploy/README.md`](deploy/README.md).
 
-The experimental Vulkan renderer (`srDD_Vulkan.dll`, phase 1) is a separate project, see
-[`srdd-vulkan/README.md`](srdd-vulkan/README.md):
+The experimental Vulkan renderer (`srDD_Vulkan.dll`) is a separate project on a shared driver core, see
+[`srdd/README.md`](srdd/README.md):
 ```
-cmake -S srdd-vulkan -B srdd-vulkan/build -G "Visual Studio 18 2026" -A Win32
-cmake --build srdd-vulkan/build --config Release
-ctest --test-dir srdd-vulkan/build -C Release
+cmake -S srdd -B srdd/build -G "Visual Studio 18 2026" -A Win32
+cmake --build srdd/build --config Release
+ctest --test-dir srdd/build -C Release
 ```
 
 `deploy\package.ps1 [-Version <label>]` builds the player zip in `build\package` from the same files (plus
-`srDD_Vulkan.dll`, inactive in `optional\`, so build `srdd-vulkan` first) and fails if any binary imports a
+`srDD_Vulkan.dll`, inactive in `optional\`, so build `srdd` first) and fails if any binary imports a
 Visual C++/UCRT/D3DX runtime (everything links the CRT statically).
 
 ### CI and releases

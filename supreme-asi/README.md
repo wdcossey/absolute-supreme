@@ -8,7 +8,7 @@ loaded as an ASI plugin by [dxwrapper](https://github.com/elishacloud/dxwrapper)
 | Feature | Setting | Notes |
 |---|---|---|
 | Skip startup dialog | `[General] SkipConfigDialog` | Hooks `_spawnl`; hold Shift at start-up to show `Display_Config.exe`. No game files replaced. A fresh install has no `rd_config.txt` (only the dialog writes it), so one is created with DirectX 7 at the desktop resolution. |
-| One renderer | `[Display] Renderer` / `--renderer` | Pins the renderer (default `DirectX7`, the tested path) whatever `rd_config.txt` says, and stops `sr.dll` loading the other `srDD_*` drivers. Logs the device list and warns if `card_id` is not in it. `Vulkan` selects our own `srDD_Vulkan.dll` ([srdd-vulkan](../srdd-vulkan/README.md), experimental, card 0). |
+| One renderer | `[Display] Renderer` / `--renderer` | Pins the renderer (default `DirectX7`, the tested path) whatever `rd_config.txt` says, and stops `sr.dll` loading the other `srDD_*` drivers. Logs the device list and warns if `card_id` is not in it. `Vulkan` selects our own `srDD_Vulkan.dll` ([srdd](../srdd/README.md), experimental, card 0). |
 | Command-line settings | `--res`, `--lang`, `--intro`, ... (`--help`) | Per-launch overrides; config files on disk are never changed. |
 | Engine log | `[General] EngineLog` / `--engine-log` | Turns on Housemarque's own debug log (`HMGEHLOG.TXT`). |
 | Race music fix | `[Music] FixPaths` | Race music plays wherever the game is installed: the game's drive-by-drive search is answered on the first probe (after the 2003 community Supreme Music Fix). |
