@@ -27,7 +27,7 @@ WHAT'S IN HERE
   Supreme.ini             settings for Supreme.asi (every option is explained inside)
   optional\srDD_Vulkan.dll  experimental Vulkan renderer: draws the same scene as DirectX7, with
                           MSAA, anisotropic filtering, vsync options and an FPS overlay ([Renderer]
-                          in Supreme.ini; F8 vsync, F9 overlay, F11 wireframe, F12 screenshot).
+                          in Supreme.ini; F8 vsync, F9 overlay, F11 edges/wireframe, F12 screenshot).
                           To try it, copy it next to Supreme.exe and start with --renderer Vulkan
                           (or set Renderer = Vulkan in Supreme.ini). Leave it out for normal play.
 

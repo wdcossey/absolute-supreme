@@ -105,6 +105,8 @@ struct DrawState {
   Vector4 fogColour = {};    // zero for black fog
   BackendTexture* textures[2] = {};  // nullptr = nothing bound (sample white)
   K samplerModes[2] = {};    // TexParms.modes per stage
+  bool constantColour = false;  // the edges pass: every fragment is lineColour (no texture, fog or alpha test)
+  float lineColour[4] = {};
   uint32_t anisotropy = 1;   // max anisotropy for samplers whose minification filter is linear (1 = off)
 };
 

@@ -16,6 +16,7 @@ layout(push_constant) uniform PushConstants {
   //   bits 8-11  stage 1 colour op code (srShader bits 25-28)
   //   bits 12-14 stage 1 alpha op code (srShader bits 29-31)
   //   bit 15     stage 1 reads uv1 (else uv0)
+  //   bit 16     constant colour: fogColour, nothing else (the Wireframe = edges pass)
   uint flags;
 } pc;
 
@@ -31,6 +32,10 @@ layout(location = 0) out vec4 outColour;
 
 void main() {
   const uint f = pc.flags;
+  if ((f & 65536u) != 0u) {
+    outColour = pc.fogColour;
+    return;
+  }
   vec4 c = vDiffuse;
   if ((f & 16u) != 0u) {
     const vec4 t = texture(texture0, vUv0);

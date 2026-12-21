@@ -10,6 +10,10 @@ namespace srdd {
 
 enum class OverlayMode { Off, Fps, Graph, Stats };  // what the overlay shows (see overlay.hpp)
 
+// Wireframe debug views: Edges draws the normal frame, then the same triangles again as thin lines on
+// top; Wireframe draws the lines only.
+enum class WireMode { Off, Edges, Wireframe };
+
 enum class VSync { On, Off, Mailbox, Game };  // FIFO, IMMEDIATE, MAILBOX, the game's swap interval
 
 struct RendererConfig {
@@ -19,7 +23,7 @@ struct RendererConfig {
   OverlayMode overlay = OverlayMode::Off;
   bool foreground = true;     // openWindow activates the game window (DirectInput and the hotkeys need it)
   bool hotkeys = true;        // F8 / F9 / F11 / F12 while the game window has the focus
-  bool wireframe = false;     // debug view: triangle edges only (needs the GPU's non-solid fill modes)
+  WireMode wireframe = WireMode::Off;  // debug views (need the GPU's non-solid fill modes)
 };
 
 // The settings in use. Read from Supreme.ini on first use.
@@ -44,6 +48,7 @@ void loadConfigFrom(RendererConfig& config, const wchar_t* iniPath, bool useEnvi
 void loadConfig();
 
 const char* vsyncName(VSync vsync);  // "on", "off", "mailbox", "game"
-const char* overlayName(OverlayMode mode);  // "off", "fps", "graph", "stats"
+const char* overlayName(OverlayMode mode);
+const char* wireName(WireMode mode);  // "off", "edges", "wireframe"  // "off", "fps", "graph", "stats"
 
 }  // namespace srdd

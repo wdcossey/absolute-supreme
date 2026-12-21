@@ -106,6 +106,9 @@ class CoreDevice final : public Device {
   void destroyTextures();
 
   bool drawState(K primitive, DrawState& out);
+  bool edgeState(const DrawState& fill, DrawState& out) const;  // Wireframe = edges: the second pass, if any
+  static constexpr int32_t kEdgeDepthBias = 2;  // polygon offset units towards the eye
+  static constexpr float kEdgeAlpha = 0.6f;
   PresentMode presentMode() const;  // from VSync and the game's swap interval
   void updateOverlay();             // before each present
   void pollHotkeys();               // each flip, while the game window has the focus

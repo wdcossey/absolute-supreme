@@ -288,40 +288,63 @@ void overlayTests(Device* device, const OpenInfo& open, HWND hwnd) {
   check(refused, "Overlay everything is refused");
 }
 
-// Wireframe: a filled quad becomes its edges (and the diagonal between its two triangles).
+// Wireframe: off fills the quad; edges keeps the fill and draws the triangle edges over it (the quad's
+// inner diagonal shows up darker than the fill); wireframe draws the edges only.
 void wireframeTests(Device* device, const OpenInfo& open, HWND hwnd) {
   Painter p(device, open, hwnd);
   const float green[4] = {0, 1, 0, 1};
-  auto drawQuad = [&](K* centre, K* edge, K* outside) {
+  struct Seen {
+    K centre, outside;
+    K topEdgeGreen;    // the brightest green on rows 119-121 at x 240 (the quad's top edge)
+    int darkInside;    // pixels inside the quad (5 px in from its sides) whose green is under 200
+  };
+  auto drawQuad = [&](const char* mode) {
+    setOption("Wireframe", mode);
+    Seen s = {};
     p.begin(0, 0, 0);
     p.quad(-0.5f, -0.5f, 0.5f, 0.5f, 0.5f, green);  // pixels 160..480 x 120..360 in a 640x480 buffer
-    *centre = p.pixel(240, 160);   // inside, off the diagonal
-    *edge = p.pixel(240, 120);     // on the top edge
-    *outside = p.pixel(100, 100);
+    s.centre = p.pixel(240, 160);  // inside, off both diagonals
+    s.outside = p.pixel(100, 100);
+    s.topEdgeGreen = std::max({p.pixel(240, 119) & 0xff00, p.pixel(240, 120) & 0xff00, p.pixel(240, 121) & 0xff00}) >> 8;
+    for (K y = 125; y < 356; y += 2) {
+      for (K x = 165; x < 476; x += 2) s.darkInside += ((p.pixel(x, y) >> 8) & 0xff) < 200;
+    }
     p.end();
+    return s;
   };
-  K centre, edge, outside;
-  setOption("Wireframe", "0");
-  drawQuad(&centre, &edge, &outside);
-  check(matches(centre, {0, 255, 0}), "Wireframe 0: the quad is filled (inside %s)", hex(centre));
-  setOption("Wireframe", "1");
-  K edgeAbove = 0;
-  drawQuad(&centre, &edge, &outside);
-  {
-    p.begin(0, 0, 0);
-    p.quad(-0.5f, -0.5f, 0.5f, 0.5f, 0.5f, green);
-    edgeAbove = std::max({p.pixel(240, 119) & 0xff00, p.pixel(240, 120) & 0xff00, p.pixel(240, 121) & 0xff00}) >> 8;
-    p.end();
-  }
-  setOption("Wireframe", "0");
-  const bool solidFill = query("fillModeNonSolid") == "0";
-  if (solidFill) {
+  const Seen off = drawQuad("off");
+  check(matches(off.centre, {0, 255, 0}) && off.darkInside == 0, "Wireframe off: the quad is filled (inside %s, %d dark pixels)",
+        hex(off.centre), off.darkInside);
+  if (query("fillModeNonSolid") == "0") {
+    setOption("Wireframe", "off");
     note("SKIP: the GPU has no non-solid fill modes, so Wireframe does nothing");
     return;
   }
-  check(matches(centre, {0, 0, 0}) && matches(outside, {0, 0, 0}) && edgeAbove > 64,
-        "Wireframe 1: edges only (inside %s, outside %s, top edge green %lu)", hex(centre), hex(outside), edgeAbove);
-  check(!setOption("Wireframe", "2"), "Wireframe 2 is refused");
+  const Seen edges = drawQuad("edges");
+  check(matches(edges.centre, {0, 255, 0}) && matches(edges.outside, {0, 0, 0}) && edges.darkInside > 20,
+        "Wireframe edges: the fill stays (inside %s) and the inner diagonal is drawn over it (%d darker pixels)", hex(edges.centre),
+        edges.darkInside);
+  // Hidden edges stay hidden: a nearer red quad drawn first covers the green one, so none of the green
+  // quad's edges may show through it (the red quad's own edges only darken red).
+  {
+    const float red[4] = {1, 0, 0, 1};
+    p.begin(0, 0, 0);
+    p.quad(-0.9f, -0.9f, 0.9f, 0.9f, 0.25f, red);
+    p.quad(-0.5f, -0.5f, 0.5f, 0.5f, 0.5f, green);
+    int greenThrough = 0;
+    for (K y = 125; y < 356; y += 2) {
+      for (K x = 165; x < 476; x += 2) greenThrough += ((p.pixel(x, y) >> 8) & 0xff) > 8;
+    }
+    p.end();
+    check(greenThrough == 0, "Wireframe edges: the edges of a hidden quad stay hidden (%d green pixels show through)", greenThrough);
+  }
+  const Seen wire = drawQuad("1");
+  check(matches(wire.centre, {0, 0, 0}) && matches(wire.outside, {0, 0, 0}) && wire.topEdgeGreen > 64,
+        "Wireframe 1 (wireframe): edges only (inside %s, outside %s, top edge green %lu)", hex(wire.centre), hex(wire.outside),
+        wire.topEdgeGreen);
+  setOption("Wireframe", "0");
+  check(query("Wireframe") == "off" && !setOption("Wireframe", "2") && !setOption("Wireframe", "outline"),
+        "Wireframe 0 is off again; 2 and outline are refused");
 }
 
 // Hotkeys: the actions (the keys themselves need the focus, which the harness does not take).
@@ -340,10 +363,13 @@ void hotkeyTests() {
     vsyncs += (i ? " " : "") + query("VSync");
   }
   check(vsyncs == "mailbox off on", "F8 cycles vsync: %s", vsyncs.c_str());
-  setOption("Hotkey", "F11");
-  const std::string on = query("Wireframe");
-  setOption("Hotkey", "F11");
-  check(on == "1" && query("Wireframe") == "0", "F11 toggles wireframe");
+  setOption("Wireframe", "off");
+  std::string wires;
+  for (int i = 0; i < 3; ++i) {
+    setOption("Hotkey", "F11");
+    wires += (i ? " " : "") + query("Wireframe");
+  }
+  check(wires == "edges wireframe off", "F11 cycles wireframe: %s", wires.c_str());
   check(!setOption("Hotkey", "F10"), "F10 is not a hotkey (Windows' menu key)");
 }
 

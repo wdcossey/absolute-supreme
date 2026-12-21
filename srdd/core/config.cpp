@@ -139,10 +139,11 @@ bool applyConfigValue(RendererConfig& c, const std::string& keyIn, const std::st
     return true;
   }
   if (key == "wireframe") {
-    if (v == "1" || v == "on" || v == "yes" || v == "true") c.wireframe = true;
-    else if (v == "0" || v == "off" || v == "no" || v == "false") c.wireframe = false;
+    if (v == "1" || v == "on" || v == "yes" || v == "true" || v == "wireframe") c.wireframe = WireMode::Wireframe;
+    else if (v == "edges") c.wireframe = WireMode::Edges;
+    else if (v == "0" || v == "off" || v == "no" || v == "false") c.wireframe = WireMode::Off;
     else {
-      error = "Wireframe = \"" + value + "\": use 0 or 1";
+      error = "Wireframe = \"" + value + "\": use off (0), edges or wireframe (1)";
       return false;
     }
     return true;
@@ -187,10 +188,18 @@ const char* overlayName(OverlayMode m) {
   }
 }
 
+const char* wireName(WireMode m) {
+  switch (m) {
+    case WireMode::Edges: return "edges";
+    case WireMode::Wireframe: return "wireframe";
+    default: return "off";
+  }
+}
+
 std::string describeConfig(const RendererConfig& c) {
   char text[256];
-  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s, Overlay %s, Wireframe %d", c.antiAliasing,
-           c.anisotropy, vsyncName(c.vsync), overlayName(c.overlay), c.wireframe ? 1 : 0);
+  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s, Overlay %s, Wireframe %s", c.antiAliasing,
+           c.anisotropy, vsyncName(c.vsync), overlayName(c.overlay), wireName(c.wireframe));
   return text;
 }
 

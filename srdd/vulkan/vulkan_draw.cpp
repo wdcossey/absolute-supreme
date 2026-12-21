@@ -210,6 +210,10 @@ void VulkanBackend::updatePushConstants(const DrawState& state) {
       if (s.stage1Uv1) flags |= 1u << 15;
     }
   }
+  if (state.constantColour) {  // the edges pass: one colour, nothing else
+    flags = 1u << 16;
+    memcpy(p.fogColour, state.lineColour, sizeof(p.fogColour));
+  }
   p.flags = flags;
   if (pushDirty_ || memcmp(&p, &push_, sizeof(p)) != 0) {
     push_ = p;

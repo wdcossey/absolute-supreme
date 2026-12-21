@@ -182,7 +182,7 @@ void CoreDevice::updateOverlay() {
 // F1/F2, E in debug mode) are not used, nor F10 (Windows' menu key).
 //   F8  VSync: on -> mailbox -> off -> on
 //   F9  Overlay: off -> fps -> graph -> stats -> off
-//   F11 Wireframe on / off
+//   F11 Wireframe: off -> edges -> wireframe -> off
 //   F12 screenshot
 void CoreDevice::pollHotkeys() {
   static constexpr int kKeys[4] = {VK_F8, VK_F9, VK_F11, VK_F12};
@@ -207,8 +207,10 @@ bool CoreDevice::hotkey(const std::string& name) {
                                                   : OverlayMode::Off;
     VLOG("hotkey F9: Overlay %s", overlayName(c.overlay));
   } else if (name == "F11") {
-    c.wireframe = !c.wireframe;
-    VLOG("hotkey F11: Wireframe %d%s", c.wireframe ? 1 : 0,
+    c.wireframe = c.wireframe == WireMode::Off   ? WireMode::Edges
+                  : c.wireframe == WireMode::Edges ? WireMode::Wireframe
+                                                   : WireMode::Off;
+    VLOG("hotkey F11: Wireframe %s%s", wireName(c.wireframe),
          backend_->caps().fillModeNonSolid ? "" : " (this GPU has no line fill mode: no effect)");
   } else if (name == "F12") {
     screenshotPending_ = true;  // the frame being drawn, at its flip
@@ -264,7 +266,7 @@ std::string CoreDevice::query(const std::string& key) const {
     return narrow;
   }
   if (key == "Overlay") return overlayName(config().overlay);
-  if (key == "Wireframe") return config().wireframe ? "1" : "0";
+  if (key == "Wireframe") return wireName(config().wireframe);
   if (key == "foreground") return hwnd_ && GetForegroundWindow() == GetAncestor(hwnd_, GA_ROOT) ? "1" : "0";
   return backend_->query(key);
 }
@@ -820,7 +822,7 @@ bool CoreDevice::drawState(K primitive, DrawState& s) {
   s.cull = static_cast<uint32_t>(cullMode_);
   s.polygon = backend_->caps().fillModeNonSolid ? static_cast<uint32_t>(polygonMode_) : 2;
   // Wireframe (debug view): filled triangles are drawn as their edges.
-  if (config().wireframe && backend_->caps().fillModeNonSolid && s.polygon == 2) s.polygon = 1;
+  if (config().wireframe == WireMode::Wireframe && backend_->caps().fillModeNonSolid && s.polygon == 2) s.polygon = 1;
   s.depthBias = polygonOffset_;
   s.viewport = viewport_;
   s.scissor = {x0, y0, x1 - x0, y1 - y0};
@@ -837,6 +839,28 @@ bool CoreDevice::drawState(K primitive, DrawState& s) {
   return true;
 }
 
+// Wireframe = edges (debug view): after a filled triangle draw, the same draw again as its edges (polygon
+// mode line) in one colour, translucent black, so the scene keeps its look and the triangles show on top.
+// The lines are depth-tested LEQUAL with a small bias towards the eye, so they sit on the surfaces that
+// are visible and not on hidden ones; they do not write depth. Draws that ignore depth (ALWAYS) keep it.
+bool CoreDevice::edgeState(const DrawState& s, DrawState& e) const {
+  if (config().wireframe != WireMode::Edges || !backend_->caps().fillModeNonSolid) return false;
+  if (s.primitive < 3 || s.polygon != 2 || !s.shader.colourWrite) return false;  // triangles that draw colour
+  e = s;
+  e.polygon = 1;
+  const uint8_t depthFunc = s.shader.depthFunc == 7 ? 7 : 3;
+  e.shader = ShaderState{};
+  e.shader.depthFunc = depthFunc;
+  e.shader.depthWrite = false;
+  e.shader.srcBlend = 2;  // src alpha
+  e.shader.dstBlend = 5;  // 1 - src alpha
+  e.shader.blend = true;
+  e.depthBias = s.depthBias + kEdgeDepthBias;
+  e.constantColour = true;
+  e.lineColour[3] = kEdgeAlpha;  // black
+  return true;
+}
+
 void CoreDevice::drawElements(K primitive, K count, K indexType, const void* indices) {
   trace(40, "primitive %lu, %lu indices, type %lu, %p", primitive, count, indexType, indices);
   if (!indices || count == 0 || count > (1u << 24) || indexType > 2) return;
@@ -846,11 +870,16 @@ void CoreDevice::drawElements(K primitive, K count, K indexType, const void* ind
   if (vertices > (1u << 24)) return;
   DrawState state;
   if (!drawState(primitive, state)) return;
-  DrawBuffers buffers;
-  if (!backend_->beginDraw(state, vertices, count, buffers)) return;
-  convertVertices(arrays_, lowest, vertices, buffers.vertices);
-  rebaseIndices(indexType, indices, count, lowest, buffers.indices);
-  backend_->endDraw();
+  auto submit = [&](const DrawState& s) {
+    DrawBuffers buffers;
+    if (!backend_->beginDraw(s, vertices, count, buffers)) return false;
+    convertVertices(arrays_, lowest, vertices, buffers.vertices);
+    rebaseIndices(indexType, indices, count, lowest, buffers.indices);
+    backend_->endDraw();
+    return true;
+  };
+  if (!submit(state)) return;
+  if (DrawState edges; edgeState(state, edges)) submit(edges);
   ++draws_;
   triangles_ += triangles(primitive, count);
   stats_.counters[6] += triangles(primitive, count);
@@ -863,10 +892,15 @@ void CoreDevice::drawArrays(K primitive, J first, K count) {
   if (first < 0 || count == 0 || count > (1u << 24)) return;
   DrawState state;
   if (!drawState(primitive, state)) return;
-  DrawBuffers buffers;
-  if (!backend_->beginDraw(state, count, 0, buffers)) return;
-  convertVertices(arrays_, static_cast<uint32_t>(first), count, buffers.vertices);
-  backend_->endDraw();
+  auto submit = [&](const DrawState& s) {
+    DrawBuffers buffers;
+    if (!backend_->beginDraw(s, count, 0, buffers)) return false;
+    convertVertices(arrays_, static_cast<uint32_t>(first), count, buffers.vertices);
+    backend_->endDraw();
+    return true;
+  };
+  if (!submit(state)) return;
+  if (DrawState edges; edgeState(state, edges)) submit(edges);
   ++draws_;
   triangles_ += triangles(primitive, count);
   stats_.counters[6] += triangles(primitive, count);

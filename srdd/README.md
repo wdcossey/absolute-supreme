@@ -64,8 +64,14 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
   resolution, in the top-left corner, with the 8x8 public-domain font8x8 (`core/font8x8.hpp`) scaled by
   a whole number (2x at 1080p, 4x at 2160p). The core lays it out (`core/overlay.cpp`); a back end only
   draws textured triangles.
-- **Wireframe** (`Wireframe = 1`, a debug view): filled triangles are drawn as their edges (polygon mode
-  line, where the GPU has non-solid fill modes); the game's own point/line modes are left alone.
+- **Wireframe** (debug views, where the GPU has non-solid fill modes; the game's own point/line modes are
+  left alone):
+  - `edges`: the normal frame, and each filled triangle draw is drawn a second time as its edges
+    (polygon mode line) in translucent black (60 %), without texture, fog or alpha test. The lines are
+    depth-tested LEQUAL with a small bias towards the eye (2 units) and write no depth, so they sit on
+    the visible surfaces and hidden edges stay hidden; draws that ignore depth keep ALWAYS. This one
+    reads well in motion.
+  - `wireframe` (`1`): the edges only, no fill.
 - **Geometry** (`setVertexArrayInfo`, `drawElements`, `drawArrays`): the client arrays are converted
   into one 40-byte vertex format in a per-frame ring buffer during the call (float or byte colours,
   stride-0 constants, specular with the fog factor, two UV sets; positions are always read, as DX7 does).
@@ -135,7 +141,7 @@ GetPrivateProfileString, once per process, before the first device), then enviro
 | `AnisotropicFiltering` | `0` (off) .. `16`; clamped to the GPU | `16` |
 | `VSync` | `on` (FIFO), `mailbox`, `off` (IMMEDIATE), `game` (the game's swap interval) | `on` |
 | `Overlay` | `off`, `fps`, `graph`, `stats` | `off` |
-| `Wireframe` | `0`, `1` | `0` |
+| `Wireframe` | `off` (`0`), `edges`, `wireframe` (`1`) | `off` |
 | `Hotkeys` | `1`: the hotkeys below work; `0`: off | `1` |
 | `Foreground` | `1`: `openWindow` makes the game window the active foreground window, as DX7 does; `0`: leave it | `1` |
 
@@ -151,7 +157,7 @@ Enter, F1/F2 camera, E in debug mode) and F10 (Windows' menu key).
 |---|---|
 | F8 | VSync: on -> mailbox -> off -> on (the swapchain is rebuilt at that flip) |
 | F9 | Overlay: off -> fps -> graph -> stats -> off |
-| F11 | Wireframe on / off |
+| F11 | Wireframe: off -> edges -> wireframe -> off |
 | F12 | Screenshot: the finished game frame (the resolved frame buffer at the game's resolution, without the overlay) as `screenshots\supreme_YYYYMMDD_HHMMSS.png` next to the exe |
 
 A change made with a hotkey lasts until the game exits (`Supreme.ini` is not written).

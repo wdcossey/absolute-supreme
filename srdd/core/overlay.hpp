@@ -23,7 +23,7 @@ struct OverlayStats {
   size_t pipelines = 0, newPipelines = 0;               // in total; made in the last frame
   uint32_t samples = 1, anisotropy = 1;
   const char* present = "";
-  bool wireframe = false;
+  WireMode wireframe = WireMode::Off;
   uint32_t bufferWidth = 0, bufferHeight = 0;
 };
 

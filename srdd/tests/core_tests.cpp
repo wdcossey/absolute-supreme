@@ -35,7 +35,7 @@ void configTests() {
   using namespace srdd;
   printf("settings\n");
   RendererConfig d;
-  check(d.antiAliasing == 8 && d.anisotropy == 16 && d.vsync == VSync::On && d.overlay == OverlayMode::Off && !d.wireframe,
+  check(d.antiAliasing == 8 && d.anisotropy == 16 && d.vsync == VSync::On && d.overlay == OverlayMode::Off && d.wireframe == WireMode::Off,
         "defaults: AntiAliasing 8, AnisotropicFiltering 16, VSync on, Overlay off, Wireframe 0");
   RendererConfig c;
   check(apply(c, "AntiAliasing", "4") && c.antiAliasing == 4, "AntiAliasing 4");
@@ -59,8 +59,10 @@ void configTests() {
   check(!apply(c, "Overlay", "all") && c.overlay == OverlayMode::Graph, "Overlay all is refused");
   check(d.hotkeys && apply(c, "Hotkeys", "off") && !c.hotkeys && !apply(c, "Hotkeys", "F9"), "Hotkeys: default 1, off, F9 refused");
   check(d.foreground && apply(c, "Foreground", "0") && !c.foreground && !apply(c, "Foreground", "maybe"), "Foreground: default 1, 0, maybe refused");
-  check(apply(c, "Wireframe", "1") && c.wireframe && apply(c, "Wireframe", "off") && !c.wireframe && !apply(c, "Wireframe", "2"),
-        "Wireframe 1 / off, 2 refused");
+  check(apply(c, "Wireframe", "1") && c.wireframe == WireMode::Wireframe && apply(c, "Wireframe", "Edges") &&
+            c.wireframe == WireMode::Edges && apply(c, "Wireframe", "wireframe") && c.wireframe == WireMode::Wireframe &&
+            apply(c, "Wireframe", "off") && c.wireframe == WireMode::Off && apply(c, "Wireframe", "0") && !apply(c, "Wireframe", "2"),
+        "Wireframe 1 / edges / wireframe / off / 0, 2 refused");
   std::string error;
   check(!applyConfigValue(c, "Brightness", "5", error) && error.find("Brightness") != std::string::npos,
         "an unknown key is refused and named");
@@ -81,7 +83,7 @@ void configTests() {
   loadConfigFrom(loaded, path, false, messages);
   bool warned = false;
   for (const std::string& m : messages) warned |= m.find("WARNING: VSync") == 0;
-  check(loaded.antiAliasing == 4 && loaded.overlay == OverlayMode::Stats && loaded.wireframe && loaded.vsync == VSync::On &&
+  check(loaded.antiAliasing == 4 && loaded.overlay == OverlayMode::Stats && loaded.wireframe == WireMode::Wireframe && loaded.vsync == VSync::On &&
             loaded.anisotropy == 16 && warned && messages.size() == 4,
         "Supreme.ini [Renderer]: set keys apply, a bad VSync warns and keeps the default, missing keys keep theirs");
   SetEnvironmentVariableA("SRDD_ANTIALIASING", "2");
@@ -89,7 +91,7 @@ void configTests() {
   RendererConfig env;
   messages.clear();
   loadConfigFrom(env, path, true, messages);
-  check(env.antiAliasing == 2 && env.overlay == OverlayMode::Stats && env.wireframe,
+  check(env.antiAliasing == 2 && env.overlay == OverlayMode::Stats && env.wireframe == WireMode::Wireframe,
         "SRDD_ANTIALIASING overrides the ini; a bad SRDD_OVERLAY is refused and the ini's value stays");
   SetEnvironmentVariableA("SRDD_ANTIALIASING", nullptr);
   SetEnvironmentVariableA("SRDD_OVERLAY", nullptr);
