@@ -52,6 +52,22 @@ const wchar_t* moduleDir() {
   return g_dir;
 }
 
+double nowMs() {
+  static const double frequency = [] {
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    return static_cast<double>(f.QuadPart);
+  }();
+  LARGE_INTEGER now;
+  QueryPerformanceCounter(&now);
+  return static_cast<double>(now.QuadPart) * 1000.0 / frequency;
+}
+
+SlowScope::~SlowScope() {
+  const double took = nowMs() - start_;
+  if (took >= thresholdMs_) line("slow: %s took %.1f ms", what_, took);
+}
+
 void setExiting() {
   g_exiting = true;
 }

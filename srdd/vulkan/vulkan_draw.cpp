@@ -164,7 +164,11 @@ VkPipeline VulkanBackend::pipeline(uint32_t key) {
   ci.layout = pipelineLayout_;
   ci.renderPass = renderPass_;
   VkPipeline p = VK_NULL_HANDLE;
-  const VkResult r = vkCreateGraphicsPipelines(device_, pipelineCache_, 1, &ci, nullptr, &p);
+  VkResult r;
+  {
+    VSLOW("vkCreateGraphicsPipelines", 50.0);
+    r = vkCreateGraphicsPipelines(device_, pipelineCache_, 1, &ci, nullptr, &p);
+  }
   if (r != VK_SUCCESS) {
     vkError("vkCreateGraphicsPipelines", r);
     p = VK_NULL_HANDLE;

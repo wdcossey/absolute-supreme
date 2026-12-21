@@ -970,6 +970,7 @@ bool VulkanBackend::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, Bu
   bi.size = size;
   bi.usage = usage;
   bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  VSLOW("createBuffer (vkCreateBuffer + vkAllocateMemory + vkMapMemory)");
   VkResult r = vkCreateBuffer(device_, &bi, nullptr, &out.buffer);
   if (r != VK_SUCCESS) {
     out.buffer = VK_NULL_HANDLE;
@@ -1027,7 +1028,11 @@ bool VulkanBackend::createImage(uint32_t width, uint32_t height, uint32_t levels
   ii.usage = usage;
   ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
   ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-  VkResult r = vkCreateImage(device_, &ii, nullptr, &out.image);
+  VkResult r;
+  {
+    VSLOW("vkCreateImage");
+    r = vkCreateImage(device_, &ii, nullptr, &out.image);
+  }
   if (r != VK_SUCCESS) {
     out.image = VK_NULL_HANDLE;
     vkError("vkCreateImage", r);
@@ -1039,7 +1044,11 @@ bool VulkanBackend::createImage(uint32_t width, uint32_t height, uint32_t levels
   VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
   ai.allocationSize = req.size;
   ai.memoryTypeIndex = static_cast<uint32_t>(type);
-  if (type < 0 || (r = vkAllocateMemory(device_, &ai, nullptr, &out.memory)) != VK_SUCCESS) {
+  if (type >= 0) {
+    VSLOW("vkAllocateMemory (image)");
+    r = vkAllocateMemory(device_, &ai, nullptr, &out.memory);
+  }
+  if (type < 0 || r != VK_SUCCESS) {
     if (type >= 0) vkError("vkAllocateMemory (image)", r);
     out.memory = VK_NULL_HANDLE;
     destroyImage(out);
@@ -1118,7 +1127,11 @@ bool VulkanBackend::beginRecording() {
   if (recording_) return true;
   if (!device_ || deviceLost_ || !pool_) return false;
   Frame& f = frames_[frameIndex_];
-  const VkResult r = vkWaitForFences(device_, 1, &f.fence, VK_TRUE, kFenceTimeoutNs);
+  VkResult r;
+  {
+    VSLOW("vkWaitForFences (frame)");
+    r = vkWaitForFences(device_, 1, &f.fence, VK_TRUE, kFenceTimeoutNs);
+  }
   if (r != VK_SUCCESS) {
     vkError("vkWaitForFences (frame)", r);
     return false;
@@ -1236,7 +1249,10 @@ bool VulkanBackend::submit(VkSemaphore wait, VkSemaphore signal) {
     si.pSignalSemaphores = &signal;
   }
   vkResetFences(device_, 1, &f.fence);
-  r = vkQueueSubmit(queue_, 1, &si, f.fence);
+  {
+    VSLOW("vkQueueSubmit");
+    r = vkQueueSubmit(queue_, 1, &si, f.fence);
+  }
   f.serial = ++submitSerial_;
   if (r != VK_SUCCESS) {
     vkError("vkQueueSubmit", r);
@@ -1260,6 +1276,7 @@ bool VulkanBackend::submit(VkSemaphore wait, VkSemaphore signal) {
 bool VulkanBackend::submitAndWait() {
   Frame& f = frames_[frameIndex_];
   if (!submit(VK_NULL_HANDLE, VK_NULL_HANDLE)) return false;
+  VSLOW("submitAndWait (fence)");
   const VkResult r = vkWaitForFences(device_, 1, &f.fence, VK_TRUE, kFenceTimeoutNs);
   if (r != VK_SUCCESS) {
     vkError("vkWaitForFences (wait)", r);
@@ -1291,6 +1308,7 @@ bool VulkanBackend::acquireAndBlit(const Scissor* dst, const Scissor* src, K cou
   Frame& f = frames_[frameIndex_];
   VkResult r = VK_SUCCESS;
   for (int attempt = 0; attempt < 2; ++attempt) {
+    VSLOW("vkAcquireNextImageKHR");
     r = vkAcquireNextImageKHR(device_, swapchain_, kAcquireTimeoutNs, f.acquired, VK_NULL_HANDLE, &imageIndex_);
     if (r != VK_ERROR_OUT_OF_DATE_KHR) break;
     if (!createSwapchain() || !swapchain_) return false;
@@ -1376,7 +1394,11 @@ void VulkanBackend::presentImage() {
   pi.swapchainCount = 1;
   pi.pSwapchains = &swapchain_;
   pi.pImageIndices = &image;
-  const VkResult r = vkQueuePresentKHR(queue_, &pi);
+  VkResult r;
+  {
+    VSLOW("vkQueuePresentKHR");
+    r = vkQueuePresentKHR(queue_, &pi);
+  }
   if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) {
     recreate_ = true;
   } else if (r != VK_SUCCESS) {

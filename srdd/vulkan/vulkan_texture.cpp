@@ -151,6 +151,7 @@ bool VulkanBackend::bindTextures(const DrawState& state) {
 // Uploads
 
 BackendTexture* VulkanBackend::createTexture(uint32_t width, uint32_t height, uint32_t levels, const TextureLevel* data) {
+  VSLOW("createTexture (Vulkan)");
   if (!device_ || !beginRecording()) return nullptr;
   auto* obj = new TextureObject();
   obj->width = width;

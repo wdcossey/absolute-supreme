@@ -15,7 +15,7 @@ namespace srdd {
 namespace {
 
 constexpr int kDetailedCalls = 3;  // calls logged per slot before only counting
-constexpr ULONGLONG kStatsIntervalMs = 60'000;
+constexpr ULONGLONG kStatsIntervalMs = 10'000;  // one "still running" line (fps, slowest frame)
 constexpr K kTextureFormats = 1;   // getTextureFormats: RGBA8
 
 // Slots that do something; the rest are counted no-ops.
@@ -616,6 +616,10 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
          src->y0, src->x1, src->y1);
   }
   if (!windowOpen_) return;
+  VSLOW("flipFrame", 100.0);
+  const double flipAt = log::nowMs();
+  if (lastFlipMs_ > 0 && flipAt - lastFlipMs_ > slowestFrameMs_) slowestFrameMs_ = flipAt - lastFlipMs_;
+  lastFlipMs_ = flipAt;
   pollHotkeys();
   if (screenshotPending_) takeScreenshot();
   backend_->setPresentMode(presentMode());
@@ -631,9 +635,14 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
   const ULONGLONG now = GetTickCount64();
   if (!lastStatsLog_) lastStatsLog_ = now;
   if (now - lastStatsLog_ >= kStatsIntervalMs) {
-    lastStatsLog_ = now;
-    VLOG("still running: %lu frames presented, %lu not shown, %lu draws, %lu triangles, %zu pipelines, %zu textures",
+    const unsigned long frames = framesPresented_ - framesAtStats_;
+    VLOG("still running: %.1f fps over the last %.0f s (slowest frame %.0f ms); %lu frames presented, %lu not shown, "
+         "%lu draws, %lu triangles, %zu pipelines, %zu textures",
+         frames * 1000.0 / static_cast<double>(now - lastStatsLog_), (now - lastStatsLog_) / 1000.0, slowestFrameMs_,
          framesPresented_, framesSkipped_, draws_, triangles_, backend_->pipelineCount(), backend_->textureCount());
+    lastStatsLog_ = now;
+    framesAtStats_ = framesPresented_;
+    slowestFrameMs_ = 0;
   }
 }
 
@@ -936,6 +945,7 @@ CoreDevice::CoreTexture* CoreDevice::lookup(Texture* t) {
 }
 
 CoreDevice::CoreTexture* CoreDevice::upload(Texture* t) {
+  VSLOW("texture upload (bindTexture)");
   if (t->formatIndex >= kTextureFormats) {
     diagnostics_.warn("texture format index",
                       "texture %p: format index %lu is not in the list this driver gave (%lu entries); drawn white",

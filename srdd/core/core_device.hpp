@@ -125,6 +125,8 @@ class CoreDevice final : public Device {
   unsigned long calls_[kSlotCount] = {};
   bool summaryWritten_ = false;
   ULONGLONG lastStatsLog_ = 0;
+  unsigned long framesAtStats_ = 0;
+  double lastFlipMs_ = 0, slowestFrameMs_ = 0;
   std::map<std::string, unsigned long> sourceFormats_;  // textures per source format (Texture +0x04)
 
   // Context and window
