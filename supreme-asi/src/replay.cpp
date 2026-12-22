@@ -268,8 +268,12 @@ HINSTANCE WINAPI shellExecuteHook(HWND window, LPCSTR verb, LPCSTR file, LPCSTR 
     SLOG("benchmark: could not copy benchmark.txt to %ls (error %lu)", name, GetLastError());
   }
   if (g_openViewer) return g_shellExecute(window, verb, file, parameters, directory, show);
-  SLOG("benchmark: not opening benchmark.txt (OpenBenchmark = 0)");
-  return reinterpret_cast<HINSTANCE>(static_cast<INT_PTR>(33));  // > 32: success, as ShellExecute reports it
+  // The game does not exit after a benchmark: it stays in the race with "benchmark completed" on
+  // screen, and the viewer coming to the front was the cue to close it. Without the viewer, end it
+  // here, the way closing the window does (the game has no quit path of its own to call; see
+  // vulkan_window). benchmark.txt is written and copied by now.
+  SLOG("benchmark: done; ending the game instead of opening benchmark.txt (OpenBenchmark = 0)");
+  ExitProcess(0);
 }
 
 }  // namespace

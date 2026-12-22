@@ -32,8 +32,9 @@ void prepare(const std::wstring& gameDir, LaunchOptions& options);
 void install(const LaunchOptions& options);
 
 // The game ends a benchmark by writing benchmark.txt and opening it (ShellExecuteA "open", from
-// Supreme_Game.dll). This keeps a copy named benchmark-YYYYMMDD-HHMMSS.txt and, unless openViewer,
-// skips the viewer. Installed always (it does nothing outside benchmark mode).
+// Supreme_Game.dll) and staying in the race. This keeps a copy named benchmark-YYYYMMDD-HHMMSS.txt
+// and, unless openViewer, ends the game instead of opening the viewer. Installed always (it does
+// nothing outside benchmark mode).
 void installBenchmarkOutput(const std::wstring& gameDir, bool openViewer);
 
 }  // namespace supreme::replay
