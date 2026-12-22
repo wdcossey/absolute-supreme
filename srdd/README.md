@@ -144,6 +144,7 @@ GetPrivateProfileString, once per process, before the first device), then enviro
 | `Wireframe` | `off` (`0`), `edges`, `wireframe` (`1`) | `off` |
 | `Hotkeys` | `1`: the hotkeys below work; `0`: off | `1` |
 | `Foreground` | `1`: `openWindow` makes the game window the active foreground window, as DX7 does; `0`: leave it | `1` |
+| `FpuPrecision` | `24`: `createContext` sets the game thread's x87 FPU to 24-bit precision, as Direct3D 7 does (the game's physics and world maths were tuned that way, #56); `keep`: leave it (53-bit) | `24` |
 
 The defaults match the DirectX7 path's `dxwrapper.ini` (8x MSAA, 16x AF, vsync on).
 

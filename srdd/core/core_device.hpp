@@ -6,6 +6,7 @@
 // counts calls (the log summary). The back end only draws.
 #pragma once
 
+#include "fpu.hpp"
 #include "log.hpp"
 
 #include <map>
@@ -136,6 +137,7 @@ class CoreDevice final : public Device {
   struct TimeIn {
     double& total;
     double start;
+    fpu::Guard fpuGuard;  // whatever the driver does to the x87 control word stays in the driver (#56)
     explicit TimeIn(double& t) : total(t), start(log::nowMs()) {}
     ~TimeIn() { total += log::nowMs() - start; }
     TimeIn(const TimeIn&) = delete;

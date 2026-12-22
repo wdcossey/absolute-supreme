@@ -24,6 +24,7 @@ add_library(srdd_core STATIC
   core/overlay.cpp
   core/png.cpp
   core/core_device.cpp
+  core/fpu.cpp
   core/exports.cpp
   core/log.cpp
   core/shader_state.cpp

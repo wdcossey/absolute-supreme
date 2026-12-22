@@ -112,6 +112,12 @@ void CoreDevice::logSummary(const char* when) {
     VLOG("  textures uploaded by source format (sr.dll converted them to RGBA8):");
     for (const auto& [format, count] : sourceFormats_) VLOG("    %-48s %10lu", format.c_str(), count);
   }
+  if (fpu::restoredCount()) {
+    VLOG("  x87 control word put back after driver calls: %lu time(s) (last found: %s)", fpu::restoredCount(),
+         fpu::describe(fpu::lastChanged()));
+  } else {
+    VLOG("  x87 control word: never changed by a driver call");
+  }
   diagnostics_.logSummary();
 }
 
@@ -312,7 +318,7 @@ void CoreDevice::getInfo(Info* info) {
   info->maxAspectRatio = info->maxTextureSize;  // any rectangle; 1 would make sr.dll pad to squares
   info->hardwareId = known ? (caps.vendorId << 16) | (caps.deviceId & 0xffff) : 0;
   copyString(info->deviceName, kBackendInfo.name);
-  copyString(info->deviceVendor, "absolute-supreme");
+  copyString(info->deviceVendor, "wdcossey");
   copyString(info->devicePlatform, "Win32");
   char driverName[64];
   snprintf(driverName, sizeof(driverName), "srDD_%s", kBackendInfo.name);
@@ -435,8 +441,20 @@ Error CoreDevice::createContext(K hwnd) {
     VLOG("ERROR: createContext: 0x%08lx is not a window", hwnd);
     return kInvalidWindowHandle;
   }
-  if (!backend_->createContext(window)) return kContextCreationFailed;
+  {
+    fpu::Guard fpuGuard;
+    if (!backend_->createContext(window)) return kContextCreationFailed;
+  }
   hwnd_ = window;
+  // As Direct3D 7 when its device is created: the game's x87 maths at 24-bit precision (#56).
+  const std::string was = fpu::describe(fpu::controlWord());
+  if (config().fpu24) {
+    fpu::setPrecision24();
+    VLOG("x87 FPU on the game thread: %s -> %s (FpuPrecision = 24, as Direct3D 7)", was.c_str(),
+         fpu::describe(fpu::controlWord()));
+  } else {
+    VLOG("x87 FPU on the game thread: %s (FpuPrecision = keep)", was.c_str());
+  }
   buildModeList();
   setStatus(kStatusOk, "context on %s", backend_->caps().deviceName);
   VLOG("createContext: ready (%zu display modes listed)", modes_.size());
@@ -452,7 +470,10 @@ void CoreDevice::destroyTextures() {
 void CoreDevice::deleteContext() {
   trace(31, nullptr);
   if (windowOpen_) closeWindow();  // sr.dll closes first, but HMG_3DE's Open_Display deletes first
-  backend_->destroyContext();
+  {
+    fpu::Guard fpuGuard;
+    backend_->destroyContext();
+  }
   destroyTextures();
   hwnd_ = nullptr;
 }
@@ -569,7 +590,12 @@ Error CoreDevice::openWindow(const OpenInfo* info, OpenResult* result) {
        params.samples > 1 ? (std::to_string(params.samples) + "x MSAA").c_str() : "off");
   samples_ = params.samples;
   params.present = presentMode();
-  if (!backend_->openWindow(params)) {
+  bool opened;
+  {
+    fpu::Guard fpuGuard;
+    opened = backend_->openWindow(params);
+  }
+  if (!opened) {
     if (fullscreen_) leaveBorderless();
     return kWindowOpenFailed;
   }
@@ -586,7 +612,10 @@ Error CoreDevice::openWindow(const OpenInfo* info, OpenResult* result) {
 void CoreDevice::closeWindow() {
   trace(9, nullptr);
   if (!windowOpen_) return;
-  backend_->closeWindow();
+  {
+    fpu::Guard fpuGuard;
+    backend_->closeWindow();
+  }
   readValid_ = false;
   if (fullscreen_) leaveBorderless();
   windowOpen_ = false;
@@ -599,7 +628,9 @@ void CoreDevice::closeWindow() {
 
 void CoreDevice::beginFrame() {
   trace(10, nullptr);
-  if (windowOpen_) backend_->beginFrame();
+  if (!windowOpen_) return;
+  fpu::Guard fpuGuard;
+  backend_->beginFrame();
 }
 
 void CoreDevice::endFrame() {

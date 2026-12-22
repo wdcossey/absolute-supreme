@@ -10,6 +10,7 @@
 #include "backend.hpp"
 #include "config.hpp"
 #include "font8x8.hpp"
+#include "fpu.hpp"
 #include "overlay.hpp"
 #include "png.hpp"
 
@@ -59,6 +60,9 @@ void configTests() {
   check(!apply(c, "Overlay", "all") && c.overlay == OverlayMode::Graph, "Overlay all is refused");
   check(d.hotkeys && apply(c, "Hotkeys", "off") && !c.hotkeys && !apply(c, "Hotkeys", "F9"), "Hotkeys: default 1, off, F9 refused");
   check(d.foreground && apply(c, "Foreground", "0") && !c.foreground && !apply(c, "Foreground", "maybe"), "Foreground: default 1, 0, maybe refused");
+  check(d.fpu24 && apply(c, "FpuPrecision", "keep") && !c.fpu24 && apply(c, "FpuPrecision", "24") && c.fpu24 &&
+            !apply(c, "FpuPrecision", "53") && c.fpu24,
+        "FpuPrecision: default 24, keep, 53 refused");
   check(apply(c, "Wireframe", "1") && c.wireframe == WireMode::Wireframe && apply(c, "Wireframe", "Edges") &&
             c.wireframe == WireMode::Edges && apply(c, "Wireframe", "wireframe") && c.wireframe == WireMode::Wireframe &&
             apply(c, "Wireframe", "off") && c.wireframe == WireMode::Off && apply(c, "Wireframe", "0") && !apply(c, "Wireframe", "2"),
@@ -100,6 +104,31 @@ void configTests() {
   loadConfigFrom(none, L"Z:\\no\\such\\Supreme.ini", true, messages);
   check(messages.empty() && none.antiAliasing == 8, "no ini and no environment: the defaults, nothing logged");
   DeleteFileW(path);
+}
+
+// The x87 guard (#56): a change made inside its scope is undone and counted; precision 24 as D3D7.
+void fpuTests() {
+  using namespace srdd;
+  unsigned int x87 = 0;
+  const unsigned int original = fpu::controlWord();
+  __control87_2(_PC_53 | _RC_NEAR, _MCW_PC | _MCW_RC, &x87, nullptr);
+  const unsigned long before = fpu::restoredCount();
+  {
+    fpu::Guard guard;
+    __control87_2(_RC_DOWN, _MCW_RC, &x87, nullptr);  // what the driver left behind under Wine
+  }
+  check((fpu::controlWord() & _MCW_RC) == _RC_NEAR && fpu::restoredCount() == before + 1 &&
+            (fpu::lastChanged() & _MCW_RC) == _RC_DOWN,
+        "Guard: round-down set inside is put back to nearest and counted");
+  {
+    fpu::Guard guard;  // nothing changes: nothing to count
+  }
+  check(fpu::restoredCount() == before + 1, "Guard: an unchanged control word is left alone");
+  fpu::setPrecision24();
+  check((fpu::controlWord() & (_MCW_PC | _MCW_RC)) == (_PC_24 | _RC_NEAR), "setPrecision24: 24-bit, rounding unchanged");
+  check(strcmp(fpu::describe(fpu::controlWord()), "24-bit precision, round nearest") == 0,
+        "describe: \"24-bit precision, round nearest\"");
+  __control87_2(original, _MCW_PC | _MCW_RC, &x87, nullptr);
 }
 
 void overlayTests() {
@@ -212,6 +241,7 @@ void pngTests() {
 
 int main() {
   configTests();
+  fpuTests();
   overlayTests();
   pngTests();
   printf("%d passed, %d failed\n", g_passed, g_failed);
