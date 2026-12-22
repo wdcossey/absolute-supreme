@@ -90,17 +90,30 @@ renaming `snow.hms` to `error.hms` isn't needed.
 
 ## Controls
 
+![Gamepad controls](docs/images/gamepad-controls.svg)
+
+<sub>Controller drawings: Tokyoship, Wikimedia Commons ([front](https://commons.wikimedia.org/wiki/File:Dualshock_4_Layout.svg),
+[back](https://commons.wikimedia.org/wiki/File:Dualshock_4_Layout_2.svg)), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/);
+logos removed, labels added.</sub>
+
 | | Keyboard | Gamepad (PlayStation names) |
 |---|---|---|
-| Steer, lean | Arrow keys | Left stick |
-| Jump (hold and push a direction to spin) | Shift | Cross |
-| Trick | Alt | Cross |
-| Sharpen / boost | Ctrl | Square |
-| Camera zoom in / out | F1 / F2 | L1 / R1 (hold) |
+| Steer | ← / → | Left stick |
+| Tuck (go faster) | ↑ (hold) | Stick forward |
+| Sharper turns | Shift + ← / → | Pull the stick back while steering |
+| Jump: hold to charge, release to jump (and push a direction to rotate) | Ctrl | Square |
+| In the air: body position, to land well | Shift + arrows | Cross + stick |
+| In the air: tricks (grabs) | Alt + arrows | Cross + stick |
+| Camera zoom in / out | F1 / F2 | L1 / R1 |
+| Screenshot (`.tga` in the game folder's `images`) | F4 | |
+| Restart the run | F5 | |
+| Replay speed | + / − | |
 | Pause | Esc | Options |
 | Menus: move / select / back | Arrows / Enter / Esc | Stick or D-pad / Cross / Circle |
 
-The buttons can be changed in `Supreme.ini` (`[Controller]`, below).
+As in the original game, the pad has two race buttons: Square is Ctrl, and Cross is Shift and Alt
+at once. You can't turn sharply while a jump is charging. The buttons can be changed in
+`Supreme.ini` (`[Controller]`, below).
 
 ## Settings and command line
 
@@ -140,7 +153,7 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[Controller] Enabled` | Our gamepad support | `1` | |
 | `[Controller] Menus` | Gamepad in the menus | `1` | |
 | `[Controller] GameWinmmPad` | Let the game's own second pad reader see the pad (`1` = original; then most menu presses from the pad get lost) | `0` | |
-| `[Controller] Jump`, `Trick`, `Menu` | Buttons for jump / select, trick / back, pause | `2`, `3`, `10` | |
+| `[Controller] Jump`, `Trick`, `Menu` | Buttons for select, back, pause in the menus | `2`, `3`, `10` | |
 | `[Controller] CameraF1`, `CameraF2` | Buttons held for camera zoom in / out | `5`, `6` | |
 | `[Controller] Race`, `Boost`, `JumpTricks`, `DPad` | Experimental race remapping (off) | `0`, ... | |
 | `[DirectInput] DeviceFilter` | Which input devices the game sees: `joysticks`, `system` or `all` | `joysticks` | |
@@ -227,4 +240,5 @@ issues: [deploy/WINE.md](deploy/WINE.md).
 
 [MIT](LICENSE). That covers this project's own code and docs. The game itself, its files and its name
 belong to their rights holders; none of it is included here. dxwrapper and the Vulkan headers keep their
-own licences (in the zip's `licenses` folder).
+own licences (in the zip's `licenses` folder). The controller drawings in `docs/images/gamepad-controls.svg`
+are by Tokyoship (Wikimedia Commons), CC BY 3.0, with our labels added.

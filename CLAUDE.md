@@ -133,11 +133,16 @@ old name of `[CD] Redirect` and is still read.
   folders.
 - **Music:** `Data/MUSIC/music_config.txt` lists `data/music/*.adp` (relative to the CD root).
 - **Input (Supreme.exe):** `Structure::Joystick_Input` vtable 0x46d864, Update = 0x40e9c0 (we verify the
-  prologue before hooking). It reads only X/Y axes plus button 1 (sharpen/boost) and button 2 (jump AND
-  trick). Fields: +4/+5 lean, +6 jump, +7 trick, +8 boost, +0xc steer, +0x1c device table (+8 X axis,
-  +0xc Y axis, +0x10 ten button slots; Button::Down = vtable +0x14, Axis::Pos = +0x1c), +0x28/+0x2c x/y.
-  Cetsup inverts Y (up = +). Keyboard defaults (key table in exe, Cetsup key codes): Shift = jump/break
-  trick (hold + arrows = rotate/posture), Ctrl = sharpen/boost, Alt = trick, arrows. DualSense via
+  prologue before hooking). It reads only X/Y axes plus button 1 (= Ctrl, jump) and button 2 (= Shift AND
+  Alt). Fields: +4/+5 tuck (Y > 0.2), +6 Shift, +7 Alt (trick), +8 Ctrl (jump), +0xc steer, +0x1c device
+  table (+8 X axis, +0xc Y axis, +0x10 ten button slots; Button::Down = vtable +0x14, Axis::Pos = +0x1c),
+  +0x28/+0x2c x/y. Cetsup inverts Y (up = +). The keyboard reader (`Input_Keyboard`, 0x40e1f0) reads a key
+  table (app+0x14 -> +0x238: Shift, Ctrl, Alt, left, right, up, down; Cetsup key codes) into the same
+  fields, and agrees with the manual: **Ctrl = jump** (hold to charge, release to jump; steering 0 while
+  held, 0.3x with Shift), **Shift = sharper turns** (steering is halved without it) and, in the air with
+  the arrows, body position for landing, **Alt = trick** (with the arrows: grabs), up = tuck. The pad
+  has no sharpen button: steering = x * (1 + stick back) / 2, and with jump held only the outer 20% of
+  the stick steers. DualSense via
   DirectInput: 1 Square, 2 Cross, 3 Circle, 4 Triangle, 5 L1, 6 R1, 7 L2, 8 R2, 9 Create, 10 Options.
   D-pad is a POV hat the game never reads.
 - **Cameras:** `Data/General/ingamecamera.txt` (+ `_halfpipe`) ships with 4 views; F1 zooms in, F2 out, in
