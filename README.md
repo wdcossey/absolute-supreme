@@ -7,6 +7,49 @@ CD, and none of the old start-up crashes.
 You need your own copy of the game. Nothing of the game's is included, changed or cracked: everything
 here is added next to the game and works while it runs.
 
+## Why this exists
+
+Supreme Snowboarding still plays beautifully, but on a PC from this decade it often doesn't start, runs
+at a blurry low resolution squeezed into 4:3, wants its CD in the drive, and ignores your gamepad in the
+menus. Over the years people fixed some of that with hex-edited `.exe` files, cracked no-CD builds,
+re-saved data files and converted videos. Those fixes work, but each one changes the game a little
+differently, they clash with each other, they are hard to undo, and after a few of them nobody can say
+what the original game was any more. (Even the `Supreme.exe` 1.035 files going round differ from the
+official one in places.)
+
+Absolute Supreme is the other way round: the game you installed from your CD, exactly as Housemarque
+shipped it, made to run well on today's hardware.
+
+## How it works, and why it stays "pure"
+
+**Not one of the game's own files is changed or replaced.** Everything is done while the game runs:
+
+- **Added files only.** A small loader (`dinput.dll`, `ddraw.dll`) starts with the game and loads the
+  plug-in with all the fixes (`Supreme.asi`) and the renderer translation (dxwrapper). Uninstalling
+  means deleting what the zip added; the game is then exactly as it was.
+- **Fixes in memory, at run time.** Where the game does something wrong, the plug-in steps in at that
+  moment: it answers a question differently (which input devices exist, where the music is), points a
+  file request somewhere else, or wraps one function. Every change to the game's code in memory first
+  checks that the bytes are exactly the ones expected; on a different build of the game it does
+  nothing and says so in `Supreme.log`, instead of guessing.
+- **Settings that don't stick.** A command-line option such as `--res` or `--file` changes a copy of
+  the game's config file for that one launch. The files on disk stay as they are.
+- **Mistakes in the game's data** (a few tracks load the wrong pre-baked shadows, for example) are
+  corrected as the file is read, never on disk. `[Fixes] StockData = 0` plays it exactly as shipped.
+
+Why so strict:
+
+- **You can trust what you are playing.** It is the 1999 game, physics and all, not someone's edit
+  of it. That matters for comparing times and for anyone who cares how it really played.
+- **It is always reversible.** Delete the added files, or switch any fix off in `Supreme.ini`.
+- **It combines.** Because nothing is patched, fixes don't fight over the same bytes, and the game
+  folder stays compatible with the official update and with other tools that expect the stock files.
+- **Nothing is cracked or redistributed.** You need your own copy; no game file is included or altered,
+  and the CD check isn't removed (the game is simply shown the files you copied off your own disc).
+
+The cost of the rule is that a few things stay as they are: the intro movie, for example, uses a video
+format Windows no longer plays (Indeo 5), and converting it would mean replacing a game file.
+
 ## What you get
 
 - **It starts.** The original crashes at start-up on many modern PCs (those with RGB lighting, gaming
@@ -88,18 +131,83 @@ converting it would mean changing the game's files.
 
 The buttons can be changed in `Supreme.ini` (`[Controller]`), which explains every setting.
 
-## Settings
+## Settings and command line
 
-Most people won't need to change anything. If you do:
+Most people won't need to change anything. If you do, there are three places:
 
-- **`Supreme.ini`** (in the game folder): widescreen, gamepad buttons, renderer and more. Every option
-  is explained in the file.
-- **`dxwrapper.ini`**: fullscreen, borderless or windowed, anti-aliasing, vsync. See the
-  [display modes table](deploy/README.md#display-modes).
-- **For one launch only**, add options after `Supreme.exe`, for example in a shortcut:
-  `Supreme.exe --res 2560x1440`. `Supreme.exe --help` lists them all.
-- The game's own detail settings (resolution, texture quality and so on) are in the start-up window:
-  hold **Shift** while starting the game.
+- **`Supreme.ini`** (in the game folder): our settings. Every one is explained in the file.
+- **`dxwrapper.ini`**: fullscreen, borderless or windowed, anti-aliasing and vsync for the standard
+  (DirectX 7) renderer. See the [display modes table](deploy/README.md#display-modes).
+- **The command line**, for one launch only: add options after `Supreme.exe`, for example in a
+  shortcut or a launcher. Nothing on disk changes. `Supreme.exe --help` lists them all.
+
+The game's own detail settings (resolution, texture quality and so on) are in its start-up window: hold
+**Shift** while starting the game.
+
+### `Supreme.ini` settings and their command-line options
+
+A command-line option wins over `Supreme.ini` for that launch. **Any** setting below can also be set for
+one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
+
+| `Supreme.ini` | What it does | Default | Command line |
+|---|---|---|---|
+| `[General] EnableLog` | Write `Supreme.log` | `1` | `--log` / `--no-log` |
+| `[General] SkipConfigDialog` | Skip the start-up settings window (Shift shows it) | `1` | `--config` shows it |
+| `[General] EngineLog` | The game engine's own debug log (`HMGEHLOG.TXT`) | `0` | `--engine-log` |
+| `[General] Profile` | Log where the game spends its time, every 10 s | `0` | `--profile` |
+| `[Display] Renderer` | `DirectX7`, `Vulkan` (from `optional`), `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
+| `[Display] Widescreen` | `auto`, `off`, `16:9`, `21:9`, ... or `pillarbox` | `auto` | |
+| `[Display] Overlays` | Race HUD: `keep` its shape or `stretch` it | `keep` | |
+| `[Display] Menus` | Menus: `stretch` (as the original) or `keep` | `stretch` | |
+| `[Renderer] AntiAliasing` | Vulkan: MSAA samples, `0` to `8` | `8` | |
+| `[Renderer] AnisotropicFiltering` | Vulkan: sharper ground in the distance, `0` to `16` | `16` | |
+| `[Renderer] VSync` | Vulkan: `on`, `mailbox`, `off` or `game` | `on` | |
+| `[Renderer] Overlay` | Vulkan: `off`, `fps`, `graph` or `stats` in the corner | `off` | `--fps`, `--overlay MODE` |
+| `[Renderer] Wireframe` | Vulkan debug view: `off`, `edges` or `wireframe` | `off` | |
+| `[Renderer] Foreground` | Vulkan: bring the game window to the front when it opens | `1` | |
+| `[Renderer] Hotkeys` | Vulkan: F8 / F9 / F11 / F12 while playing | `1` | |
+| `[Controller] Enabled` | Our gamepad support | `1` | |
+| `[Controller] Menus` | Gamepad in the menus | `1` | |
+| `[Controller] Jump`, `Trick`, `Menu` | Buttons for jump / select, trick / back, pause | `2`, `3`, `10` | |
+| `[Controller] CameraF1`, `CameraF2` | Buttons held for camera zoom in / out | `5`, `6` | |
+| `[Controller] Race`, `Boost`, `JumpTricks`, `DPad` | Experimental race remapping (off) | `0`, ... | |
+| `[DirectInput] DeviceFilter` | Which input devices the game sees: `joysticks`, `system` or `all` | `joysticks` | |
+| `[CD] Redirect` | Find the CD's music and videos in the game folder | `1` | |
+| `[Fixes] StockData` | Correct known mistakes in the game's data as it loads | `1` | |
+| `[Fixes] RivalsFallback` | Instant-play rivals take a random line instead of stopping | `1` | |
+
+### Command-line only
+
+These change the game's own settings for one launch (on a copy of its config files) or start it in a
+special way:
+
+| Option | What it does |
+|---|---|
+| `--res WxH` | Game resolution, e.g. `--res 2560x1440` (it must be a mode your display offers) |
+| `--card N` | Render device number |
+| `--lang NAME` | `English`, `French`, `German` or `Finnish` |
+| `--intro on\|off` | Play the intro video |
+| `--sound on\|off`, `--music on\|off` | Sound, and music |
+| `--render-distance N` | How far the scenery is drawn (default 300; 600 looks good) |
+| `--ground-detail N` | Ground detail (default 3) |
+| `--play [TRACK]` | Skip the menus and start riding (the game's developer mode). TRACK: `practice` (default), `alpine/easy`, `village/hard`, `forest/halfpipe/easy`, ... |
+| `--time T` | With `--play`: `day`, `cloudy`, `sunset` or `night` |
+| `--rivals N` | With `--play`: AI riders, `0` to `3` (default 0) |
+| `--file PATH:KEY=VALUE` | Change any key in any of the game's config files, e.g. `--file Data/Detail_Config.txt:player_shadow=0` |
+| `--set SECTION.KEY=VALUE` | Change any `Supreme.ini` setting (see above) |
+| `--help` | List all options |
+
+### Examples
+
+```
+Supreme.exe --res 3840x2160 --render-distance 600
+Supreme.exe --play village/hard --time night            (straight onto a track)
+Supreme.exe --play alpine/easy --rivals 1 --renderer Vulkan --fps
+Supreme.exe --set Display.Widescreen=pillarbox          (the original 4:3 picture, black bars)
+Supreme.exe --lang German --intro off
+Supreme.exe --file Data/General/ingamecamera.txt:in_game_camera.min_height=1
+Supreme.exe --config                                    (show the start-up settings window)
+```
 
 ## Optional extras
 
