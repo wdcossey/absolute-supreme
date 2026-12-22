@@ -92,6 +92,9 @@ renaming `snow.hms` to `error.hms` isn't needed.
 
 ![Gamepad controls](docs/images/gamepad-controls.svg)
 
+<sub>Controller drawing: [Tokyoship](https://commons.wikimedia.org/wiki/File:Dualshock_4_Layout.svg),
+Wikimedia Commons, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); logo removed, labels added.</sub>
+
 | | Keyboard | Gamepad (PlayStation names) |
 |---|---|---|
 | Steer | ← / → | Left stick |
@@ -236,4 +239,5 @@ issues: [deploy/WINE.md](deploy/WINE.md).
 
 [MIT](LICENSE). That covers this project's own code and docs. The game itself, its files and its name
 belong to their rights holders; none of it is included here. dxwrapper and the Vulkan headers keep their
-own licences (in the zip's `licenses` folder).
+own licences (in the zip's `licenses` folder). The controller drawing in `docs/images/gamepad-controls.svg`
+is by Tokyoship (Wikimedia Commons), CC BY 3.0, with our labels added.
