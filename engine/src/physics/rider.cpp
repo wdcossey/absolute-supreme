@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <optional>
 
 #include "level/level.hpp"
 #include "level/materials.hpp"
+#include "physics/collision.hpp"
 
 namespace supreme::physics {
 
@@ -97,6 +99,21 @@ constexpr float kAirRightingTorque = 0.05f, kAirRightingKeep = 0.99f;          /
 constexpr float kHalfpipeRightingTorque = 0.15f, kHalfpipeRightingKeep = 0.975f;
 constexpr float kAccelFilter = 0.02f;     // +0x42c = 0.98 old + 0.02 new
 constexpr float kLandingLossFloor = 0.1f; // the landing keeps at least 0.1^3 of the momentum
+// Objects [C] (FUN_10098360, FUN_1009cc30, FUN_1009c670):
+constexpr float kSweepRadiusScale = 0.5f, kSweepRadiusBase = 1.3f;  // 0x10163f88, 0x1016acc0: query radius
+constexpr float kRestingQueryRadius = 1.3f;   // steps 9 and 12 ask for objects within 1.3 m of the origin
+constexpr float kNearObjectMargin = 1.55f;    // 0x1016acd8: and keep those within radius + 1.55
+constexpr float kRayLengthBase = 3.1f;        // 0x1016ace0: inside-test rays are 2 radius + 3.1 long
+constexpr float kHitLever = 0.2f;             // 0x10164090: the impulse acts at 0.2 times the contact point
+constexpr float kHitRestitution = -1.1f;      // 0x1016acbc: J = -1.1 m (v . n - 0.5) n
+constexpr float kHitBounce = 0.5f;            // 0x10163a68: m/s added to the normal speed
+constexpr float kHitEarly = 0.003f;           // 0x1016acb8: the hit is resolved 3 ms before its time
+constexpr float kHitLate = 0.002f;            // 0x1016acb4: and the tick's rest runs 2 ms longer
+constexpr float kNoDepth = 1.7014117e38f;     // 0x1016acd4: object depths at or above this are none
+constexpr float kPushStep = 0.2f;             // 0x10164090: the first push-out step (m)
+constexpr int kPushHalvings = 5;
+constexpr int kMaxPushSteps = 500;            // [I] a safety cap; the game loops until it is out
+const Vec3 kDownRay{0.01f, 1.0f, 0.02f};      // FUN_1009c670: the inside test's ray, world down, skewed
 
 }  // namespace
 
@@ -133,6 +150,8 @@ void RiderPhysics::reset(Vec3 position, const Mat3& rotation, Vec3 velocity, boo
   for (std::size_t i = 0; i < 3; ++i) points_[i] = boardTarget_[i];
   points_[3] = kHeadPoint;
   firstTick_ = true;
+  outlineFresh_ = true;
+  objectDepth_.fill(kNoDepth);
 }
 
 void RiderPhysics::resetOnGround(const Ground& ground, float x, float z, Vec3 direction, float speed) {
@@ -151,6 +170,8 @@ void RiderPhysics::setBoardFrame(const Mat3& rotation, Vec3 position) {
     const Vec3 p = rotation * kBoardPoints[i] + position;
     boardTarget_[i] = {kBoardPoints[i].x, p.y, kBoardPoints[i].z};
   }
+  boardRotation_ = rotation;
+  boardPosition_ = position;
 }
 
 void RiderPhysics::setFixplanePoints(const std::vector<Vec3>& points) {
@@ -318,11 +339,24 @@ void RiderPhysics::step(const RiderInput& in, const Ground* ground) {
   body_.integrate(list, dt);
   body_.clampAngularMomentum(limit);
 
-  // 4. Ground contact and the pose rebuilt from the points.
+  // 3b. Objects: the outline swept from last tick to this one; the first hit is resolved at its time.
+  RiderInput req = in;  // a hard hit makes the rider fall within this tick
+  objectDepth_.fill(kNoDepth);
+  if (collision_ && !collision_->empty()) {
+    collideObjects(list, req);
+    riding = !req.fallen && !req.trickSpin;
+  }
+
+  // 4. Ground contact (the snow, and objects under the board points) and the pose rebuilt from the
+  //    points.
   if (ground) {
-    contact(in, *ground, riding);
+    if (collision_ && !collision_->empty()) restingContact();
+    contact(req, *ground, riding);
     if (events_.headHit) riding = false;
   }
+
+  // 4b. A body left inside an object is pushed out (FUN_1009c670), before the jump.
+  if (collision_ && !collision_->empty()) pushOut(ground);
 
   // 5. Jumps: the push lifts the body along its up axis without making that a velocity; the take-off
   //    is an impulse along it (stronger when the body is not being pressed into the snow) plus the spin
@@ -373,17 +407,32 @@ void RiderPhysics::contact(const RiderInput& in, const Ground& ground, bool ridi
   for (std::size_t i = 0; i < 4; ++i) {
     p[i] = r * points_[i] + x;
     const float d = p[i].y - ground.height(p[i].x, p[i].z);
-    if (d < 0.0f) continue;
-    Vec3 n = ground.normal(p[i].x, p[i].z);
-    float a = -n.y * d;
-    for (int it = 0; it < 5; ++it) {
-      const Vec3 q = n * a + p[i];
-      const Vec3 n2 = ground.normal(q.x, q.z);
-      const float agree = dot(n, n2);
-      n = n2;
+    const bool snow = d >= 0.0f;
+    Vec3 n;
+    float a = 0.0f;
+    if (snow) {
+      n = ground.normal(p[i].x, p[i].z);
       a = -n.y * d;
-      if (agree >= kNormalAgreement) break;
+      for (int it = 0; it < 5; ++it) {
+        const Vec3 q = n * a + p[i];
+        const Vec3 n2 = ground.normal(q.x, q.z);
+        const float agree = dot(n, n2);
+        n = n2;
+        a = -n.y * d;
+        if (agree >= kNormalAgreement) break;
+      }
     }
+    // A board point inside an object (FUN_1009c5a0, from restingContact): the object's surface acts like
+    // the snow's, and when both touch the deeper one wins (FUN_1009c250).
+    const bool object = i < 3 && objectDepth_[i] < kNoDepth;
+    if (object) {
+      events_.objectContact = true;
+      if (!snow || a <= objectDepth_[i]) {
+        n = unit(objectNormal_[i]);
+        a = objectDepth_[i];
+      }
+    }
+    if (!snow && !object) continue;
     grounded = true;
     const float depth = std::clamp(a, 0.0f, kMaxDepth);
     float amount;
@@ -489,6 +538,171 @@ void RiderPhysics::contact(const RiderInput& in, const Ground& ground, bool ridi
   body_.setPose(position, rotation);
   body_.clampAngularMomentum(m + m);
   airborne_ = false;
+}
+
+// ---- objects ----------------------------------------------------------------------------------
+
+void RiderPhysics::collideObjects(std::span<const Vec3> forces, RiderInput& req) {
+  const float m = player_.mass;
+  const float dt = settings_.dt;
+  const float limit = m + m;
+  const Vec3 xs = body_.savedPosition(), x1 = body_.position();
+  const Mat3 rs = body_.savedRotation(), r1 = body_.rotation();
+
+  // FUN_1009cb10: the outline in the frame of the integrated body. The game's board matrix is the pose's,
+  // in the world, built before the step from the body as it was then; so the outline's world position
+  // is where the pose put the board, and the sweep runs from last tick's to this tick's.
+  if (!outlineFresh_) outlinePrev_ = outline_;
+  const Mat3 rt = anim::transpose(r1);
+  for (std::size_t i = 0; i < kOutlinePoints.size(); ++i)
+    outline_[i] = rt * (rs * (boardRotation_ * kOutlinePoints[i] + boardPosition_) + xs - x1);
+  outline_[6] = kAboveOrigin;
+  outline_[7] = kHeadPoint;
+  if (outlineFresh_) {
+    outlinePrev_ = outline_;
+    outlineFresh_ = false;
+  }
+  std::array<Vec3, 8> from, to;
+  for (std::size_t i = 0; i < 8; ++i) {
+    from[i] = rs * outlinePrev_[i] + xs;
+    to[i] = r1 * outline_[i] + x1;
+  }
+
+  // FUN_1009bef0 around the middle of the move; the first hit against the motion (n . v <= 0) wins.
+  collision_->query((x1 + xs) * 0.5f, length(x1 - xs) * kSweepRadiusScale + kSweepRadiusBase, candidates_);
+  const Vec3 v = body_.velocity();
+  std::optional<SweepHit> hit;
+  std::size_t hitShape = 0;
+  float bestT = 1.0f;
+  for (std::size_t index : candidates_) {
+    const std::optional<SweepHit> h = sweep(collision_->shape(index), from, to);
+    if (h && h->t < bestT && dot(h->normal, v) <= 0.0f) {
+      bestT = h->t;
+      hit = h;
+      hitShape = index;
+    }
+  }
+  if (!hit) return;
+
+  // The impulse: along the unit normal, 1.1 times the normal speed plus 0.5 m/s (a little bounce), at
+  // 0.2 times the contact point (the swept point at the time of impact, body frame).
+  const Vec3 n = unit(hit->normal);
+  Vec3 lever = lerp(outlinePrev_[hit->point], outline_[hit->point], hit->t) * kHitLever;
+  const Vec3 impulse = n * ((dot(v, n) - kHitBounce) * m * kHitRestitution);
+  events_.objectHit = true;
+  events_.hitShape = hitShape;
+  events_.hitPoint = hit->point;
+  events_.hitImpulse = rt * impulse * (1.0f / m);
+  // FUN_10096f60 at once: a hard hit is a fall (request +0x98) for the rest of this tick too.
+  if (!req.fallen && length(events_.hitImpulse) * kImpactScale > generic_.fall_impulse_limit) {
+    req.fallen = true;
+    events_.hitFall = true;
+  }
+  // While riding the impulse turns the body only about its down axis' plane (no lever along y).
+  if (!req.fallen && !req.trickSpin) lever.y = 0.0f;
+
+  // Back to the start of the tick, forward to 3 ms before the hit, the impulse, then the rest of the tick
+  // and 2 ms more, with the same forces.
+  float first = hit->t * dt - kHitEarly;
+  body_.undo();
+  if (first > 0.0f) {
+    body_.integrate(forces, first);
+    body_.clampAngularMomentum(limit);
+  } else {
+    first = 0.0f;
+  }
+  float before = length(body_.velocity());
+  if (before == 0.0f) before = 0.01f;
+  body_.addImpulseAt(lever, impulse);
+  body_.clampAngularMomentum(limit);
+  float after = length(body_.velocity());
+  if (after == 0.0f) after = 0.01f;
+  // The momentum is scaled by the speed kept (so a hit costs that fraction twice: v is the impulse's,
+  // P is scaled again).
+  body_.scaleMomentum(std::clamp(after / before, 0.0f, 1.0f));
+  body_.integrate(forces, dt - first + kHitLate);
+  body_.clampAngularMomentum(limit);
+}
+
+void RiderPhysics::restingContact() {
+  // FUN_1009cc30: for the three board points, a ray from the point towards the body origin, 2 radius +
+  // 3.1 m long: inside an object (odd crossings), the nearest crossing is the depth (in the object's
+  // unscaled units) and its triangle the surface.
+  objectDepth_.fill(kNoDepth);
+  const Vec3 x = body_.position();
+  const Mat3 r = body_.rotation();
+  collision_->query(x, kRestingQueryRadius, candidates_);
+  for (std::size_t index : candidates_) {
+    const CollisionShape& s = collision_->shape(index);
+    const Vec3 d = s.center - x;
+    const float reach = s.radius + kNearObjectMargin;
+    if (dot(d, d) > reach * reach) continue;
+    const float len = 2.0f * s.radius + kRayLengthBase;
+    for (std::size_t i = 0; i < 3; ++i) {
+      const RayHit h = castRay(s, r * points_[i] + x, r * (unit(points_[i] * -1.0f) * len));
+      if (!h.inside()) continue;
+      const float depth = h.distance / s.scale;
+      if (depth < objectDepth_[i]) {
+        objectDepth_[i] = depth;
+        objectNormal_[i] = h.normal;
+      }
+    }
+  }
+}
+
+bool RiderPhysics::insideObjects(Vec3* direction, const Ground* ground) {
+  // FUN_1009c670: the eight outline points (this tick's, with the body as it is now), each with a ray
+  // straight down (slightly skewed), 2 radius + 3.1 m long; the push direction is the normal of the
+  // triangle nearest to their centroid, summed over the objects they are inside.
+  const Vec3 x = body_.position();
+  const Mat3 r = body_.rotation();
+  std::array<Vec3, 8> pts;
+  Vec3 centroid;
+  for (std::size_t i = 0; i < 8; ++i) {
+    pts[i] = r * outline_[i] + x;
+    centroid = centroid + pts[i] * 0.125f;
+  }
+  collision_->query(x, kRestingQueryRadius, candidates_);
+  bool inside = false;
+  Vec3 sum;
+  for (std::size_t index : candidates_) {
+    const CollisionShape& s = collision_->shape(index);
+    const Vec3 d = s.center - x;
+    const float reach = s.radius + kNearObjectMargin;
+    if (dot(d, d) > reach * reach) continue;
+    const Vec3 ray = kDownRay * (2.0f * s.radius + kRayLengthBase);
+    bool in = false;
+    for (const Vec3& p : pts)
+      if (castRay(s, p, ray).inside()) {
+        in = true;
+        break;
+      }
+    if (!in) continue;
+    inside = true;
+    if (!direction) break;
+    if (const std::optional<Vec3> nn = nearestNormal(s, centroid, ground)) sum = sum + *nn;
+  }
+  if (direction && inside) *direction = dot(sum, sum) > kTinySquared ? unit(sum) : Vec3{1.0f, 0.0f, 0.0f};
+  return inside;
+}
+
+void RiderPhysics::pushOut(const Ground* ground) {
+  // Steps of 0.2 m while still inside; a step that gets out is taken back and halved, five times, so the
+  // body ends just inside the surface (in resting contact). The previous position moves along: the push
+  // does not show up as velocity.
+  Vec3 dir;
+  if (outlineFresh_ || !insideObjects(&dir, ground)) return;
+  Vec3 step = dir * kPushStep;
+  int halvings = 0;
+  for (int moves = 0; halvings < kPushHalvings && moves < kMaxPushSteps; ++moves) {
+    body_.shift(step);
+    if (!insideObjects(nullptr, ground)) {
+      body_.shift(step * -1.0f);
+      step = step * 0.5f;
+      ++halvings;
+    }
+  }
+  events_.pushedOut = true;
 }
 
 }  // namespace supreme::physics

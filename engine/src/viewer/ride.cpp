@@ -46,6 +46,10 @@ RideSession::RideSession(const GameFs& fs, const level::Level& level, RiderView&
   physics::RiderSettings settings;
   settings.halfpipe = toLowerAscii(level.ref.type) == "halfpipe";
   rider_ = std::make_unique<physics::RiderPhysics>(generic_, player_, board_, settings);
+  std::string report;
+  collision_ = physics::buildCollisionWorld(fs, level, &report);
+  std::printf("ride: %s\n", report.c_str());
+  rider_->setCollisionWorld(&collision_);
   if (settings.halfpipe) {
     std::vector<physics::Vec3> points;
     for (std::size_t i : level.objects.ofType("Fixplane_Point")) {
@@ -81,6 +85,8 @@ void RideSession::restart() {
   if (!objs.playerStarts.empty()) start = objs.objects[objs.playerStarts.front()].position;
   else if (objs.startPoint) start = objs.objects[*objs.startPoint].position;
   ticks_ = 0;
+  lastHit_.clear();
+  lastHitTick_ = -1;
   putOnFeet(start.x, start.z, {0.0f, 0.0f, 1.0f});
 }
 
@@ -90,6 +96,15 @@ void RideSession::tick(const physics::Keys& keys) {
   const physics::RiderInput in = controller_.update(device, rider_->airborne(), speed, rider_->events());
   rider_->step(in, &ground_);
   ++ticks_;
+  if (rider_->events().objectHit) {
+    const physics::RiderPhysics::Events& e = rider_->events();
+    char hit[128];
+    std::snprintf(hit, sizeof hit, "hit %s (impact %.0f%s)", collision_.shape(e.hitShape).name.c_str(),
+                  static_cast<double>(length(e.hitImpulse) * physics::kImpactScale), e.hitFall ? ", fall" : "");
+    lastHit_ = hit;
+    lastHitTick_ = ticks_;
+    std::printf("ride %.2f s: %s\n", seconds(), hit);
+  }
   const physics::RigidBody& body = rider_->body();
   if (controller_.fallOver()) {
     // Back on the feet where the fall ended, facing the way the board points (flattened).
@@ -126,12 +141,19 @@ void RideSession::tick(const physics::Keys& keys) {
 std::string RideSession::status() const {
   const physics::RigidBody& body = rider_->body();
   const physics::Vec3 x = body.position();
-  char buf[192];
+  char buf[320];
   std::snprintf(buf, sizeof buf, "ride %.2f s | %.0f km/h | %s%s | game x %.1f y %.1f z %.1f", seconds(),
                 static_cast<double>(length(body.velocity()) * 3.6f), stateName(controller_.state()),
                 rider_->airborne() ? " (air)" : "", static_cast<double>(x.x), static_cast<double>(x.y),
                 static_cast<double>(x.z));
-  return buf;
+  std::string s = buf;
+  // The last object hit, for two seconds.
+  if (lastHitTick_ >= 0 && ticks_ - lastHitTick_ < 200) {
+    std::snprintf(buf, sizeof buf, " | %s %.2f s ago", lastHit_.c_str(),
+                  static_cast<double>(ticks_ - lastHitTick_) * physics::kTickSeconds);
+    s += buf;
+  }
+  return s;
 }
 
 }  // namespace supreme::viewer

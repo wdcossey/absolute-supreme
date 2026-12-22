@@ -42,6 +42,9 @@ class RigidBody {
   void setMomentumMagnitude(float magnitude);
   // FUN_10016030 (linear part): adds an impulse (kg m/s) through the centre of mass; updates v.
   void addImpulse(Vec3 impulse);
+  // FUN_10016030: an impulse J at the point r of the body frame: P += J, L += r x (R^T J), then v and w
+  // updated. As in the game the torque is taken in the body frame and added to L as it is.
+  void addImpulseAt(Vec3 r, Vec3 impulse);
   // FUN_10016170: adds angular momentum; updates w.
   void addAngularMomentum(Vec3 l);
   // Sets L (the game scales and blends +0xbc directly); updates w.
@@ -66,6 +69,9 @@ class RigidBody {
   const Vec3& acceleration() const noexcept { return a_; }  // +0x18
   const Vec3& inertia() const noexcept { return inertia_; }  // model-space diagonal
   float lastDt() const noexcept { return lastDt_; }
+  // The state before the last integrate (+0x120 position, +0x12c rotation in the copy).
+  const Vec3& savedPosition() const noexcept { return savedX_; }
+  const Mat3& savedRotation() const noexcept { return savedR_; }
 
   void setPosition(Vec3 x) noexcept { x_ = x; }
   // Moves the body and the remembered previous position together (the jump push: the move does not

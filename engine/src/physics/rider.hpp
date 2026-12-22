@@ -12,10 +12,14 @@
 // Ground contact works like the game's: three points under the board (nose, middle, tail, from a table
 // in the board frame) and one at the head are pushed out of the terrain, and the body is rebuilt from
 // the corrected points (its nose follows the board, its down axis drifts towards the vertical).
-// Not modelled yet: object collisions, the halfpipe branch, the rock-fall stumble, the edge-catch
-// corrections for a lone nose / tail contact.
+// Objects (setCollisionWorld): the board outline is swept against the level's space models and the
+// first hit gets an impulse at its time of impact; board points inside an object rest on it like on the
+// snow; a body left inside is pushed out (physics/collision.hpp).
+// Not modelled yet: the halfpipe rotation helper, the rock-fall stumble, the edge-catch corrections for
+// a lone nose / tail contact.
 #include <array>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "physics/body.hpp"
@@ -26,6 +30,8 @@ struct Level;
 }
 
 namespace supreme::physics {
+
+class CollisionWorld;
 
 inline constexpr float kTickSeconds = 0.01f;  // [C] 0x10164024, the fixed 100 Hz tick
 inline constexpr float kGravity = 9.81f;      // [C] 0x10169c48, m/s^2 along +y (Y is down)
@@ -38,6 +44,20 @@ inline constexpr Vec3 kInertiaBox{3.6125f, 1.145f, 3.3125f};
 // nose) and the head (body frame, set at a reset).
 inline constexpr std::array<Vec3, 3> kBoardPoints{{{0.0f, 0.1f, 0.0f}, {0.0f, 0.1f, 0.42f}, {0.0f, 0.1f, -0.42f}}};
 inline constexpr Vec3 kHeadPoint{0.0f, -0.6f, 0.0f};
+
+// The points swept against objects [C]: the board outline (table 0x101c2500, board frame), then a point
+// 0.1 m above the origin and the head (body frame, set at a reset by FUN_10097b70).
+inline constexpr std::array<Vec3, 6> kOutlinePoints{{{0.14f, -0.13f, 0.55f},
+                                                     {-0.14f, -0.13f, 0.55f},
+                                                     {0.14f, -0.13f, -0.55f},
+                                                     {-0.14f, -0.13f, -0.55f},
+                                                     {0.2f, -0.13f, 0.0f},
+                                                     {-0.2f, -0.13f, 0.0f}}};
+inline constexpr Vec3 kAboveOrigin{0.0f, -0.1f, 0.0f};
+
+// Impacts (landing, object hit; per kg, m/s) times this are compared with fall_impulse_limit and
+// tumble_impulse_limit (FUN_10096f60, 0x1016aa78) [C].
+inline constexpr float kImpactScale = 60.0f;
 
 // What the rider stands on: the ground height (world y, Y down), its unit normal pointing up (negative
 // y) and the material physics at (x, z).
@@ -128,6 +148,10 @@ class RiderPhysics {
   // Signed distance of p from fixplane i (0, 1) across the plane, or FLT_MAX past its ends / no plane.
   float fixplaneDistance(std::size_t i, Vec3 p) const noexcept;
 
+  // The level's object collision shapes (not owned; nullptr = no objects).
+  void setCollisionWorld(const CollisionWorld* world) noexcept { collision_ = world; }
+  const CollisionWorld* collisionWorld() const noexcept { return collision_; }
+
   // One 10 ms tick. With ground == nullptr the rider never touches anything (pure flight).
   void step(const RiderInput& input, const Ground* ground);
 
@@ -162,6 +186,14 @@ class RiderPhysics {
     Vec3 landingImpulse;      // the landing's momentum loss per mass in the body frame (m/s),
                               // what FUN_10096f60 compares with fall_impulse_limit / 60
     bool boardContact = false;  // a board point was corrected (player +0x373)
+    // Objects:
+    bool objectHit = false;     // step 8: the outline hit an object (one hit per tick at most)
+    std::size_t hitShape = 0;   // which shape (CollisionWorld index)
+    std::size_t hitPoint = 0;   // which of the eight swept points
+    Vec3 hitImpulse;            // R^T J / m (m/s, body frame), checked against the fall limits like a landing
+    bool hitFall = false;       // the hit made the rider fall (|hitImpulse| * kImpactScale > fall_impulse_limit)
+    bool objectContact = false; // a board point rests on an object (player +0x371)
+    bool pushedOut = false;     // step 12 moved the body out of an object
   };
   const Events& events() const noexcept { return events_; }
 
@@ -174,6 +206,15 @@ class RiderPhysics {
  private:
   void updateLandingTarget(const Ground* ground);
   void contact(const RiderInput& in, const Ground& ground, bool riding);
+  // Step 8: the sweep and the impulse of the first hit, resolved at its time of impact; may set
+  // req.fallen (a hard hit).
+  void collideObjects(std::span<const Vec3> forces, RiderInput& req);
+  // FUN_1009cc30: depth and normal of each board point inside an object (objectDepth_, objectNormal_).
+  void restingContact();
+  // FUN_1009c670: is one of the eight points inside an object; with direction, the push-out direction.
+  bool insideObjects(Vec3* direction, const Ground* ground);
+  // Step 12: steps of 0.2 m along the direction while inside, halving back five times.
+  void pushOut(const Ground* ground);
 
   GenericPhysics generic_;
   PlayerPhysics player_;
@@ -201,6 +242,17 @@ class RiderPhysics {
   std::vector<Fixplane> fixplanes_;    // physics +0x460, +0x49c
   bool fixplaneHit_ = false;           // +0x45c: a plane acted in the last airborne tick
   Vec3 fixplaneNormal_;                // +0x450
+
+  // Objects.
+  const CollisionWorld* collision_ = nullptr;
+  Mat3 boardRotation_;                 // the board frame in the body (setBoardFrame), full
+  Vec3 boardPosition_;
+  std::array<Vec3, 8> outline_{};      // the swept points in the body frame, this tick (+0xc0 buffers)
+  std::array<Vec3, 8> outlinePrev_{};  // and last tick
+  bool outlineFresh_ = true;           // first tick after a reset: last tick's = this tick's
+  std::array<float, 3> objectDepth_{}; // +0xa4: depth of each board point in an object (FLT_MAX: none)
+  std::array<Vec3, 3> objectNormal_{}; // +0x74
+  std::vector<std::size_t> candidates_;
 };
 
 // The rotation matrix of a rotation vector (angle = its length, right-handed): HMG_HTL_2!M3x3_V3_Spin.

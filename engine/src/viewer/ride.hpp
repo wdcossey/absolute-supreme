@@ -2,12 +2,13 @@
 // The playable rider (--ride): the game's physics (physics/rider.hpp) at a fixed 100 Hz, fed by the
 // keyboard device and the player controller (physics/control.hpp), drawing through RiderView with the
 // controller's state as the animation request. The board frame of each tick's pose goes back to the
-// physics, as in the game.
+// physics, as in the game. The level's object space models are the collision world.
 #include <memory>
 #include <string>
 
 #include "core/vfs.hpp"
 #include "level/level.hpp"
+#include "physics/collision.hpp"
 #include "physics/control.hpp"
 #include "physics/rider.hpp"
 #include "physics/tuning.hpp"
@@ -36,6 +37,9 @@ class RideSession {
   physics::PlayerPhysics player_;
   physics::BoardPhysics board_;
   physics::LevelGround ground_;
+  physics::CollisionWorld collision_;
+  std::string lastHit_;        // the last object hit, for the status line
+  long long lastHitTick_ = -1;
   std::unique_ptr<physics::RiderPhysics> rider_;
   physics::KeyboardDevice keyboard_;
   physics::Controller controller_;

@@ -108,6 +108,14 @@ void RigidBody::addImpulse(Vec3 impulse) {
   v_ = p_ * inverseMass_;
 }
 
+void RigidBody::addImpulseAt(Vec3 r, Vec3 impulse) {
+  p_ = p_ + impulse;
+  l_ = l_ + cross(r, anim::transpose(r_) * impulse);
+  v_ = p_ * inverseMass_;
+  updateAngularVelocity();
+  a_ = a_ + impulse * inverseMass_;
+}
+
 void RigidBody::addAngularMomentum(Vec3 l) {
   l_ = l_ + l;
   updateAngularVelocity();

@@ -22,7 +22,6 @@ constexpr float kHopPower = 0.7f;         // the hop's jump power [C]
 constexpr float kTakeOffTimeout = 0.5f;   // take-off / hop back to riding if still on the snow [C]
 constexpr float kStartPushTime = 0.5f;    // the start push impulse comes after this long [C]
 constexpr float kLandingTime = 0.25f;     // landing back to riding [I]
-constexpr float kImpactScale = 60.0f;     // 0x1016aa78: landing impact to the fall limits [C]
 constexpr float kTrickThreshold = 0.05f;  // FUN_10096ca0 [C]
 
 }  // namespace
@@ -83,7 +82,7 @@ RiderInput Controller::update(const DeviceState& d, bool airborne, float speed, 
   // Falls: the head in the snow, or a landing too hard (FUN_10096f60).
   if (state_ != kFallen) {
     const float impact = length(events.landingImpulse) * kImpactScale;
-    if (events.headHit || (events.landed && impact > generic_.fall_impulse_limit)) {
+    if (events.headHit || events.hitFall || (events.landed && impact > generic_.fall_impulse_limit)) {
       enter(kFallen);
       power_ = 0.0f;
       pushTime_ = 0.0f;
