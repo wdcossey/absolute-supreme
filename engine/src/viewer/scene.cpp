@@ -462,6 +462,7 @@ std::string Scene::summary() const {
       out += (i ? ", " : "") + objects_->missingTypes()[i];
     out += ")";
   }
+  if (objects_) out += " | " + std::to_string(objects_->fences()) + " fences, " + std::to_string(objects_->fencePieces()) + " pieces";
   return out;
 }
 

@@ -60,7 +60,40 @@ mesh (or any frame) baked like a level object (Resource_Handler base matrix, the
 the viewer draws each banner with its table texture. The morph animation itself is not played yet (the
 banner shows its default frame).
 
+## Fences [C]
+
+A `Fence` segment of Object_Data.txt is not a placed object but a spline of control points (only x and
+z are used) with `height`, `width`, `depth`, their `*_random_multiplier`s, `location_offset`,
+`trimesh_idx_list` and `safety_spline`. With `safety_spline = 1` it builds nothing visible: it is a
+line the fall recovery uses (physics.md, "Falls and the recovery"). Otherwise the fence handler
+(0x1003f580, from the reader 0x100e27b0) builds a "Fence2" (0x1001d2b0): a row of `Fence_Mesh` pieces
+bent along the spline.
+
+- **The spline**: a uniform cubic B-spline over the control points (0x1003fc80), parameter p from 0 to
+  n - 1; point trunc(p) and the three after it, clamped to the ends. Arc lengths (0x100400d0) are walked in
+  steps of 0.005 in p, summing the chords in x and z.
+- **The pieces**: `trimesh_idx_list` ("19,17,17") names `Fence_Mesh { trimesh_file; material_file;
+  transparent; two_sided; spline_length_offset; gradient_blend_height; idx; }` entries of
+  Object_Classes.txt, used in turn. An idx that does not load takes the lowest idx that does. Each piece
+  gets the scale (width, height, depth) plus each random multiplier times (rand() / 65536 - 0.5), so the
+  random part only shrinks it (0x1001f6d0). It spans the arc length of its mesh's x extent times the x
+  scale, then leaves a gap of `spline_length_offset` times the x scale (negative: the next piece
+  overlaps; the cable meshes use -6.5). Pieces are laid while p < n - 1, so a fence with one control
+  point has none (14 in the shipped data); a full turn of the list that gets nowhere ends the fence.
+- **The bend** (0x1001f840), per vertex in the level-object frame: x across the mesh's x extent gives
+  the spline parameter within the piece; the vertex goes to the spline point there, moved sideways by z
+  times the depth scale along the flattened direction crossed with (0, 1, 0) (the direction as the
+  recovery's); y = y times the height scale plus the ground height there; then + `location_offset`.
+  So every piece follows the ground and the curve of its spline.
+
+Over the 17 shipped courses: 356 fences (and 157 safety splines) lay 17545 pieces; 238 of them float
+more than 1 m over the ground, nearly all the Village ski-lift and power cables, which hang by design.
+
+**In the engine:** `model/fence.hpp` (the layout and the bend; the game's rand() sequence cannot be matched,
+so the random sizes are the engine's own) and the viewer, which draws one merged mesh per Fence_Mesh
+idx. Not done: fence collisions (the game builds space models for pieces whose mesh has one,
+0x1001d2b0 with 0x1003dab0) and `gradient_blend_height` (a shading ramp, not traced).
+
 ## Not drawn yet
 
-- Fences: the `Fence` splines are only the G overlay.
 - `X_Light` parts (light flares) and texture animation (`texture_animation_file_list`).

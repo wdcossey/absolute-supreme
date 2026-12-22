@@ -34,6 +34,9 @@ class ObjectsView {
   int instances() const { return instances_; }
   // Types with placed objects that could not be drawn (no mesh, or files missing).
   const std::vector<std::string>& missingTypes() const { return missingTypes_; }
+  // Fences drawn (Object_Data `Fence` segments without safety_spline) and their pieces.
+  int fences() const { return fences_; }
+  int fencePieces() const { return fencePieces_; }
 
  private:
   struct Group {
@@ -53,6 +56,7 @@ class ObjectsView {
   // Uploads a mesh; a non-zero textureOverride replaces every group's texture.
   Part upload(const model::Mesh& mesh, const model::MaterialList& materials, bool twoSided, bool transparent,
               gl::GLuint textureOverride);
+  void addFences(const level::Level& level, const model::ObjectClasses& classes, model::ModelLoader& loader);
   void addAnimatedType(const std::vector<model::AnimatedPart>& parts,
                        const std::vector<const level::PlacedObject*>& objects,
                        const std::map<int, std::string>& textures);
@@ -64,6 +68,7 @@ class ObjectsView {
   render::Program program_;
   int typesLoaded_ = 0, typesMissing_ = 0, typesEditorOnly_ = 0, instances_ = 0;
   std::vector<std::string> missingTypes_;
+  int fences_ = 0, fencePieces_ = 0;
 };
 
 }  // namespace supreme::viewer

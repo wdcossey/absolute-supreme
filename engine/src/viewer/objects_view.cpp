@@ -6,6 +6,7 @@
 
 #include "core/image.hpp"
 #include "core/strings.hpp"
+#include "model/fence.hpp"
 #include "model/objects.hpp"
 #include "model/texture.hpp"
 
@@ -158,6 +159,73 @@ ObjectsView::ObjectsView(const GameFs& fs, const level::Level& level)
     for (const level::PlacedObject* o : objects) type.instances.push_back(placement(*o));
     instances_ += static_cast<int>(objects.size());
     ++typesLoaded_;
+    types_.push_back(std::move(type));
+  }
+  addFences(level, classes, loader);
+}
+
+void ObjectsView::addFences(const level::Level& level, const model::ObjectClasses& classes, model::ModelLoader& loader) {
+  // Fences (model/fence.hpp): every piece bent onto the spline and the ground, one mesh per Fence_Mesh
+  // idx for the whole level, drawn in world coordinates.
+  const std::map<int, model::FenceMeshClass> fenceClasses = model::fenceMeshClasses(classes);
+  std::map<int, std::optional<model::Model>> models;
+  std::map<int, model::FenceMeshInfo> infos;
+  auto modelFor = [&](int idx) -> const model::Model* {
+    auto it = models.find(idx);
+    if (it == models.end()) {
+      std::optional<model::Model> m;
+      if (auto c = fenceClasses.find(idx); c != fenceClasses.end())
+        m = loader.load(c->second.mesh.trimeshFile, c->second.mesh.materialFile);
+      if (m && m->mesh.positions.empty()) m.reset();
+      it = models.emplace(idx, std::move(m)).first;
+      if (it->second)
+        infos[idx] = {it->second->mesh.boundsMin.x, it->second->mesh.boundsMax.x, fenceClasses.at(idx).splineLengthOffset};
+    }
+    return it->second ? &*it->second : nullptr;
+  };
+  // An idx with no mesh falls back to the lowest idx that loads (FUN_1001d2b0).
+  auto resolve = [&](int idx) -> int {
+    if (modelFor(idx)) return idx;
+    for (const auto& [other, c] : fenceClasses)
+      if (modelFor(other)) return other;
+    return -1;
+  };
+  std::map<int, model::Mesh> merged;
+  std::uint32_t rng = 1;
+  for (const level::Fence& f : level.objects.fences) {
+    if (f.safetySpline) continue;
+    model::FenceSpec spec;
+    for (const level::Vec3& p : f.controlPoints) spec.controlPoints.push_back({p.x, 0.0f, p.z});
+    spec.scale = {f.width, f.height, f.depth};
+    spec.randomScale = {f.widthRandomMultiplier, f.heightRandomMultiplier, f.depthRandomMultiplier};
+    spec.offset = {f.locationOffset.x, f.locationOffset.y, f.locationOffset.z};
+    spec.meshes = model::parseFenceIdxList(f.trimeshIdxList);
+    std::map<int, int> resolved;
+    const auto pieces = model::layoutFence(
+        spec,
+        [&](int idx) -> const model::FenceMeshInfo* {
+          const int r = resolve(idx);
+          if (r < 0) return nullptr;
+          resolved[idx] = r;
+          return &infos.at(r);
+        },
+        rng);
+    for (const model::FencePiece& piece : pieces) {
+      const int r = resolved.at(piece.idx);
+      model::appendMesh(merged[r], model::bendFencePiece(models.at(r)->mesh, piece, spec, [&](float x, float z) {
+                          return static_cast<float>(level.terrain.sample(x, z));
+                        }));
+      ++fencePieces_;
+    }
+    if (!pieces.empty()) ++fences_;
+  }
+  for (const auto& [idx, mesh] : merged) {
+    const model::FenceMeshClass& c = fenceClasses.at(idx);
+    Type type;
+    Part gpuPart = upload(mesh, models.at(idx)->materials, c.mesh.twoSided, c.mesh.transparent, 0);
+    if (gpuPart.groups.empty()) continue;
+    type.parts.push_back(std::move(gpuPart));
+    type.instances.push_back(gameToRender());
     types_.push_back(std::move(type));
   }
 }

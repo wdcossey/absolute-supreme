@@ -1,5 +1,7 @@
 # Model module: .hx meshes, .skn skins, trimesh/material configs, texture resolution, object classes.
 add_library(supreme_model STATIC
+  ${CMAKE_CURRENT_LIST_DIR}/fence.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/fence.hpp
   ${CMAKE_CURRENT_LIST_DIR}/hx.cpp
   ${CMAKE_CURRENT_LIST_DIR}/hx.hpp
   ${CMAKE_CURRENT_LIST_DIR}/material.cpp
@@ -22,6 +24,8 @@ target_link_libraries(supreme_model PUBLIC supreme_core)
 supreme_warnings(supreme_model)
 
 list(APPEND SUPREME_TEST_SOURCES
+  ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_fence.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_fence_data.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_model.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_model_data.cpp
 )

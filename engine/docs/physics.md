@@ -240,8 +240,8 @@ saved position, so the move is not velocity) by d; once it is out (FUN_1009c650)
 The rider ends just inside the surface, where the resting contact holds it. The engine stops after 500
 moves [I]; the game has no limit.
 
-**What the engine leaves out [I].** Fence meshes (swept along their splines; their `Fence_Mesh` trimeshes
-do have space models, but the engine does not build fence meshes yet), the per-instance random angle /
+**What the engine leaves out [I].** Fence collisions (the viewer draws the fences, objects.md, but their
+`Fence_Mesh` space models are not bent and added to the collision world yet), the per-instance random angle /
 scale / offset (zero on every type checked: Rock_1, Tree_Fir_Cross, Tree_Stump_1/2, Workshop, Truck),
 the stumble on a medium hit, and the AI's no-collision mode (the engine has no AI riders).
 
