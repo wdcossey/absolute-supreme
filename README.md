@@ -77,17 +77,22 @@ format Windows no longer plays (Indeo 5), and converting it would mean replacing
 
 1. **Install the game** from your CD as normal, choosing the **full** install. Then run the 1.035
    update.
-2. **Download Absolute Supreme** from the [Releases](../../releases) page and unzip it.
-3. **Copy everything from the zip** into the game folder, the one with `Supreme.exe` in it (for
-   example `C:\Games\Supreme`). It adds a few files and doesn't replace any of the game's own.
-4. Optional, to play without the CD: [copy a few files from the disc](#playing-without-the-cd).
-5. **Play:** start `Supreme.exe` as usual.
+2. **Download Absolute Supreme** from the [Releases](../../releases) page, either:
+   - the **installer** (`absolute-supreme-<version>-setup.exe`): run it, point it at the game folder
+     (the one with `Supreme.exe`, e.g. `C:\Games\Supreme`) and tick what you want; or
+   - the **zip**: unzip it and copy everything in it into the game folder.
 
-Updating to a newer version: copy the new files over the old ones. If you changed `Supreme.ini` or
-`dxwrapper.ini`, keep your copies.
+   Either way it only adds a few files and doesn't replace any of the game's own.
+3. Optional, to play without the CD: [copy a few files from the disc](#playing-without-the-cd).
+4. **Play:** start `Supreme.exe` as usual.
 
-To uninstall, delete the files the zip added: `dinput.dll`, `ddraw.dll`, `dxwrapper.dll`,
-`dxwrapper.ini`, `Supreme.asi` and `Supreme.ini` (plus anything you copied from `optional`).
+Updating to a newer version: run the new installer (it keeps your `Supreme.ini` and `dxwrapper.ini`),
+or copy the new zip's files over the old ones, keeping your copies of those two if you changed them.
+
+To uninstall: if you used the installer, uninstall **Absolute Supreme** in Windows' *Installed apps*
+(it removes only what it added). With the zip, delete the files it added: `dinput.dll`, `ddraw.dll`,
+`dxwrapper.dll`, `dxwrapper.ini`, `Supreme.asi`, `Supreme.ini`, `srDD_Vulkan.dll` and
+`srVP_Modern.dll`.
 
 ## Playing without the CD
 
@@ -155,7 +160,7 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[General] SkipConfigDialog` | Skip the start-up settings window (Shift shows it) | `1` | `--config` shows it |
 | `[General] EngineLog` | The game engine's own debug log (`HMGEHLOG.TXT`) | `0` | `--engine-log` |
 | `[General] Profile` | Log where the game spends its time, every 10 s | `0` | `--profile` |
-| `[Display] Renderer` | `DirectX7`, `Vulkan` (from `optional`), `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
+| `[Display] Renderer` | `DirectX7`, `Vulkan`, `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
 | `[Display] Widescreen` | `auto`, `off`, `16:9`, `21:9`, ... or `pillarbox` | `auto` | |
 | `[Display] Overlays` | Race HUD: `keep` its shape or `stretch` it | `keep` | |
 | `[Display] Menus` | Menus: `stretch` (as the original) or `keep` | `stretch` | |
@@ -209,23 +214,23 @@ Supreme.exe --file Data/General/ingamecamera.txt:in_game_camera.min_height=1
 Supreme.exe --config                                    (show the start-up settings window)
 ```
 
-## Optional extras
+## Newer renderer and geometry code
 
-The zip's `optional` folder has two newer pieces. Both are off unless you copy them next to
-`Supreme.exe`:
+Two newer pieces come with it:
 
-- **`srDD_Vulkan.dll`**, a new Vulkan renderer. To try it, set `Renderer = Vulkan` in
-  `Supreme.ini`. While playing: **F9** shows the frame rate, **F12** takes a screenshot, **F8** changes
-  vsync. It is the faster choice on a Mac.
 - **`srVP_Modern.dll`**, a faster replacement for the game's 1999 geometry code. The game picks it up
-  by itself once it's in the folder. It makes a big difference on a Mac; on a Windows PC it's barely
-  noticeable.
+  by itself. It makes a big difference on a Mac; on a Windows PC it's barely noticeable. Delete it to
+  go back to the original.
+- **`srDD_Vulkan.dll`**, a new Vulkan renderer. It does nothing until you choose it: set
+  `Renderer = Vulkan` in `Supreme.ini` (or start with `--renderer Vulkan`). While playing: **F9**
+  shows the frame rate, **F12** takes a screenshot, **F8** changes vsync. It is the faster choice on
+  a Mac and on Linux.
 
 ## Mac and Linux
 
 The game runs under [CrossOver](https://www.codeweavers.com/crossover) on macOS (tested on Apple
 silicon) and should run under Wine or Proton on Linux (not tested yet). With the Vulkan renderer and
-`srVP_Modern.dll` from `optional`, races run at about 50–90 fps on an Apple-silicon Mac. Setup and known
+`srVP_Modern.dll`, races run at about 50–90 fps on an Apple-silicon Mac. Setup and known
 issues: [deploy/WINE.md](deploy/WINE.md).
 
 ## If something goes wrong

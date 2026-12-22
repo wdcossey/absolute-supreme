@@ -106,17 +106,32 @@ jobs:
           ctest --test-dir srvp/build -C Release -V
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Package (and check for redistributable dependencies)
+      - name: Inno Setup (for the installer)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Package and installer (and check for redistributable dependencies)
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.value }}
-        run: ./deploy/package.ps1 -Version $env:VERSION -OutDir build/package
+        run: ./deploy/package.ps1 -Version $env:VERSION -OutDir build/package -Installer
 
       - name: Upload package
         uses: actions/upload-artifact@v7
         with:
           name: absolute-supreme-${{ steps.version.outputs.value }}
           path: build/package/absolute-supreme-${{ steps.version.outputs.value }}/
+          if-no-files-found: error
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: absolute-supreme-${{ steps.version.outputs.value }}-setup
+          path: build/package/absolute-supreme-${{ steps.version.outputs.value }}-setup.exe
           if-no-files-found: error
 
   release:
@@ -134,8 +149,13 @@ jobs:
           name: ${{ env.NAME }}
           path: ${{ env.NAME }}
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.NAME }}-setup
+          path: .
+
       - name: Create release
         run: |
           (cd "$NAME" && zip -r "../$NAME.zip" .)
-          gh release create "$GITHUB_REF_NAME" "$NAME.zip" --repo "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME-setup.exe" --repo "$GITHUB_REPOSITORY" \
             --title "Absolute Supreme $GITHUB_REF_NAME" --generate-notes
