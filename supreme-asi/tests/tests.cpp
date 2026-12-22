@@ -522,6 +522,8 @@ TEST(benchmark_option_sets_play_and_replay) {
       supreme::parseArguments({"--play", "alpine/easy", "--benchmark", "Data/Levels/Village/Tracks/Easy/replays/x.dat"});
   CHECK_EQ(both.play.env, "alpine");
   CHECK(!supreme::parseArguments({"--replay", "0"}).warnings.empty());  // reserved for watching replays
+}
+
 // ---------------------------------------------------------------------------------------------
 // joystick::formatOffsets (#53): the c_dfDIJoystick offset each device object gets
 
