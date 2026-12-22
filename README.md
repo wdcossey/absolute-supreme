@@ -104,7 +104,7 @@ logos removed, labels added.</sub>
 | Jump: hold to charge, release to jump (and push a direction to rotate) | Ctrl | Square |
 | In the air: body position, to land well | Shift + arrows | Cross + stick |
 | In the air: tricks (grabs) | Alt + arrows | Cross + stick |
-| Camera zoom in / out | F1 / F2 | L1 / R1 (hold) |
+| Camera zoom in / out | F1 / F2 | L1 / R1 |
 | Screenshot (`.tga` in the game folder's `images`) | F4 | |
 | Restart the run | F5 | |
 | Replay speed | + / − | |

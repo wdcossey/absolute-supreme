@@ -5,7 +5,7 @@
      and "Dualshock 4 Layout 2.svg" by Tokyoship, Wikimedia Commons,
      https://commons.wikimedia.org/wiki/File:Dualshock_4_Layout_2.svg (CC BY 3.0).
      Changes: Inkscape metadata removed, PlayStation logo and SONY print covered, labels added. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 880" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="17">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 90 1200 790" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="17">
   <title>Gamepad controls for Supreme Snowboarding</title>
   <desc>Controller drawings by Tokyoship (Wikimedia Commons), CC BY 3.0; modified: logos removed, labels added.</desc>
   <rect width="1200" height="880" fill="#ffffff"/>
@@ -456,21 +456,20 @@
   <circle cx="599" cy="293" r="13" fill="#cccccc" stroke="#000000" stroke-width="1"/>
   <g stroke="#2b6cb0" stroke-width="2" fill="none">
             <path d="M 711 158 L 930 130"/>
-    <path d="M 788 170 L 930 190"/>
     <path d="M 830 215 L 930 250"/>
     <path d="M 788 262 L 930 320"/>
-    <path d="M 744 203 L 744 30 L 734 30"/>
+    <path d="M 726 229 L 745 300 L 930 410"/>
     <path d="M 405 215 L 270 215"/>
     <path d="M 490 300 L 270 400"/>
   </g>
   <g fill="#1a202c">
     <text x="938" y="136"><tspan font-weight="700">Options</tspan> pause · Esc</text>
-    <text x="938" y="196"><tspan font-weight="700">Triangle</tspan> not used</text>
     <text x="938" y="256"><tspan font-weight="700">Circle</tspan> menus: back</text>
     <text x="938" y="318"><tspan font-weight="700">Cross</tspan> in the air, with the stick:</text>
     <text x="938" y="340">body position and tricks</text>
     <text x="938" y="362">(Shift + Alt) · menus: select</text>
-    <text x="726" y="36" text-anchor="end"><tspan font-weight="700">Square</tspan> jump: hold to charge, release to jump · Ctrl</text>
+    <text x="938" y="416"><tspan font-weight="700">Square</tspan> jump: hold to charge,</text>
+    <text x="938" y="438">release to jump · Ctrl</text>
     <text x="262" y="221" text-anchor="end"><tspan font-weight="700">D-pad</tspan> menus</text>
     <text x="262" y="394" text-anchor="end"><tspan font-weight="700">Left stick</tspan> steer · menus</text>
     <text x="262" y="416" text-anchor="end">forward: tuck (faster)</text>
@@ -1536,14 +1535,10 @@
   <text x="600" y="812" text-anchor="middle" fill="#6b7280" font-style="italic">seen from the back</text>
   <g stroke="#2b6cb0" stroke-width="2" fill="none">
     <path d="M 352 652 L 270 640"/>
-    <path d="M 356 702 L 270 712"/>
     <path d="M 625 688 L 930 650"/>
-    <path d="M 625 740 L 930 730"/>
   </g>
   <g fill="#1a202c">
-    <text x="262" y="646" text-anchor="end"><tspan font-weight="700">R1</tspan> (hold) camera zoom out · F2</text>
-    <text x="262" y="718" text-anchor="end"><tspan font-weight="700">R2</tspan> not used</text>
-    <text x="938" y="656"><tspan font-weight="700">L1</tspan> (hold) camera zoom in · F1</text>
-    <text x="938" y="736"><tspan font-weight="700">L2</tspan> not used</text>
+    <text x="262" y="646" text-anchor="end"><tspan font-weight="700">R1</tspan> camera zoom out · F2</text>
+    <text x="938" y="656"><tspan font-weight="700">L1</tspan> camera zoom in · F1</text>
   </g>
 </svg>
