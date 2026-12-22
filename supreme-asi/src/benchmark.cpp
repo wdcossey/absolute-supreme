@@ -270,10 +270,13 @@ HINSTANCE WINAPI shellExecuteHook(HWND window, LPCSTR verb, LPCSTR file, LPCSTR 
   if (g_openViewer) return g_shellExecute(window, verb, file, parameters, directory, show);
   // The game does not exit after a benchmark: it stays in the race with "benchmark completed" on
   // screen, and the viewer coming to the front was the cue to close it. Without the viewer, end it
-  // here, the way closing the window does (the game has no quit path of its own to call; see
-  // vulkan_window). benchmark.txt is written and copied by now.
+  // here (the game has no quit path of its own to call). Not ExitProcess: that kills the other
+  // threads first and then runs every DLL's detach code, and one of the game's DLLs waits there
+  // for a thread that is already gone (under Wine the process hung for good after srDD had
+  // unloaded). benchmark.txt is written and copied by now, and the game saves its race data after
+  // a race, not at exit; only the drivers' end-of-run summaries are skipped.
   SLOG("benchmark: done; ending the game instead of opening benchmark.txt (Benchmark = exit)");
-  ExitProcess(0);
+  TerminateProcess(GetCurrentProcess(), 0);
 }
 
 }  // namespace
