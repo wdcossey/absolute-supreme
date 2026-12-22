@@ -25,6 +25,7 @@ add_library(Supreme SHARED
   src/config_merge.cpp
   src/stock_fixes.cpp
   src/instant_play.cpp
+  src/benchmark.cpp
   src/widescreen.cpp
   src/controller.cpp
   src/engine_log.cpp
@@ -57,6 +58,8 @@ if(SUPREME_BUILD_TESTS)
     src/config_merge.cpp
     src/stock_fixes.cpp
     src/cmdline.cpp
+    src/benchmark.cpp
+    src/iat.cpp
     src/log.cpp
   )
   target_include_directories(supreme_tests PRIVATE src)
