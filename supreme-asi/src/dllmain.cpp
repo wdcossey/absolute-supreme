@@ -14,6 +14,7 @@
 #include "engine_log.hpp"
 #include "file_redirect.hpp"
 #include "file_versions.hpp"
+#include "supreme_version.h"
 #include "game_config.hpp"
 #include "instant_play.hpp"
 #include "benchmark.hpp"
@@ -22,7 +23,6 @@
 #include "renderer.hpp"
 #include "replay.hpp"
 #include "stock_fixes.hpp"
-#include "supreme_version.h"
 #include "vulkan_window.hpp"
 #include "widescreen.hpp"
 
