@@ -102,7 +102,7 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 
 ## Trying it
 
-Copy `srDD_Vulkan.dll` next to `Supreme.exe` (the player zip has it in `optional\`), then either
+Copy `srDD_Vulkan.dll` next to `Supreme.exe` (the player zip and installer put it there), then either
 
 - start the game with `--renderer Vulkan` (one launch), or
 - set `Renderer = Vulkan` in the `[Display]` section of `Supreme.ini`.
