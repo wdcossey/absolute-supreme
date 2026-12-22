@@ -13,6 +13,7 @@
 #include "dinput_filter.hpp"
 #include "engine_log.hpp"
 #include "file_redirect.hpp"
+#include "file_versions.hpp"
 #include "game_config.hpp"
 #include "instant_play.hpp"
 #include "benchmark.hpp"
@@ -21,6 +22,7 @@
 #include "renderer.hpp"
 #include "replay.hpp"
 #include "stock_fixes.hpp"
+#include "supreme_version.h"
 #include "vulkan_window.hpp"
 #include "widescreen.hpp"
 
@@ -73,6 +75,7 @@ void onGameMain() {
     MessageBoxA(nullptr, text.c_str(), "Supreme Snowboarding - Supreme.asi", MB_OK | MB_ICONWARNING);
   }
   supreme::crash::install();
+  supreme::versions::logAll(directoryOf(exePath()));
   if (g_config.engineLog) {
     // The engine truncates HMGEHLOG.TXT at every start: keep the previous run's (a crash's) as .prev.
     MoveFileExW(L"HMGEHLOG.TXT", L"HMGEHLOG.prev.TXT", MOVEFILE_REPLACE_EXISTING);
@@ -108,7 +111,7 @@ void start() {
     return;
   }
 
-  SLOG("==== Supreme.asi %s loaded (pid %lu)", SUPREME_VERSION, GetCurrentProcessId());
+  SLOG("==== Supreme.asi %s loaded (pid %lu)", SUPREME_BUILD_VERSION, GetCurrentProcessId());
   checkTextureSets(dir);
   supreme::replay::settleLast(dir, g_options);  // before play::prepare: it may name the track
   supreme::play::prepare(dir, g_options);  // still in DllMain: before Supreme.exe's CRT reads the command line

@@ -38,6 +38,8 @@ cmake --build build --config Release      # post-build copies Supreme.asi into t
 - Line endings: LF everywhere, enforced by `.gitattributes` (`* text=auto eol=lf`, overrides `core.autocrlf`).
   The game's own files in `<GAME_DIR>` are CRLF: edit those byte-exact, never with `sed -i`.
 - `SUPREME_GAME_DIR` is optional; without it the build just produces `build/Release/Supreme.asi`.
+- Every binary of ours carries its version (`cmake/Version.cmake`: file properties and the first line of its log; local
+  builds `dev-<commit>[-dirty]`), and `Supreme.log` lists them all (`version:` lines). Read those first in a bug report.
 - Unit tests (`supreme-asi/tests/tests.cpp`, own tiny harness; `SUPREME_BUILD_TESTS`, on by default) build
   as `supreme_tests.exe`; run `ctest --test-dir build -C Release --output-on-failure`. CI runs them too.
 - The game must not be running when you build (the post-build copy fails on a locked `Supreme.asi`).

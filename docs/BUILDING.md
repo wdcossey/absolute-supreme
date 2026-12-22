@@ -72,4 +72,7 @@ version's section in [CHANGELOG.md](../CHANGELOG.md) (`deploy/release-notes.sh`)
 first. `v0.x` tags are marked as pre-releases; a tag with a suffix (`v0.1.0-rc1`) becomes a draft, for a dry run.
 
 The logs name the build in their first line (`==== Supreme.asi <tag or ci-commit> loaded`, and the same in
-`srDD_*.log` and `srVP_Modern.log`); local builds say `dev`.
+`srDD_*.log` and `srVP_Modern.log`), and so do the files' properties in Explorer (Details). Local builds say
+`dev-<commit>`, with `-dirty` if files were changed. `Supreme.log` also lists the version of every file of ours in
+the game folder (`version:` lines). This comes from `cmake/Version.cmake`; a new DLL needs a
+`supreme_version_resource` line.

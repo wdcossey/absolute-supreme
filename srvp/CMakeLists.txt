@@ -16,6 +16,9 @@ set(SRVP_VERSION "dev" CACHE STRING "Build label written to srVP_Modern.log (CI 
 option(SRVP_BUILD_TESTS "Build the comparison harness (srvp_harness.exe, run with ctest)" ON)
 set(SRVP_REFERENCE_DIR "" CACHE PATH "Folder with the original srVP_*.dll to compare against (the game folder); empty skips the comparison tests")
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/Version.cmake)
+supreme_version_setup("${SRVP_VERSION}")
+
 set(SRVP_WARNINGS /W4 /permissive- /utf-8)
 set(SRVP_DEFINES WIN32_LEAN_AND_MEAN NOMINMAX)
 
@@ -31,7 +34,7 @@ add_library(srVP_Modern SHARED
   src/srVP_Modern.def)
 target_include_directories(srVP_Modern PRIVATE include src tests)
 target_compile_definitions(srVP_Modern PRIVATE ${SRVP_DEFINES})
-set_source_files_properties(src/log.cpp PROPERTIES COMPILE_DEFINITIONS "SRVP_VERSION=\"${SRVP_VERSION}\"")
+supreme_version_resource(srVP_Modern srVP_Modern.dll "Absolute Supreme geometry pipeline (SSE2)")
 # SSE2 is MSVC's default for x86; spelled out because it is the point of this DLL.
 target_compile_options(srVP_Modern PRIVATE ${SRVP_WARNINGS} /arch:SSE2)
 

@@ -15,6 +15,7 @@
 
 #include "cmdline.hpp"
 #include "file_redirect.hpp"
+#include "file_versions.hpp"
 #include "replay.hpp"
 #include "joystick_format.hpp"
 #include "renderer.hpp"
@@ -712,6 +713,17 @@ TEST(joystick_offsets_sliders_and_overflow) {
   CHECK_EQ(hex(o[2]), hex(js::kUnmatched));
   CHECK_EQ(hex(o[3 + 31]), "0x4f");
   CHECK_EQ(hex(o[3 + 32]), hex(js::kUnmatched));
+}
+
+// A Windows DLL has a version resource, the test program has none, and a missing file gives nothing.
+TEST(versions_describe) {
+  wchar_t system[MAX_PATH] = {}, self[MAX_PATH] = {};
+  GetSystemDirectoryW(system, MAX_PATH);
+  GetModuleFileNameW(nullptr, self, MAX_PATH);
+  const std::string windows = supreme::versions::describe(std::wstring(system) + L"\\kernel32.dll");
+  CHECK(windows.find("Windows") != std::string::npos && windows.find("10.") != std::string::npos);
+  CHECK_EQ(supreme::versions::describe(self), "no version information");
+  CHECK_EQ(supreme::versions::describe(std::wstring(system) + L"\\no_such_file.dll"), "");
 }
 
 }  // namespace

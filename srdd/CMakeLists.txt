@@ -17,6 +17,9 @@ option(SRDD_BUILD_TESTS "Build the test harness (srdd_harness.exe, run with ctes
 option(SRDD_BACKEND_VULKAN "Build srDD_Vulkan.dll" ON)
 option(SRDD_BACKEND_D3D9 "Build srDD_D3D9.dll" ON)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/Version.cmake)
+supreme_version_setup("${SRDD_VERSION}")
+
 set(SRDD_WARNINGS /W4 /permissive- /utf-8)
 set(SRDD_DEFINES WIN32_LEAN_AND_MEAN NOMINMAX)
 
@@ -36,7 +39,7 @@ add_library(srdd_core STATIC
 target_include_directories(srdd_core PUBLIC include core)
 target_compile_definitions(srdd_core PUBLIC ${SRDD_DEFINES})
 target_compile_options(srdd_core PRIVATE ${SRDD_WARNINGS})
-set_source_files_properties(core/log.cpp PROPERTIES COMPILE_DEFINITIONS "SRDD_VERSION=\"${SRDD_VERSION}\"")
+supreme_version_header(srdd_core)
 target_link_libraries(srdd_core PUBLIC user32)
 
 # srdd_add_backend(<name> <sources...>): srDD_<name>.dll on the core. The .def keeps the export names
@@ -48,6 +51,7 @@ function(srdd_add_backend name)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/core/srDD.def.in ${def} @ONLY)
   add_library(srDD_${name} SHARED ${ARGN} ${def})
   target_link_libraries(srDD_${name} PRIVATE srdd_core)
+  supreme_version_resource(srDD_${name} srDD_${name}.dll "Absolute Supreme renderer: ${name}")
   target_compile_options(srDD_${name} PRIVATE ${SRDD_WARNINGS})
   set(SRDD_BACKENDS ${SRDD_BACKENDS} ${name} PARENT_SCOPE)
 endfunction()
