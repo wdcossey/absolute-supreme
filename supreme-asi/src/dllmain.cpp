@@ -15,6 +15,7 @@
 #include "file_redirect.hpp"
 #include "game_config.hpp"
 #include "instant_play.hpp"
+#include "replay.hpp"
 #include "log.hpp"
 #include "profiler.hpp"
 #include "renderer.hpp"
@@ -109,6 +110,7 @@ void start() {
   SLOG("==== Supreme.asi %s loaded (pid %lu)", SUPREME_VERSION, GetCurrentProcessId());
   checkTextureSets(dir);
   supreme::play::prepare(dir, g_options);  // still in DllMain: before Supreme.exe's CRT reads the command line
+  supreme::replay::prepare(dir, g_options);  // after play::prepare: the track is settled
   SLOG("Command line: %s", GetCommandLineA());
   for (const auto& line : options.applied) SLOG("  option: %s", line.c_str());
   for (const auto& line : options.warnings) SLOG("  WARNING: %s", line.c_str());
@@ -124,6 +126,7 @@ void start() {
   } else {
     SLOG("rivals fallback: off (RivalsFallback = 0)");
   }
+  supreme::replay::install(g_options);
   const bool pillarbox = _stricmp(g_config.widescreen.c_str(), "pillarbox") == 0;
   supreme::widescreen::install(
       {pillarbox ? 0.0 : widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus, pillarbox});

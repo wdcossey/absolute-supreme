@@ -28,6 +28,7 @@ struct LaunchOptions {
   std::map<RelativePath, FileOverride> files;
   std::map<std::string, std::string> ini;  // "section.key" (lower case) -> value, overrides Supreme.ini
   PlayOptions play;
+  std::string replay;  // --replay WHAT (see replay.hpp); empty: off
   bool showConfigDialog = false;
   bool help = false;
   std::vector<std::string> applied;   // human-readable list of what was set, for the log
