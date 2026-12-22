@@ -16,6 +16,7 @@
 #include "core/config.hpp"
 #include "core/strings.hpp"
 #include "core/vfs.hpp"
+#include "level/discovery.hpp"
 #include "model/hx.hpp"
 #include "model/material.hpp"
 #include "model/mesh.hpp"
@@ -419,4 +420,72 @@ TEST_CASE("model data: every Object_Classes mesh that exists loads [data]") {
   CHECK(m.boundsMax.y < 0.5f);  // the barn's base sits at y ~ 0, the rest above it (negative y)
   CHECK(classes.meshClasses("Train_Car").size() == 2);
   CHECK(classes.meshClasses("Valo_Tolppa_Big").size() == 3);
+}
+
+TEST_CASE("model data: every placed object type is drawn, a banner or editor-only [data]") {
+  REQUIRE_GAME_DIR();
+  GameFs gfs(test::gameDir());
+  ModelLoader loader = ModelLoader::forLevelObjects(gfs);
+  const TextureResolver textures(gfs);
+  std::map<std::string, DrawKind> kinds;  // lower-case type -> kind (first weather seen)
+  std::set<std::string> missing, editorOnly;
+  int banners = 0, bannerTextureFailures = 0, courses = 0;
+  std::map<int, int> bannerIds;
+  std::set<std::string> seenCourses;
+  for (const level::LevelRef& ref : level::findLevels(gfs)) {
+    const ObjectClasses classes = ObjectClasses::load(gfs, toLowerAscii(ref.weather));
+    auto text = gfs.readText(ref.objectDataPath());
+    if (!text) continue;
+    const config::Segment data = config::parse(*text);
+    const bool firstVisit = seenCourses.insert(toLowerAscii(ref.courseDir())).second;
+    courses += firstVisit;
+    const auto table = classes.animatedMeshTextures();
+    for (const config::Segment* s : data.segments()) {
+      if (equalsIgnoreCase(s->name, "Fence")) continue;
+      const DrawKind kind = drawKind(classes, s->name);
+      kinds.emplace(toLowerAscii(s->name), kind);
+      if (kind == DrawKind::Missing) missing.insert(s->name);
+      if (kind == DrawKind::EditorOnly) editorOnly.insert(toLowerAscii(s->name));
+      if (kind == DrawKind::Animated && firstVisit) {
+        ++banners;
+        const int id = s->integer("animated_mesh_texture_id", 0);
+        ++bannerIds[id];
+        auto it = table.find(id);
+        if (it == table.end() || !textures.resolve(it->second)) ++bannerTextureFailures;
+      }
+    }
+  }
+  std::printf("    %d courses, %zu types: %zu editor-only (", courses, kinds.size(), editorOnly.size());
+  for (const std::string& t : editorOnly) std::printf(" %s", t.c_str());
+  std::printf(" ), %d banners, ids:", banners);
+  for (const auto& [id, n] : bannerIds) std::printf(" %d x%d", id, n);
+  std::printf("\n");
+  for (const std::string& t : missing) std::printf("      missing: %s\n", t.c_str());
+  CHECK(missing.empty());
+  CHECK(bannerTextureFailures == 0);
+  CHECK(banners == 76);
+  CHECK(bannerIds[0] == 26);  // start
+  CHECK(bannerIds[1] == 25);  // checkpoint
+  CHECK(bannerIds[2] == 15);  // finish
+  for (const char* t : {"start_point", "finish_point", "check_point_1", "check_point_2", "camera"})
+    CHECK(editorOnly.count(t) == 1);
+  CHECK(kinds["plane_audience_01"] == DrawKind::Mesh);  // an X_2D_Mesh part
+  CHECK(loader.loadFlatObject(ObjectClasses::load(gfs, "day"), "Plane_Audience_01").size() == 1);
+
+  // Every banner type's morph data loads, with every frame of its sequence in the .hx.
+  const ObjectClasses classes = ObjectClasses::load(gfs, "day");
+  for (const char* type : {"Banner_Wide", "Banner_Flag", "Banner_Flap", "Banner_Slow"}) {
+    const auto parts = loader.loadAnimatedObject(classes, type);
+    REQUIRE(parts.size() == 1);
+    const AnimatedPart& part = parts[0];
+    CHECK(part.mesh.triangleCount() > 0);
+    const MorphSequence* seq = part.morph.sequence(part.meshClass.sequenceName);
+    REQUIRE(seq);
+    CHECK(seq->frames.size() >= 2);
+    for (std::size_t f = 0; f < seq->frames.size(); ++f) {
+      const auto frame = loader.loadAnimated(part.meshClass, static_cast<int>(f));
+      REQUIRE(frame);
+      CHECK(frame->mesh.vertexCount() == part.mesh.vertexCount());  // morph targets share the topology
+    }
+  }
 }

@@ -121,78 +121,38 @@ ObjectsView::ObjectsView(const GameFs& fs, const level::Level& level)
   // Group the placed objects by type so each mesh is uploaded once.
   std::map<std::string, std::vector<const level::PlacedObject*>> byType;
   for (const level::PlacedObject& o : level.objects.objects) byType[toLowerAscii(o.type)].push_back(&o);
+  const std::map<int, std::string> bannerTextures = classes.animatedMeshTextures();
 
   for (const auto& [lowerType, objects] : byType) {
-    std::vector<model::ObjectPart> parts = loader.loadObject(classes, objects.front()->type);
-    // Start positions, points, cameras and fence splines use the level editor's marker meshes
-    // (data/general/objects/editor_*), which a race never shows; the line overlays mark them.
-    const bool loadedAny = !parts.empty();
-    std::erase_if(parts, [](const model::ObjectPart& p) {
-      return toLowerAscii(p.meshClass.trimeshFile).find("/objects/editor_") != std::string::npos;
-    });
-    if (loadedAny && parts.empty()) {
+    const std::string& typeName = objects.front()->type;
+    const model::DrawKind kind = model::drawKind(classes, typeName);
+    if (kind == model::DrawKind::EditorOnly) {
+      // Start positions, cameras, fixplane points and the race's trigger points (Start_Point,
+      // Check_Point_N, Finish_Point) have no mesh a race shows; the line overlays mark them, and the
+      // banners over the gates are Banner_Wide objects.
       ++typesEditorOnly_;
       continue;
     }
-    if (parts.empty()) {
-      ++typesMissing_;
+    if (kind == model::DrawKind::Animated) {
+      // Banners: a morphing mesh with a texture per placed object (model/morph_mesh.hpp).
+      addAnimatedType(loader.loadAnimatedObject(classes, typeName), objects, bannerTextures);
       continue;
     }
+    std::vector<model::ObjectPart> parts;
+    if (kind == model::DrawKind::Mesh) {
+      parts = loader.loadObject(classes, typeName);
+      for (model::ObjectPart& p : loader.loadFlatObject(classes, typeName)) parts.push_back(std::move(p));
+    }
+    std::erase_if(parts, [](const model::ObjectPart& p) { return model::isEditorMesh(p.meshClass); });
     Type type;
     for (const model::ObjectPart& part : parts) {
-      const model::Mesh& mesh = part.model.mesh;
-      if (mesh.positions.empty()) continue;
-      std::vector<float> vertices;
-      vertices.reserve(mesh.positions.size() * 8);
-      for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
-        const auto& p = mesh.positions[i];
-        const auto n = i < mesh.normals.size() ? mesh.normals[i] : model::Vec3{0, -1, 0};
-        const auto uv = i < mesh.uvs.size() ? mesh.uvs[i] : model::Vec2{};
-        vertices.insert(vertices.end(), {p.x, p.y, p.z, n.x, n.y, n.z, uv.x, uv.y});
-      }
-      std::vector<std::uint32_t> indices;
-      Part gpuPart;
-      for (const model::MeshGroup& g : mesh.groups) {
-        if (g.indices.empty()) continue;
-        Group group;
-        group.first = static_cast<GLsizei>(indices.size());
-        group.count = static_cast<GLsizei>(g.indices.size());
-        indices.insert(indices.end(), g.indices.begin(), g.indices.end());
-        group.twoSided = part.meshClass.twoSided;
-        group.transparent = part.meshClass.transparent;
-        if (g.material >= 0 && static_cast<std::size_t>(g.material) < part.model.materials.size()) {
-          const model::MaterialDef& mat = part.model.materials.materials[static_cast<std::size_t>(g.material)];
-          group.texture = texture(mat.type == model::MaterialType::Additive ? mat.additiveTexture : mat.texture);
-          group.transparent = group.transparent || mat.type == model::MaterialType::Transparent;
-          group.additive = mat.type == model::MaterialType::Additive;
-          group.alphaTest = mat.alphaTest;
-        } else {
-          group.texture = white_;
-        }
-        // Textures with real alpha on opaque materials are cut-outs (tree branches, railings).
-        if (!group.transparent && !group.additive) group.alphaTest = true;
-        gpuPart.groups.push_back(group);
-      }
-      if (gpuPart.groups.empty()) continue;
-      GenVertexArrays(1, &gpuPart.vao);
-      GenBuffers(1, &gpuPart.vbo);
-      GenBuffers(1, &gpuPart.ibo);
-      BindVertexArray(gpuPart.vao);
-      BindBuffer(ARRAY_BUFFER, gpuPart.vbo);
-      BufferData(ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)), vertices.data(), STATIC_DRAW);
-      VertexAttribPointer(0, 3, FLOAT, FALSE_, 8 * sizeof(float), reinterpret_cast<const void*>(0));
-      EnableVertexAttribArray(0);
-      VertexAttribPointer(1, 3, FLOAT, FALSE_, 8 * sizeof(float), reinterpret_cast<const void*>(3 * sizeof(float)));
-      EnableVertexAttribArray(1);
-      VertexAttribPointer(2, 2, FLOAT, FALSE_, 8 * sizeof(float), reinterpret_cast<const void*>(6 * sizeof(float)));
-      EnableVertexAttribArray(2);
-      BindBuffer(ELEMENT_ARRAY_BUFFER, gpuPart.ibo);
-      BufferData(ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)), indices.data(), STATIC_DRAW);
-      BindVertexArray(0);
-      type.parts.push_back(std::move(gpuPart));
+      Part gpuPart = upload(part.model.mesh, part.model.materials, part.meshClass.twoSided,
+                            part.meshClass.transparent, 0);
+      if (!gpuPart.groups.empty()) type.parts.push_back(std::move(gpuPart));
     }
     if (type.parts.empty()) {
       ++typesMissing_;
+      missingTypes_.push_back(typeName);
       continue;
     }
     for (const level::PlacedObject* o : objects) type.instances.push_back(placement(*o));
@@ -200,6 +160,91 @@ ObjectsView::ObjectsView(const GameFs& fs, const level::Level& level)
     ++typesLoaded_;
     types_.push_back(std::move(type));
   }
+}
+
+void ObjectsView::addAnimatedType(const std::vector<model::AnimatedPart>& parts,
+                                  const std::vector<const level::PlacedObject*>& objects,
+                                  const std::map<int, std::string>& textures) {
+  // One drawable per texture id: each placed banner shows Animated_Mesh_Texture[animated_mesh_texture_id].
+  std::map<int, std::vector<const level::PlacedObject*>> byTexture;
+  for (const level::PlacedObject* o : objects)
+    byTexture[o->config ? o->config->integer("animated_mesh_texture_id", 0) : 0].push_back(o);
+  bool any = false;
+  for (const auto& [id, group] : byTexture) {
+    Type type;
+    for (const model::AnimatedPart& part : parts) {
+      // An id without a table entry: the game binds no texture [I: we keep the morph file's own].
+      GLuint tex = 0;
+      if (auto it = textures.find(id); it != textures.end()) tex = texture(it->second);
+      Part gpuPart = upload(part.mesh, part.morph.materials, true, false, tex);
+      if (!gpuPart.groups.empty()) type.parts.push_back(std::move(gpuPart));
+    }
+    if (type.parts.empty()) continue;
+    for (const level::PlacedObject* o : group) type.instances.push_back(placement(*o));
+    instances_ += static_cast<int>(group.size());
+    types_.push_back(std::move(type));
+    any = true;
+  }
+  if (any) {
+    ++typesLoaded_;
+  } else {
+    ++typesMissing_;
+    missingTypes_.push_back(objects.front()->type);
+  }
+}
+
+ObjectsView::Part ObjectsView::upload(const model::Mesh& mesh, const model::MaterialList& materials, bool twoSided,
+                                      bool transparent, GLuint textureOverride) {
+  Part gpuPart;
+  if (mesh.positions.empty()) return gpuPart;
+  std::vector<float> vertices;
+  vertices.reserve(mesh.positions.size() * 8);
+  for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
+    const auto& p = mesh.positions[i];
+    const auto n = i < mesh.normals.size() ? mesh.normals[i] : model::Vec3{0, -1, 0};
+    const auto uv = i < mesh.uvs.size() ? mesh.uvs[i] : model::Vec2{};
+    vertices.insert(vertices.end(), {p.x, p.y, p.z, n.x, n.y, n.z, uv.x, uv.y});
+  }
+  std::vector<std::uint32_t> indices;
+  for (const model::MeshGroup& g : mesh.groups) {
+    if (g.indices.empty()) continue;
+    Group group;
+    group.first = static_cast<GLsizei>(indices.size());
+    group.count = static_cast<GLsizei>(g.indices.size());
+    indices.insert(indices.end(), g.indices.begin(), g.indices.end());
+    group.twoSided = twoSided;
+    group.transparent = transparent;
+    if (g.material >= 0 && static_cast<std::size_t>(g.material) < materials.size()) {
+      const model::MaterialDef& mat = materials.materials[static_cast<std::size_t>(g.material)];
+      group.texture = texture(mat.type == model::MaterialType::Additive ? mat.additiveTexture : mat.texture);
+      group.transparent = group.transparent || mat.type == model::MaterialType::Transparent;
+      group.additive = mat.type == model::MaterialType::Additive;
+      group.alphaTest = mat.alphaTest;
+    } else {
+      group.texture = white_;
+    }
+    if (textureOverride != 0) group.texture = textureOverride;
+    // Textures with real alpha on opaque materials are cut-outs (tree branches, railings).
+    if (!group.transparent && !group.additive) group.alphaTest = true;
+    gpuPart.groups.push_back(group);
+  }
+  if (gpuPart.groups.empty()) return gpuPart;
+  GenVertexArrays(1, &gpuPart.vao);
+  GenBuffers(1, &gpuPart.vbo);
+  GenBuffers(1, &gpuPart.ibo);
+  BindVertexArray(gpuPart.vao);
+  BindBuffer(ARRAY_BUFFER, gpuPart.vbo);
+  BufferData(ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)), vertices.data(), STATIC_DRAW);
+  VertexAttribPointer(0, 3, FLOAT, FALSE_, 8 * sizeof(float), reinterpret_cast<const void*>(0));
+  EnableVertexAttribArray(0);
+  VertexAttribPointer(1, 3, FLOAT, FALSE_, 8 * sizeof(float), reinterpret_cast<const void*>(3 * sizeof(float)));
+  EnableVertexAttribArray(1);
+  VertexAttribPointer(2, 2, FLOAT, FALSE_, 8 * sizeof(float), reinterpret_cast<const void*>(6 * sizeof(float)));
+  EnableVertexAttribArray(2);
+  BindBuffer(ELEMENT_ARRAY_BUFFER, gpuPart.ibo);
+  BufferData(ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)), indices.data(), STATIC_DRAW);
+  BindVertexArray(0);
+  return gpuPart;
 }
 
 ObjectsView::~ObjectsView() {

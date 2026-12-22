@@ -8,6 +8,7 @@
 
 #include "core/vfs.hpp"
 #include "level/level.hpp"
+#include "model/objects.hpp"
 #include "render/gl.hpp"
 #include "render/math.hpp"
 #include "render/shader.hpp"
@@ -31,6 +32,8 @@ class ObjectsView {
   int typesMissing() const { return typesMissing_; }
   int typesEditorOnly() const { return typesEditorOnly_; }
   int instances() const { return instances_; }
+  // Types with placed objects that could not be drawn (no mesh, or files missing).
+  const std::vector<std::string>& missingTypes() const { return missingTypes_; }
 
  private:
   struct Group {
@@ -47,6 +50,12 @@ class ObjectsView {
     std::vector<render::Mat4> instances;  // game model matrix converted to the renderer frame
   };
   gl::GLuint texture(const std::string& configuredPath);
+  // Uploads a mesh; a non-zero textureOverride replaces every group's texture.
+  Part upload(const model::Mesh& mesh, const model::MaterialList& materials, bool twoSided, bool transparent,
+              gl::GLuint textureOverride);
+  void addAnimatedType(const std::vector<model::AnimatedPart>& parts,
+                       const std::vector<const level::PlacedObject*>& objects,
+                       const std::map<int, std::string>& textures);
 
   std::unique_ptr<struct TextureLoader> textures_;
   std::map<std::string, gl::GLuint> textureCache_;
@@ -54,6 +63,7 @@ class ObjectsView {
   std::vector<Type> types_;
   render::Program program_;
   int typesLoaded_ = 0, typesMissing_ = 0, typesEditorOnly_ = 0, instances_ = 0;
+  std::vector<std::string> missingTypes_;
 };
 
 }  // namespace supreme::viewer

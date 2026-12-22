@@ -7,6 +7,8 @@ add_library(supreme_model STATIC
   ${CMAKE_CURRENT_LIST_DIR}/math.hpp
   ${CMAKE_CURRENT_LIST_DIR}/mesh.cpp
   ${CMAKE_CURRENT_LIST_DIR}/mesh.hpp
+  ${CMAKE_CURRENT_LIST_DIR}/morph_mesh.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/morph_mesh.hpp
   ${CMAKE_CURRENT_LIST_DIR}/objects.cpp
   ${CMAKE_CURRENT_LIST_DIR}/objects.hpp
   ${CMAKE_CURRENT_LIST_DIR}/skin.cpp

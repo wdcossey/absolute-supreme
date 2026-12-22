@@ -638,3 +638,67 @@ TEST_CASE("model: loader builds a bound model from configs") {
   GameFs none(empty.root);
   CHECK(near(objectBaseMatrix(none) * Vec3{0, 0, 1}, {0, -1, 0}, 1e-6f));  // the game's default, π/2
 }
+
+TEST_CASE("model: morph data files and animated mesh classes") {
+  const config::Segment root = config::parse(R"(
+settings
+{
+  banner_wide
+  {
+    material_list { material { material_name = "testi.tga"; texture = "x/start.tga"; }; };
+    mesh { hx_name = "data/banner.hx"; default_mesh_name = "hexa02"; scale = {0.01,0.02,0.03}; };
+  };
+};
+sequence
+{
+  settings { name = "looping"; hx_name = "data/banner.hx"; };
+  frame { banner_wide { mesh_name = "hexa02"; }; general { weight = 1.0; }; };
+  frame { banner_wide { mesh_name = "hexa03"; }; general { weight = 3.0; }; };
+};
+)");
+  const auto data = MorphData::fromConfig(root, "Banner_Wide");
+  REQUIRE(data);
+  CHECK(data->hxFile == "data/banner.hx");
+  CHECK(data->defaultMeshName == "hexa02");
+  CHECK_NEAR(data->scale.y, 0.02, 1e-6);
+  REQUIRE(data->materials.size() == 1);
+  CHECK(data->materials.materials[0].texture == "x/start.tga");
+  const MorphSequence* seq = data->sequence("LOOPING");
+  REQUIRE(seq);
+  REQUIRE(seq->frames.size() == 2);
+  CHECK(seq->frames[1].meshName == "hexa03");
+  CHECK_NEAR(seq->frames[1].weight, 3.0, 1e-6);
+  CHECK(!MorphData::fromConfig(root, "banner_flag"));
+
+  ObjectClasses oc;
+  oc.add(config::parse(R"(
+Banner_Wide_Class { collision_sound_file = "a.au"; animated_texture_id = 2; };
+Banner_Wide_Animated_Mesh { morph_data_file = "m.txt"; object_name = "banner_wide"; sequence_name = "looping"; };
+Start_Point_Class { };
+Camera_Class { editor_trimesh_file = "data/general/objects/editor_camera/tricnf.txt"; };
+Marker_Class { trimesh_file = "data/general/objects/Editor_Cross/tricnf.txt"; };
+Rock_Class { trimesh_file = "data/levels/alpine/objects/rock_1/tricnf.txt"; };
+Crowd_Class { };
+Crowd_2D_Mesh { trimesh_file = "data/levels/village/objects/plane_audience_01/tricnf.txt"; transparent = 1; };
+Animated_Mesh_Texture { filename = "w_Start.jpg"; idx = 0; };
+Animated_Mesh_Texture { filename = "w_Finish.jpg"; idx = 2; };
+)"), false);
+  const auto animated = oc.animatedMeshClasses("banner_wide");
+  REQUIRE(animated.size() == 1);
+  CHECK(animated[0].objectName == "banner_wide");
+  CHECK_NEAR(animated[0].scale, 0.01, 1e-7);  // the game's defaults (0x100d4ca0)
+  CHECK_NEAR(animated[0].speed, 0.01, 1e-7);
+  CHECK(animated[0].texIdx == 0);
+  const auto textures = oc.animatedMeshTextures();
+  CHECK(textures.size() == 2);
+  CHECK(textures.at(2) == "w_Finish.jpg");
+  CHECK(drawKind(oc, "Banner_Wide") == DrawKind::Animated);
+  CHECK(drawKind(oc, "Start_Point") == DrawKind::EditorOnly);
+  CHECK(drawKind(oc, "Camera") == DrawKind::EditorOnly);
+  CHECK(drawKind(oc, "Marker") == DrawKind::EditorOnly);
+  CHECK(drawKind(oc, "Rock") == DrawKind::Mesh);
+  CHECK(drawKind(oc, "Crowd") == DrawKind::Mesh);
+  CHECK(oc.flatMeshClasses("crowd").size() == 1);
+  CHECK(oc.meshClasses("crowd").empty());
+  CHECK(drawKind(oc, "Unknown_Thing") == DrawKind::Missing);
+}

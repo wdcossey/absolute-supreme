@@ -94,7 +94,43 @@ std::vector<MeshClass> ObjectClasses::meshClasses(std::string_view type) const {
   return out;
 }
 
+std::vector<MeshClass> ObjectClasses::flatMeshClasses(std::string_view type) const {
+  std::vector<MeshClass> out;
+  for (const config::Segment* s : segments(std::string(type) + "_2D_Mesh"))
+    if (auto c = MeshClass::fromConfig(*s)) out.push_back(std::move(*c));
+  return out;
+}
+
+std::vector<AnimatedMeshClass> ObjectClasses::animatedMeshClasses(std::string_view type) const {
+  std::vector<AnimatedMeshClass> out;
+  for (const config::Segment* s : segments(std::string(type) + "_Animated_Mesh"))
+    if (auto c = AnimatedMeshClass::fromConfig(*s)) out.push_back(std::move(*c));
+  return out;
+}
+
+std::map<int, std::string> ObjectClasses::animatedMeshTextures() const {
+  std::map<int, std::string> out;
+  for (const config::Segment* s : segments("Animated_Mesh_Texture")) {
+    const std::string file = s->string("filename");
+    if (!file.empty()) out[s->integer("idx")] = file;
+  }
+  return out;
+}
+
 std::vector<const config::Segment*> ObjectClasses::allSegments() const { return order_; }
+
+bool isEditorMesh(const MeshClass& meshClass) {
+  return toLowerAscii(meshClass.trimeshFile).find("/objects/editor_") != std::string::npos;
+}
+
+DrawKind drawKind(const ObjectClasses& classes, std::string_view type) {
+  std::vector<MeshClass> parts = classes.meshClasses(type);
+  for (MeshClass& c : classes.flatMeshClasses(type)) parts.push_back(std::move(c));
+  if (std::any_of(parts.begin(), parts.end(), [](const MeshClass& c) { return !isEditorMesh(c); })) return DrawKind::Mesh;
+  if (!classes.animatedMeshClasses(type).empty()) return DrawKind::Animated;
+  if (!parts.empty() || classes.classOf(type)) return DrawKind::EditorOnly;
+  return DrawKind::Missing;
+}
 
 Mat3 objectBaseMatrix(const GameFs& fs) {
   constexpr double kDefaultX = std::numbers::pi * 0.5;
@@ -183,6 +219,66 @@ std::vector<ObjectPart> ModelLoader::loadObject(const ObjectClasses& classes, st
   for (MeshClass& c : classes.meshClasses(type)) {
     if (auto model = load(c.trimeshFile, c.materialFile, lod)) {
       parts.push_back({std::move(c), std::move(*model)});
+    } else {
+      if (!errors.empty()) errors += "; ";
+      errors += error_;
+    }
+  }
+  error_ = std::move(errors);
+  return parts;
+}
+
+std::vector<ObjectPart> ModelLoader::loadFlatObject(const ObjectClasses& classes, std::string_view type) {
+  std::vector<ObjectPart> parts;
+  std::string errors;
+  for (MeshClass& c : classes.flatMeshClasses(type)) {
+    if (auto model = load(c.trimeshFile, c.materialFile, 0)) {
+      parts.push_back({std::move(c), std::move(*model)});
+    } else {
+      if (!errors.empty()) errors += "; ";
+      errors += error_;
+    }
+  }
+  error_ = std::move(errors);
+  return parts;
+}
+
+std::optional<AnimatedPart> ModelLoader::loadAnimated(const AnimatedMeshClass& meshClass, int frame) {
+  AnimatedPart part;
+  part.meshClass = meshClass;
+  auto morph = MorphData::load(fs_, meshClass.morphDataFile, meshClass.objectName, &error_);
+  if (!morph) return std::nullopt;
+  part.morph = std::move(*morph);
+  std::string meshName = part.morph.defaultMeshName;
+  if (frame >= 0) {
+    const MorphSequence* seq = part.morph.sequence(meshClass.sequenceName);
+    if (!seq || static_cast<std::size_t>(frame) >= seq->frames.size()) {
+      error_ = meshClass.morphDataFile + ": no frame " + std::to_string(frame) + " in " + meshClass.sequenceName;
+      return std::nullopt;
+    }
+    meshName = seq->frames[static_cast<std::size_t>(frame)].meshName;
+  }
+  const HxFile* hx = hxFile(part.morph.hxFile);
+  if (!hx) return std::nullopt;
+  const HxMesh* mesh = hx->findMesh(meshName);
+  if (!mesh) {
+    error_ = meshClass.morphDataFile + ": mesh " + meshName + " is not in " + part.morph.hxFile;
+    return std::nullopt;
+  }
+  MeshOptions options;
+  options.scale = part.morph.scale;
+  options.base = base_;
+  part.mesh = buildMesh(*hx, *mesh, options);
+  part.binding = bindMaterials(part.mesh, part.morph.materials);
+  return part;
+}
+
+std::vector<AnimatedPart> ModelLoader::loadAnimatedObject(const ObjectClasses& classes, std::string_view type) {
+  std::vector<AnimatedPart> parts;
+  std::string errors;
+  for (const AnimatedMeshClass& c : classes.animatedMeshClasses(type)) {
+    if (auto part = loadAnimated(c)) {
+      parts.push_back(std::move(*part));
     } else {
       if (!errors.empty()) errors += "; ";
       errors += error_;

@@ -451,11 +451,18 @@ std::string Scene::summary() const {
                        : level_.shadow.status == level::ShadowMap::Status::WrongSize ? "shadow map wrong size (ignored)"
                                                                                      : "no shadow map";
   char buf[256];
-  std::snprintf(buf, sizeof buf, "%s | %dx%d grid x %.3g | %s | %d materials (%d textures missing) | %zu objects, %d types drawn, %d missing",
+  std::snprintf(buf, sizeof buf, "%s | %dx%d grid x %.3g | %s | %d materials (%d textures missing) | %zu objects, %d types drawn, %d editor-only, %d missing",
                 level_.ref.name().c_str(), t.width(), t.height(), static_cast<double>(t.pixelSize()), shadow, groundTextures_,
                 missingTextures_, level_.objects.objects.size(), objects_ ? objects_->typesLoaded() : 0,
-                objects_ ? objects_->typesMissing() : 0);
-  return buf;
+                objects_ ? objects_->typesEditorOnly() : 0, objects_ ? objects_->typesMissing() : 0);
+  std::string out = buf;
+  if (objects_ && !objects_->missingTypes().empty()) {
+    out += " (";
+    for (std::size_t i = 0; i < objects_->missingTypes().size(); ++i)
+      out += (i ? ", " : "") + objects_->missingTypes()[i];
+    out += ")";
+  }
+  return out;
 }
 
 }  // namespace supreme::viewer

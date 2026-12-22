@@ -29,6 +29,7 @@
 #include "model/hx.hpp"
 #include "model/material.hpp"
 #include "model/mesh.hpp"
+#include "model/morph_mesh.hpp"
 #include "model/trimesh.hpp"
 
 namespace supreme {
@@ -67,6 +68,14 @@ class ObjectClasses {
 
   // The mesh parts of object type X: X_Class (and its _2 part), then every X_Mesh segment.
   std::vector<MeshClass> meshClasses(std::string_view type) const;
+  // The flat parts of object type X: every X_2D_Mesh segment (the cardboard audiences). The game
+  // builds them like any trimesh (a "Basic mesh", Supreme_Game.dll 0x100d61b0 / 0x1000cf20); they are
+  // kept apart from meshClasses() because whether they collide was not traced.
+  std::vector<MeshClass> flatMeshClasses(std::string_view type) const;
+  // The animated (morphing) parts of object type X: every X_Animated_Mesh segment (morph_mesh.hpp).
+  std::vector<AnimatedMeshClass> animatedMeshClasses(std::string_view type) const;
+  // The Animated_Mesh_Texture table: filename by idx (a later entry with the same idx wins).
+  std::map<int, std::string> animatedMeshTextures() const;
   // Every segment of every loaded file (after overrides), for surveys.
   std::vector<const config::Segment*> allSegments() const;
 
@@ -74,6 +83,17 @@ class ObjectClasses {
   std::vector<std::unique_ptr<config::Segment>> files_;
   std::vector<const config::Segment*> order_;  // live segments in load order
 };
+
+// How a race shows a placed object type, from its class segments alone:
+//   Mesh       X_Class / X_Mesh / X_2D_Mesh parts with a trimesh_file outside data/general/objects/editor_*
+//   Animated   no such part, but X_Animated_Mesh parts (the banners; morph_mesh.hpp)
+//   EditorOnly an X_Class with nothing a race draws: the empty Start_Point_Class, Check_Point_N_Class
+//              and Finish_Point_Class (trigger points built in code, Supreme_Game.dll 0x100df990),
+//              Camera_Class (only editor_trimesh_file) and the editor-cross markers
+//   Missing    no X_Class at all
+enum class DrawKind { Mesh, Animated, EditorOnly, Missing };
+DrawKind drawKind(const ObjectClasses& classes, std::string_view type);
+bool isEditorMesh(const MeshClass& meshClass);
 
 // The base matrix of the level-object Resource_Handler, from Data/General/System_Classes.txt
 // (object_default_x/y/z_angle; defaults π/2, 0, 0 like the game).
@@ -90,6 +110,15 @@ struct Model {
 struct ObjectPart {
   MeshClass meshClass;
   Model model;
+};
+
+// One frame of an animated mesh part, ready to draw. The texture of a placed object comes from the
+// Animated_Mesh_Texture table (see morph_mesh.hpp), not from `materials`.
+struct AnimatedPart {
+  AnimatedMeshClass meshClass;
+  MorphData morph;
+  Mesh mesh;  // the default mesh (or the frame asked for), baked like a trimesh with the morph scale
+  BindStats binding;
 };
 
 // Loads trimesh configs, .hx files (cached) and material lists through a GameFs.
@@ -111,6 +140,14 @@ class ModelLoader {
   // Every mesh part of object type X that loads (LOD 0). Parts whose files are missing are skipped
   // and reported in lastError().
   std::vector<ObjectPart> loadObject(const ObjectClasses& classes, std::string_view type, int lod = 0);
+  // The same for the X_2D_Mesh parts.
+  std::vector<ObjectPart> loadFlatObject(const ObjectClasses& classes, std::string_view type);
+
+  // Loads an animated mesh part: `frame` < 0 is the morph data's default mesh, otherwise frame
+  // `frame` of the class's sequence. nullopt on failure (see lastError()).
+  std::optional<AnimatedPart> loadAnimated(const AnimatedMeshClass& meshClass, int frame = -1);
+  // Every animated part of object type X that loads.
+  std::vector<AnimatedPart> loadAnimatedObject(const ObjectClasses& classes, std::string_view type);
 
   const std::string& lastError() const noexcept { return error_; }
 
