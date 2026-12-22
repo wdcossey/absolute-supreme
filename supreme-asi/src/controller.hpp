@@ -17,6 +17,7 @@ struct Options {
   bool dpad = true;      // D-pad steers and leans like the stick
   bool menus = true;     // pad drives the menus: stick/D-pad = arrows, jump = Enter, trick = Esc
   bool race = false;     // EXPERIMENTAL: remap the pad in races (trick button, boost, D-pad, Options = pause)
+  bool gameWinmmPad = false;  // let the game's own winmm pad reader (HMG_Cetsup_Win32) see the pad; it breaks menu navigation
 };
 
 // Replaces Supreme.exe's joystick reader (Structure::Joystick_Input::Update) with a

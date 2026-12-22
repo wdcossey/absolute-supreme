@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "iat.hpp"
 #include "log.hpp"
 
 #pragma comment(lib, "winmm.lib")
@@ -196,7 +197,32 @@ struct KeyRepeat {
   }
 };
 
+// --- the game's second pad reader -------------------------------------------------------
+// Besides DirectInput (races), the game's Win32 input driver (HMG_Cetsup_Win32.dll,
+// Win32_Driver::Poll_Controllers) reads the pad through winmm joyGetPosEx every frame and sends an
+// axis event whenever an axis moves by more than 0.01 (0.5 % of its travel); it polls winmm ids 0
+// and 1 both. With it seeing the pad, the menus drop most of the arrow keys sent for the pad (owner
+// tested; which part of it does that is not traced: the axis events, or joyGetPosEx itself, slow
+// for a missing id and called here from two threads). [Controller] GameWinmmPad = 0 (default) tells
+// that reader the pad is unplugged. Races read the pad through DirectInput, and readPad() above calls winmm
+// directly, so neither is affected.
+MMRESULT WINAPI unpluggedJoyGetPosEx(UINT, LPJOYINFOEX) { return JOYERR_UNPLUGGED; }
+
+void hideWinmmPadFromGame() {
+  for (int attempt = 0; attempt < 200; ++attempt) {  // Supreme.exe imports it, so it is there almost at once
+    if (HMODULE win32Driver = GetModuleHandleA("HMG_Cetsup_Win32.dll")) {
+      const void* old = patchImport(win32Driver, "WINMM.dll", "joyGetPosEx", reinterpret_cast<void*>(&unpluggedJoyGetPosEx));
+      SLOG("controller: the game's winmm pad reader (HMG_Cetsup_Win32) %s",
+           old ? "sees no pad (GameWinmmPad = 0)" : "was not hooked: joyGetPosEx import not found");
+      return;
+    }
+    Sleep(50);
+  }
+  SLOG("controller: HMG_Cetsup_Win32.dll not loaded; GameWinmmPad = 0 not applied");
+}
+
 DWORD WINAPI menuThread(void*) {
+  if (!g_options.gameWinmmPad) hideWinmmPadFromGame();
   KeyRepeat up{VK_UP}, down{VK_DOWN}, left{VK_LEFT}, right{VK_RIGHT}, enter{VK_RETURN}, back{VK_ESCAPE},
       menu{VK_ESCAPE};
   KeyHold cameraF1{VK_F1}, cameraF2{VK_F2};
