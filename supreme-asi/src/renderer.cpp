@@ -18,6 +18,13 @@ constexpr const char* kRdConfig = "rd_config.txt";
 // The five shipped drivers, plus our own srDD_Vulkan.dll and srDD_D3D9.dll (srdd/, opt-in).
 constexpr const char* kDrivers[] = {"DirectX7", "DirectX6", "OpenGL", "Glide3x", "Software2", "Vulkan", "D3D9"};
 
+// Other names we accept for a driver. The game loads srDD_<api_name>.dll, so it must never see these.
+struct Alias {
+  const char* name;
+  const char* driver;
+};
+constexpr Alias kAliases[] = {{"DirectX9", "D3D9"}};
+
 // Device number (card_id) Display_Config.exe picks for the hardware T&L device with dxwrapper's
 // device list; for OpenGL, Vulkan and D3D9 the only device is 0. Other drivers keep whatever rd_config.txt says.
 const char* defaultCard(const std::string& driver) {
@@ -227,8 +234,10 @@ std::string prepareDriver(const std::wstring& gameDir, const Options& options,
   const std::string configured = unquote(readGameConfigValue(gameDir, kRdConfig, "api_name"));
   FileOverride& override = files[kRdConfig];
   std::string fromCommandLine;
-  for (const auto& [key, value] : override.keys) {
-    if (_stricmp(key.c_str(), "api_name") == 0) fromCommandLine = unquote(value);
+  for (auto& [key, value] : override.keys) {
+    if (_stricmp(key.c_str(), "api_name") != 0) continue;
+    fromCommandLine = unquote(value);
+    if (const std::string driver = canonicalName(fromCommandLine); !driver.empty()) value = "\"" + driver + "\"";
   }
   bool cardGiven = false;
   for (const auto& [key, value] : override.keys) cardGiven = cardGiven || _stricmp(key.c_str(), "card_id") == 0;
@@ -243,15 +252,19 @@ std::string prepareDriver(const std::wstring& gameDir, const Options& options,
   }
 
   if (_stricmp(options.renderer.c_str(), "config") == 0) {
+    const std::string driver = canonicalName(configured);
+    if (!driver.empty() && _stricmp(driver.c_str(), configured.c_str()) != 0) {
+      override.keys["api_name"] = "\"" + driver + "\"";  // rd_config.txt was edited by hand to an alias
+    }
     if (override.keys.empty() && !override.replaceWhole) files.erase(kRdConfig);
     SLOG("Renderer: %s (rd_config.txt, [Display] Renderer = config)", configured.c_str());
-    return canonicalName(configured);
+    return driver;
   }
 
   std::string pinned = canonicalName(options.renderer);
   if (pinned.empty()) {
     SLOG("WARNING: [Display] Renderer = %s is not a renderer (DirectX7, DirectX6, OpenGL, Glide3x, Software2, "
-         "Vulkan, D3D9 or config): using DirectX7",
+         "Vulkan, DirectX9 / D3D9 or config): using DirectX7",
          options.renderer.c_str());
     pinned = "DirectX7";
   }
@@ -277,6 +290,9 @@ bool isOurs(const std::string& driver) {
 std::string canonicalName(const std::string& name) {
   for (const char* driver : kDrivers) {
     if (_stricmp(name.c_str(), driver) == 0) return driver;
+  }
+  for (const Alias& alias : kAliases) {
+    if (_stricmp(name.c_str(), alias.name) == 0) return alias.driver;
   }
   return {};
 }

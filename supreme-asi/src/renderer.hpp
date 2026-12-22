@@ -8,6 +8,7 @@ namespace supreme::renderer {
 
 // The renderer drivers the game ships, and our own (sr.dll loads srDD_<name>.dll).
 // Returns the canonical spelling ("DirectX7", ...) or an empty string if `name` is not one of them.
+// "DirectX9" is accepted as another name for D3D9.
 std::string canonicalName(const std::string& name);
 
 // Our own drivers (srdd/): Vulkan and D3D9. Takes a canonical name.

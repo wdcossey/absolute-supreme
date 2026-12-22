@@ -30,7 +30,8 @@ WHAT'S IN HERE
                           F8 vsync, F9 overlay, F11 edges/wireframe, F12 screenshot). Off until you
                           choose it: Renderer = Vulkan in Supreme.ini, or --renderer Vulkan.
   srDD_D3D9.dll           the same renderer on Direct3D 9, with the same settings and keys, for
-                          graphics cards without Vulkan: Renderer = D3D9, or --renderer D3D9.
+                          graphics cards without Vulkan: Renderer = D3D9, or --renderer D3D9
+                          (DirectX9 works as the name too).
   srVP_Modern.dll         vertex pipeline in SSE2, replacing the game's 1999 x87 one (srVP_*.dll).
                           The game picks it up by itself, with any renderer; it helps most on
                           Apple silicon (Rosetta). srVP_Modern.log says what it did. Delete it to

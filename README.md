@@ -138,7 +138,7 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[General] EngineLog` | The game engine's own debug log (`HMGEHLOG.TXT`) | `0` | `--engine-log` |
 | `[General] Profile` | Log where the game spends its time, every 10 s | `0` | `--profile` |
 | `[General] Benchmark` | When a benchmark is done: `exit` the game, or open `benchmark.txt` in `notepad` (as the original) | `exit` | |
-| `[Display] Renderer` | `DirectX7`, `Vulkan` or `D3D9` (see `[Renderer]`), `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
+| `[Display] Renderer` | `DirectX7`, `Vulkan` or `D3D9` (also accepted as `DirectX9`; see `[Renderer]`), `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
 | `[Display] Widescreen` | `auto`, `off`, `16:9`, `21:9`, ... or `pillarbox` | `auto` | |
 | `[Display] Overlays` | Race HUD: `keep` its shape or `stretch` it | `keep` | |
 | `[Display] Menus` | Menus: `stretch` (as the original) or `keep` | `stretch` | |
