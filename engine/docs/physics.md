@@ -246,12 +246,13 @@ Each device object is updated once a tick and leaves the same fields for the con
 
 **Keyboard** (`Input_Keyboard`, vtable 0x46d80c, Update 0x40e1f0). The key table (pointer at 0x4889c4,
 +0x14, then +0x238) has seven keys; the menu labels (Main_Menu's `TEXT_ID_BUTTON_*` strings) and the
-default bindings:
+default bindings (set at 0x448560 as Cetsup key codes 0x24, 0x27, 0x2a, 0x3a, 0x3b, 0x38, 0x39;
+HMG_Cetsup_Win32's VK table maps 0x24 = VK_SHIFT, 0x27 = VK_CONTROL, 0x2a = VK_MENU, as the manual says):
 
 | Key | Label | Default | Effect |
 |---|---|---|---|
-| 0 | Sharpen / Boost | Ctrl | full steering instead of half; +0x06 (air control) |
-| 1 | Jump | Shift | +0x08 (charge while held); while held, steering target 0.3 x if key 0 is held, else 0 |
+| 0 | Sharpen / Boost | Shift | full steering instead of half; +0x06 (air control) |
+| 1 | Jump | Ctrl | +0x08 (charge while held); while held, steering target 0.3 x if key 0 is held, else 0 |
 | 2 | Trick | Alt | +0x07 |
 | 3 / 4 | Left / Right | arrows | x = -1 / +1 |
 | 5 | Crouch / Jump forward | Up | y = +1 |

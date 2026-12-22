@@ -48,8 +48,8 @@ screenshots mid-trick); `--no-ik` starts with the leg IK off.
 or Guide; `--rider` overrides) with a chase camera; `--replay-time` jumps into it (for screenshots), e.g.
 `--level alpine/tracks/easy --replay 0 --replay-time 30 --screenshot out.png`.
 `--ride` puts the rider on the physics at the course start (100 Hz, the game's default keys): Left /
-Right steer, Up crouches (and pushes off when slow), Down slows down, Shift jumps (hold to charge; arrows
-while charging pick a spin or flip), Ctrl sharpens the turn and gives air control, Alt is the trick key,
+Right steer, Up crouches (and pushes off when slow), Down slows down, Ctrl jumps (hold to charge; arrows
+while charging pick a spin or flip), Shift sharpens the turn and gives air control, Alt is the trick key,
 Backspace restarts; the camera chases. No object collisions yet: the rider rides through objects.
 `--ride-input` scripts the keys (`name[=value]@time[+duration]`, names steer, jump, trick, sharpen,
 forward, back; e.g. `"forward@0.2+1.5,steer=-1@3,jump=1@4+0.5"`) and `--ride-time` simulates that many

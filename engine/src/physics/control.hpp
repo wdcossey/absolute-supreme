@@ -15,10 +15,11 @@
 namespace supreme::physics {
 
 // The game's seven configurable keys, in the order of its key table (labels from the menu strings).
-// Default bindings: Ctrl, Shift, Alt and the arrow keys.
+// Default bindings (Supreme.exe 0x448560, Cetsup key codes 0x24 0x27 0x2a 0x3a 0x3b 0x38 0x39): Shift,
+// Ctrl, Alt and the arrow keys, as in the manual.
 struct Keys {
-  bool sharpen = false;   // key 0 "Sharpen / Boost" [Ctrl]: full steering, air control
-  bool jump = false;      // key 1 "Jump" [Shift]: hold to charge, release to jump
+  bool sharpen = false;   // key 0 "Sharpen / Boost" [Shift]: full steering, air control
+  bool jump = false;      // key 1 "Jump" [Ctrl]: hold to charge, release to jump
   bool trick = false;     // key 2 "Trick" [Alt]
   bool left = false;      // key 3 [Left]
   bool right = false;     // key 4 [Right]

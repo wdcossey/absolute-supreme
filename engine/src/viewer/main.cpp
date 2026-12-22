@@ -16,8 +16,8 @@
 // (on the rider the game uses for it, Vincent or Guide, unless --rider is given) with a chase camera;
 // --replay-time jumps to that many seconds into it (for screenshots).
 // --ride puts the rider on the physics at the course start: arrows steer (Left / Right) and crouch /
-// push (Up) or slow down (Down), Shift jumps (hold to charge; arrows while charging pick a spin or
-// flip), Ctrl sharpens the turn and gives air control, Alt is the trick key, Backspace restarts.
+// push (Up) or slow down (Down), Ctrl jumps (hold to charge; arrows while charging pick a spin or
+// flip), Shift sharpens the turn and gives air control, Alt is the trick key, Backspace restarts.
 // --ride-input scripts the keys instead (physics::InputScript, e.g. "forward@0.2+1,steer=-1@2,jump@5")
 // and --ride-time simulates that many seconds before the first frame (for screenshots).
 //
@@ -322,8 +322,8 @@ int main(int argc, char** argv) {
     if (script) return script->at(seconds);
     const bool* k = SDL_GetKeyboardState(nullptr);
     physics::Keys keys;
-    keys.sharpen = k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL];
-    keys.jump = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+    keys.sharpen = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+    keys.jump = k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL];
     keys.trick = k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT];
     keys.left = k[SDL_SCANCODE_LEFT];
     keys.right = k[SDL_SCANCODE_RIGHT];
