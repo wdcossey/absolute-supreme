@@ -22,7 +22,8 @@ constexpr uintptr_t kUpdate = 0x40e9c0;
 constexpr unsigned char kUpdatePrologue[] = {0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x8B, 0x46, 0x1C};
 
 // Joystick_Input fields (shared with the keyboard reader, Input_Keyboard):
-//   +0x04/+0x05 lean forward (crouch)   +0x06 jump   +0x07 trick   +0x08 sharpen/boost
+//   +0x04/+0x05 tuck   +0x06 Shift (sharper turns; body position in the air)   +0x07 Alt (trick)
+//   +0x08 Ctrl (jump: charges while held, jumps on release)
 //   +0x0c steering   +0x1c -> device table   +0x28/+0x2c stick x/y (scaled, clamped)
 // Device table: +0x08 X axis, +0x0c Y axis, +0x10.. ten button slots (DirectInput order).
 // Axis::Pos() is vtable +0x1c (float, -1..1, Y up = +), Button::Down() is vtable +0x14.
@@ -102,7 +103,7 @@ void __fastcall updateHook(void* self) {
   char* fields = static_cast<char*>(self);
   auto* table = *reinterpret_cast<DeviceTable**>(fields + 0x1c);
 
-  // The original reads slot 1 as sharpen/boost and slot 2 as jump-and-trick; point those
+  // The original reads slot 1 as Ctrl (jump) and slot 2 as Shift and Alt together; point those
   // slots at the configured buttons for the duration of the call.
   void* const saved0 = table->buttons[0];
   void* const saved1 = table->buttons[1];
@@ -119,10 +120,10 @@ void __fastcall updateHook(void* self) {
   table->buttons[0] = saved0;
   table->buttons[1] = saved1;
 
-  // The original copies the jump button into Trick; optionally keep that, and add a trick-only button.
-  const bool jumpDown = fields[0x06] != 0;
+  // The original copies button 2 (Shift) into Alt (trick); optionally keep that, and add a trick-only button.
+  const bool shiftDown = fields[0x06] != 0;
   const bool trickDown = isDown(slot(*table, g_options.trick));
-  fields[0x07] = (trickDown || (g_options.jumpTricks && jumpDown)) ? 1 : 0;
+  fields[0x07] = (trickDown || (g_options.jumpTricks && shiftDown)) ? 1 : 0;
 
 
   if (!g_options.dpad) return;
@@ -138,7 +139,7 @@ void __fastcall updateHook(void* self) {
   *reinterpret_cast<float*>(fields + 0x28) = clamp1(x * 1.25f);
   *reinterpret_cast<float*>(fields + 0x2c) = clamp1(y * 1.25f);
   float steer;
-  if (fields[0x08]) {  // sharpen held: only the last 20% of the stick turns
+  if (fields[0x08]) {  // jump charging (Ctrl): only the last 20% of the stick turns
     const float sign = x > 0.0f ? 1.0f : -1.0f;
     const float over = std::fabs(x) - 0.8f;
     steer = over < 0.0f ? 0.0f : over * 1.1f * sign;

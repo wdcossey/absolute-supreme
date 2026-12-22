@@ -7,10 +7,13 @@ namespace supreme::controller {
 // 10 = Options). 0 = unused.
 struct Options {
   bool enabled = true;
-  int jump = 2;          // Jump / break trick (keyboard Shift)
-  int trick = 3;         // Trick on its own (keyboard Alt)
-  bool jumpTricks = true; // the jump button also tricks, as on the original pad
-  int boost = 1;         // Sharpen / boost (keyboard Ctrl)
+  // The names follow the ini keys, which predate knowing what the game does with each button
+  // (#66): `jump` is the game's button 2 (keyboard Shift: sharper turns, body position in the
+  // air) and `boost` its button 1 (keyboard Ctrl: jump). There is no boost in the game.
+  int jump = 2;          // menus: Enter. Race remap: the game's button 2 (Shift; also Alt with jumpTricks)
+  int trick = 3;         // menus: Esc. Race remap: Alt (trick) on its own
+  bool jumpTricks = true; // race remap: `jump` also sends Alt, as the original pad does
+  int boost = 1;         // race remap: the game's button 1 (Ctrl: hold to charge a jump, release to jump)
   int menu = 10;         // Pause / back (Esc)
   int cameraF1 = 5;      // race camera keys, sent only while racing: F1 zooms in (L1), F2 out (R1); 0 = off
   int cameraF2 = 6;

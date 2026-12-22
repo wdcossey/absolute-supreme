@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="17">
+  <title>Gamepad controls for Supreme Snowboarding</title>
+  <rect width="1200" height="560" fill="#ffffff"/>
+  <g transform="translate(160,40)">
+    <!-- shoulders -->
+    <rect x="175" y="105" width="110" height="32" rx="14" fill="#5b6270"/>
+    <rect x="555" y="105" width="110" height="32" rx="14" fill="#5b6270"/>
+    <text x="230" y="127" text-anchor="middle" fill="#fff" font-weight="600">L1</text>
+    <text x="610" y="127" text-anchor="middle" fill="#fff" font-weight="600">R1</text>
+    <!-- body -->
+    <path d="M 260 140 Q 420 118 580 140 Q 660 150 690 230 Q 735 380 705 440 Q 675 480 635 450 Q 590 405 555 370 L 285 370 Q 250 405 205 450 Q 165 480 135 440 Q 105 380 150 230 Q 180 150 260 140 Z" fill="#e9ebef" stroke="#5b6270" stroke-width="3"/>
+    <!-- touchpad, create, options -->
+    <rect x="355" y="150" width="130" height="70" rx="10" fill="#d6d9df" stroke="#9aa0ab" stroke-width="2"/>
+    <rect x="318" y="160" width="12" height="26" rx="6" fill="#9aa0ab"/>
+    <rect x="510" y="160" width="12" height="26" rx="6" fill="#5b6270"/>
+    <!-- d-pad -->
+    <g fill="#5b6270">
+      <rect x="225" y="205" width="30" height="90" rx="5"/>
+      <rect x="195" y="235" width="90" height="30" rx="5"/>
+    </g>
+    <!-- face buttons -->
+    <g stroke-width="3.5" fill="none">
+      <circle cx="610" cy="200" r="20" fill="#5b6270" stroke="none"/>
+      <path d="M 610 189 L 620 207 L 600 207 Z" stroke="#9fe0c6"/>
+      <circle cx="570" cy="240" r="20" fill="#5b6270" stroke="none"/>
+      <rect x="561" y="231" width="18" height="18" stroke="#f2b3d9"/>
+      <circle cx="650" cy="240" r="20" fill="#5b6270" stroke="none"/>
+      <circle cx="650" cy="240" r="9" stroke="#ff9a9a"/>
+      <circle cx="610" cy="280" r="20" fill="#5b6270" stroke="none"/>
+      <path d="M 602 272 L 618 288 M 618 272 L 602 288" stroke="#a9c4ff"/>
+    </g>
+    <!-- sticks -->
+    <circle cx="330" cy="320" r="36" fill="#5b6270"/>
+    <circle cx="330" cy="320" r="24" fill="#7a8190"/>
+    <circle cx="510" cy="320" r="36" fill="#9aa0ab"/>
+    <circle cx="510" cy="320" r="24" fill="#b4b9c2"/>
+  </g>
+  <!-- callouts -->
+  <g stroke="#2b6cb0" stroke-width="2" fill="none">
+    <path d="M 365 158 L 330 80 L 265 80"/>
+    <path d="M 795 158 L 830 80 L 900 80"/>
+    <path d="M 676 213 L 900 150"/>
+    <path d="M 790 240 L 900 210"/>
+    <path d="M 830 280 L 900 280"/>
+    <path d="M 790 320 L 900 350"/>
+    <path d="M 726 262 L 702 32 L 690 32"/>
+    <path d="M 370 280 L 265 280"/>
+    <path d="M 470 380 L 265 430"/>
+  </g>
+  <g fill="#1a202c">
+    <text x="255" y="74" text-anchor="end"><tspan font-weight="700">L1</tspan> (hold) camera zoom in · F1</text>
+    <text x="910" y="74"><tspan font-weight="700">R1</tspan> (hold) camera zoom out · F2</text>
+    <text x="910" y="148"><tspan font-weight="700">Options</tspan> pause · Esc</text>
+    <text x="910" y="208"><tspan font-weight="700">Triangle</tspan> not used</text>
+    <text x="910" y="278"><tspan font-weight="700">Circle</tspan> menus: back</text>
+    <text x="910" y="350"><tspan font-weight="700">Cross</tspan> in the air, with the stick:</text>
+    <text x="910" y="372">body position and tricks · Shift + Alt</text>
+    <text x="910" y="394">menus: select</text>
+    <text x="682" y="38" text-anchor="end"><tspan font-weight="700">Square</tspan> jump: hold to charge, release to jump · Ctrl</text>
+    <text x="255" y="274" text-anchor="end"><tspan font-weight="700">D-pad</tspan> menus</text>
+    <text x="255" y="424" text-anchor="end"><tspan font-weight="700">Left stick</tspan> steer · menus</text>
+    <text x="255" y="446" text-anchor="end">forward: tuck (faster)</text>
+    <text x="255" y="468" text-anchor="end">back: sharper turns</text>
+  </g>
+</svg>
