@@ -231,7 +231,8 @@ Two newer pieces come with it:
 The game runs under [CrossOver](https://www.codeweavers.com/crossover) on macOS (tested on Apple
 silicon) and should run under Wine or Proton on Linux (not tested yet). With the Vulkan renderer and
 `srVP_Modern.dll`, races run at about 50–90 fps on an Apple-silicon Mac. Setup and known
-issues: [deploy/WINE.md](deploy/WINE.md).
+issues: [deploy/WINE.md](deploy/WINE.md). Use the **zip** there: copy its files into the game folder
+inside the bottle or prefix (the installer is for Windows).
 
 ## If something goes wrong
 
