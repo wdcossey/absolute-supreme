@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "core/strings.hpp"
+#include "model/objects.hpp"
 
 namespace supreme::viewer {
 
@@ -50,6 +51,12 @@ RideSession::RideSession(const GameFs& fs, const level::Level& level, RiderView&
   collision_ = physics::buildCollisionWorld(fs, level, &report);
   std::printf("ride: %s\n", report.c_str());
   rider_->setCollisionWorld(&collision_);
+  // Safety splines: the margin is Safety_Spline_Class's scale halved (0x10054630).
+  const model::ObjectClasses classes = model::ObjectClasses::load(fs, toLowerAscii(level.ref.weather));
+  const config::Segment* safetyClass = classes.segment("Safety_Spline_Class");
+  safety_ = physics::SafetySplines(level.objects.fences,
+                                   safetyClass ? static_cast<float>(safetyClass->number("scale")) * 0.5f : 0.0f);
+  recovery_ = physics::RecoveryTracker(&safety_);
   if (settings.halfpipe) {
     std::vector<physics::Vec3> points;
     for (std::size_t i : level.objects.ofType("Fixplane_Point")) {
@@ -85,6 +92,7 @@ void RideSession::restart() {
   if (!objs.playerStarts.empty()) start = objs.objects[objs.playerStarts.front()].position;
   else if (objs.startPoint) start = objs.objects[*objs.startPoint].position;
   ticks_ = 0;
+  recovery_.reset();
   lastHit_.clear();
   lastHitTick_ = -1;
   putOnFeet(start.x, start.z, {0.0f, 0.0f, 1.0f});
@@ -106,11 +114,22 @@ void RideSession::tick(const physics::Keys& keys) {
     std::printf("ride %.2f s: %s\n", seconds(), hit);
   }
   const physics::RigidBody& body = rider_->body();
+  recovery_.update(body.position());
   if (controller_.fallOver()) {
-    // Back on the feet where the fall ended, facing the way the board points (flattened).
-    const physics::Vec3 x = body.position();
-    const physics::Mat3& r = body.rotation();
-    putOnFeet(x.x, x.z, {r.m[2], 0.0f, r.m[8]});
+    // The game's reset after a fall (FUN_10085170): on the nearest safety-spline point found last,
+    // facing along the spline (down the course); with none, where the rider is, facing the way the
+    // body points. (A switch stance would negate the direction; the ride has none.)
+    if (const auto p = recovery_.point()) {
+      const physics::Vec3 x = body.position();
+      std::printf("ride %.2f s: fall over at x %.1f z %.1f, back on the course at x %.1f z %.1f facing (%.2f, %.2f)\n",
+                  seconds(), static_cast<double>(x.x), static_cast<double>(x.z), static_cast<double>(p->position.x),
+                  static_cast<double>(p->position.z), static_cast<double>(p->direction.x), static_cast<double>(p->direction.z));
+      putOnFeet(p->position.x, p->position.z, p->direction);
+    } else {
+      const physics::Vec3 x = body.position();
+      const physics::Mat3& r = body.rotation();
+      putOnFeet(x.x, x.z, {r.m[2], 0.0f, r.m[8]});
+    }
     return;
   }
 

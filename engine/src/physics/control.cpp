@@ -23,6 +23,7 @@ constexpr float kTakeOffTimeout = 0.5f;   // take-off / hop back to riding if st
 constexpr float kStartPushTime = 0.5f;    // the start push impulse comes after this long [C]
 constexpr float kLandingTime = 0.25f;     // landing back to riding [I]
 constexpr float kTrickThreshold = 0.05f;  // FUN_10096ca0 [C]
+constexpr float kFallTimerStart = 0.0001f;  // 0x10163a44 [C]
 
 }  // namespace
 
@@ -65,11 +66,13 @@ void Controller::reset() {
   steer_ = spin_ = flip_ = charge_ = power_ = pushTime_ = 0.0f;
   trick_ = 0;
   squat_ = fallOver_ = pushed_ = jumpHeld_ = false;
+  fallTimer_ = 0.0f;
 }
 
 void Controller::enter(int state) {
   state_ = state;
   stateTime_ = 0.0f;
+  fallTimer_ = 0.0f;
 }
 
 RiderInput Controller::update(const DeviceState& d, bool airborne, float speed, const RiderPhysics::Events& events) {
@@ -156,7 +159,12 @@ RiderInput Controller::update(const DeviceState& d, bool airborne, float speed, 
     case kFallen:
       spin_ = flip_ = 0.0f;
       trick_ = 0;
-      if (!airborne && stateTime_ >= generic_.fall_wait_time && speed < generic_.fall_end_speed) fallOver_ = true;
+      // The fall timer (+0x44, FUN_10095f40) starts the first tick the rider is slower than
+      // fall_end_speed (a nudge of 0.0001 off zero) and then runs on every tick whatever the speed; past
+      // fall_wait_time the player is reset (FUN_10085170, see recovery.hpp).
+      if (fallTimer_ != 0.0f) fallTimer_ += dt;
+      if (speed < generic_.fall_end_speed) fallTimer_ += kFallTimerStart;
+      if (fallTimer_ > generic_.fall_wait_time) fallOver_ = true;
       break;
     default:
       enter(kRiding);

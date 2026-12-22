@@ -6,6 +6,8 @@ add_library(supreme_physics STATIC
   ${CMAKE_CURRENT_LIST_DIR}/collision.hpp
   ${CMAKE_CURRENT_LIST_DIR}/control.cpp
   ${CMAKE_CURRENT_LIST_DIR}/control.hpp
+  ${CMAKE_CURRENT_LIST_DIR}/recovery.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/recovery.hpp
   ${CMAKE_CURRENT_LIST_DIR}/rider.cpp
   ${CMAKE_CURRENT_LIST_DIR}/rider.hpp
   ${CMAKE_CURRENT_LIST_DIR}/tuning.cpp
@@ -21,5 +23,7 @@ list(APPEND SUPREME_TEST_SOURCES
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_control.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_physics.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_physics_data.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_recovery.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_recovery_data.cpp
 )
 list(APPEND SUPREME_TEST_LIBS supreme_physics)

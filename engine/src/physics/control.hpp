@@ -82,8 +82,9 @@ class Controller {
   int trick() const noexcept { return trick_; }     // request +0x6c, 0 = none
   bool crouched() const noexcept { return squat_; }
   bool fallen() const noexcept { return state_ == kFallen; }
-  // A fall has run its course (fall_wait_time on the ground, slower than fall_end_speed): the caller
-  // puts the rider back on its feet (resetOnGround) and calls reset().
+  // A fall has run its course (fall_wait_time after the rider first went slower than fall_end_speed):
+  // the caller puts the rider back on its feet (resetOnGround) at the recovery point
+  // (physics/recovery.hpp) and calls reset().
   bool fallOver() const noexcept { return fallOver_; }
 
  private:
@@ -100,6 +101,7 @@ class Controller {
   int trick_ = 0;
   bool squat_ = false;
   bool fallOver_ = false;
+  float fallTimer_ = 0.0f;  // +0x44
   bool pushed_ = false;     // the start push impulse was given
   bool jumpHeld_ = false;   // the jump button was down last tick
 };

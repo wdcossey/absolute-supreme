@@ -128,7 +128,21 @@ TEST_CASE("control: falls and the start push") {
   CHECK(in.fallen);
   for (int i = 0; i < 300 && !r.c.fallOver(); ++i) r.tick(d, false, 0.1f);
   CHECK(r.c.fallOver());
-  CHECK(r.c.stateTime() >= r.g.fall_wait_time);
+  CHECK(r.c.stateTime() >= r.g.fall_wait_time - 0.02f);
+
+  // The fall timer starts only once the rider is slower than fall_end_speed, then runs on.
+  Run slide;
+  slide.c.update(d, false, 20.0f, hit);
+  for (int i = 0; i < 400; ++i) slide.tick(d, false, slide.g.fall_end_speed + 5.0f);
+  CHECK(slide.c.fallen() && !slide.c.fallOver());
+  slide.tick(d, false, 0.0f);  // slow once
+  int ticks = 0;
+  while (!slide.c.fallOver() && ticks < 1000) {
+    slide.tick(d, false, slide.g.fall_end_speed + 5.0f);
+    ++ticks;
+  }
+  CHECK(slide.c.fallOver());
+  CHECK(std::abs(ticks - static_cast<int>(slide.g.fall_wait_time / kTickSeconds)) <= 1);
 
   Run hard;
   RiderPhysics::Events landing;

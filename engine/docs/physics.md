@@ -387,9 +387,40 @@ It fills the request object the physics reads:
 
 `physics::KeyboardDevice`, `physics::joystickDevice` and `physics::Controller` implement this. Not
 decoded, so simplified [I]: the landing state's exit (0.25 s), state 7 for leaving the snow without a
-jump, the stumble, the end of a fall (back on the feet after fall_wait_time once slower than
-fall_end_speed; the game's own recovery is not traced), the trick ids picked by the trick key, and the
-switch stance.
+jump, the stumble, the trick ids picked by the trick key, and the switch stance.
+
+## Falls and the recovery [C]
+
+**The end of a fall** (FUN_10095f40, states 2 and 11, once the animation has reached the fall state): a
+timer (+0x44, zeroed at every state change) is nudged off zero (+0.0001, 0x10163a44) on the first tick
+the speed (+0x394) is below fall_end_speed (8 m/s shipped) and from then on grows by 0.01 a tick
+whatever the speed; past fall_wait_time (2.5 s) the player is reset (FUN_10085170). So a fall lasts
+about 2.5 s after the rider has slowed down, sliding on or not.
+
+**Where the rider comes back** (FUN_10085170): at the point a "Nearest_Spline" tracker (player +0x1bc,
+0x10053d20) keeps, facing along the spline there; the direction is negated when the request's flag
++0x39 is set (the replays show it is the switch stance: the two resets of switch riders face up the
+spline, the body being mirrored). With no point kept since the race start, the reset is where the
+rider is, facing the body's forward column (what the viewer did before).
+
+The tracker runs every tick (from the player update FUN_100849e0, fallen or not) and searches every
+10th tick. The lines it searches are the **safety splines**: the `Fence` segments with
+`safety_spline = 1` (28 of the 34 on Alpine easy), which build no fence (FUN_1003f580) but a
+Safety_Spline (FUN_10054260), an invisible line down the course. Each is a uniform cubic B-spline over
+its control points in x and z (FUN_1003fc80: parameter p from 0 to n - 1, control points trunc(p) ..
+trunc(p) + 3 clamped to the ends, weights (1 - 3t + 3t^2 - t^3, 4 - 6t^2 + 3t^3, 1 + 3t + 3t^2 - 3t^3,
+t^3) / 6). The search (FUN_10053f30) takes the spline's control point nearest the rider and then the
+nearest of the points p = k - 3 .. k + 3 in steps of 0.05 (FUN_10040000). It stays on the spline it
+found last, except on the first search and whenever a 50-update counter wraps: then it tries every
+spline whose box (its samples grown by Safety_Spline_Class `scale` 150 / 2 = 75 m, FUN_10054630) holds
+the rider's x and z. The direction is the flattened chord from p to p + 0.01 (FUN_1003fe50, p clamped
+to n - 3.5). When no box holds the rider, the point found last stays.
+
+Checked against the replays (`tests/test_recovery_data.cpp`): all 13 fall resets in the 61 shipped
+replays (a jump of 2.6 to 51 m in one frame) land 3 cm from the point the tracker predicts from the
+recorded path, facing within 8 degrees of the spline's direction (negated for the two switch riders).
+`physics::SafetySplines` and `physics::RecoveryTracker` (`src/physics/recovery.hpp`) implement it;
+`--ride` uses them.
 
 ## Constants and where they come from
 

@@ -10,6 +10,7 @@
 #include "level/level.hpp"
 #include "physics/collision.hpp"
 #include "physics/control.hpp"
+#include "physics/recovery.hpp"
 #include "physics/rider.hpp"
 #include "physics/tuning.hpp"
 #include "viewer/rider_view.hpp"
@@ -38,6 +39,8 @@ class RideSession {
   physics::BoardPhysics board_;
   physics::LevelGround ground_;
   physics::CollisionWorld collision_;
+  physics::SafetySplines safety_;      // where a fall puts the rider back (recovery.hpp)
+  physics::RecoveryTracker recovery_;
   std::string lastHit_;        // the last object hit, for the status line
   long long lastHitTick_ = -1;
   std::unique_ptr<physics::RiderPhysics> rider_;
