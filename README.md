@@ -122,6 +122,7 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[General] SkipConfigDialog` | Skip the start-up settings window (Shift shows it) | `1` | `--config` shows it |
 | `[General] EngineLog` | The game engine's own debug log (`HMGEHLOG.TXT`) | `0` | `--engine-log` |
 | `[General] Profile` | Log where the game spends its time, every 10 s | `0` | `--profile` |
+| `[General] Benchmark` | When a benchmark is done: `exit` the game, or open `benchmark.txt` in `notepad` (as the original) | `exit` | |
 | `[Display] Renderer` | `DirectX7`, `Vulkan` (see `[Renderer]`), `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
 | `[Display] Widescreen` | `auto`, `off`, `16:9`, `21:9`, ... or `pillarbox` | `auto` | |
 | `[Display] Overlays` | Race HUD: `keep` its shape or `stretch` it | `keep` | |
@@ -132,6 +133,7 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[Renderer] Overlay` | Vulkan: `off`, `fps`, `graph` or `stats` in the corner | `off` | `--fps`, `--overlay MODE` |
 | `[Renderer] Wireframe` | Vulkan debug view: `off`, `edges` or `wireframe` | `off` | |
 | `[Renderer] Foreground` | Vulkan: bring the game window to the front when it opens | `1` | |
+| `[Renderer] FpuPrecision` | Vulkan: the game's maths at `24`-bit precision as under DirectX 7, or `keep` | `24` | |
 | `[Renderer] Hotkeys` | Vulkan: F8 vsync, F9 frame rate, F11 wireframe, F12 screenshot | `1` | |
 | `[Controller] Enabled` | Our gamepad support | `1` | |
 | `[Controller] Menus` | Gamepad in the menus | `1` | |
@@ -160,6 +162,7 @@ special way:
 | `--play [TRACK]` | Skip the menus and start riding (the game's developer mode). TRACK: `practice` (default), `alpine/easy`, `village/hard`, `forest/halfpipe/easy`, ... |
 | `--time T` | With `--play`: `day`, `cloudy`, `sunset` or `night` |
 | `--rivals N` | With `--play`: AI riders, `0` to `3` (default 0) |
+| `--benchmark [REPLAY]` | The game's benchmark: rides, measures 15 s and writes `benchmark.txt` (plus a dated copy). With REPLAY (`guide`, `0`-`4` from the `--play` track, or a replay file) it measures the same frames every run, for comparing renderers and settings |
 | `--file PATH:KEY=VALUE` | Change any key in any of the game's config files, e.g. `--file Data/Detail_Config.txt:player_shadow=0` |
 | `--set SECTION.KEY=VALUE` | Change any `Supreme.ini` setting (see above) |
 | `--help` | List all options |
@@ -170,6 +173,8 @@ special way:
 Supreme.exe --res 3840x2160 --render-distance 600
 Supreme.exe --play village/hard --time night            (straight onto a track)
 Supreme.exe --play alpine/easy --rivals 1 --renderer Vulkan --fps
+Supreme.exe --play alpine/hard --benchmark 3 --renderer Vulkan
+                                                        (measure replay 3 of Alpine Hard)
 Supreme.exe --set Display.Widescreen=pillarbox          (the original 4:3 picture, black bars)
 Supreme.exe --lang German --intro off
 Supreme.exe --file Data/General/ingamecamera.txt:in_game_camera.min_height=1
