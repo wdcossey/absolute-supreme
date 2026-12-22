@@ -108,6 +108,7 @@ void configTests() {
 
 // The x87 guard (#56): a change made inside its scope is undone and counted; precision 24 as D3D7.
 void fpuTests() {
+  using namespace srdd;
   unsigned int x87 = 0;
   const unsigned int original = fpu::controlWord();
   __control87_2(_PC_53 | _RC_NEAR, _MCW_PC | _MCW_RC, &x87, nullptr);
