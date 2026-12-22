@@ -68,6 +68,7 @@ void onGameMain() {
     MessageBoxA(nullptr, supreme::usageText().c_str(), "Supreme Snowboarding - Supreme.asi", MB_OK | MB_ICONINFORMATION);
     ExitProcess(0);
   }
+  supreme::versions::logAll(directoryOf(exePath()));
   if (!g_options.warnings.empty()) {
     std::string text = "Some command-line options were not understood:\n\n";
     for (const auto& w : g_options.warnings) text += "  " + w + "\n";
@@ -75,7 +76,6 @@ void onGameMain() {
     MessageBoxA(nullptr, text.c_str(), "Supreme Snowboarding - Supreme.asi", MB_OK | MB_ICONWARNING);
   }
   supreme::crash::install();
-  supreme::versions::logAll(directoryOf(exePath()));
   if (g_config.engineLog) {
     // The engine truncates HMGEHLOG.TXT at every start: keep the previous run's (a crash's) as .prev.
     MoveFileExW(L"HMGEHLOG.TXT", L"HMGEHLOG.prev.TXT", MOVEFILE_REPLACE_EXISTING);
