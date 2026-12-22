@@ -12,6 +12,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+set(SRDD_VERSION "dev" CACHE STRING "Build label written to srDD_<name>.log (CI passes the tag or commit)")
 option(SRDD_BUILD_TESTS "Build the test harness (srdd_harness.exe, run with ctest)" ON)
 option(SRDD_BACKEND_VULKAN "Build srDD_Vulkan.dll" ON)
 option(SRDD_BACKEND_D3D9 "Build srDD_D3D9.dll" ON)
@@ -35,6 +36,7 @@ add_library(srdd_core STATIC
 target_include_directories(srdd_core PUBLIC include core)
 target_compile_definitions(srdd_core PUBLIC ${SRDD_DEFINES})
 target_compile_options(srdd_core PRIVATE ${SRDD_WARNINGS})
+set_source_files_properties(core/log.cpp PROPERTIES COMPILE_DEFINITIONS "SRDD_VERSION=\"${SRDD_VERSION}\"")
 target_link_libraries(srdd_core PUBLIC user32)
 
 # srdd_add_backend(<name> <sources...>): srDD_<name>.dll on the core. The .def keeps the export names

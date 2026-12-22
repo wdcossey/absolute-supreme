@@ -31,6 +31,12 @@ void open() {
   wchar_t path[MAX_PATH + 64];
   swprintf_s(path, L"%ssrDD_%hs.log", moduleDir(), kBackendInfo.name);
   g_file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (g_file == INVALID_HANDLE_VALUE) return;
+  char first[160];
+  const int length = snprintf(first, sizeof(first), "==== srDD_%s.dll %s\n", kBackendInfo.name, SRDD_VERSION);
+  DWORD written = 0;
+  if (length > 0 && length < static_cast<int>(sizeof(first))) WriteFile(g_file, first, static_cast<DWORD>(length), &written, nullptr);
+  g_written += written;
 }
 
 }  // namespace

@@ -12,6 +12,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+set(SRVP_VERSION "dev" CACHE STRING "Build label written to srVP_Modern.log (CI passes the tag or commit)")
 option(SRVP_BUILD_TESTS "Build the comparison harness (srvp_harness.exe, run with ctest)" ON)
 set(SRVP_REFERENCE_DIR "" CACHE PATH "Folder with the original srVP_*.dll to compare against (the game folder); empty skips the comparison tests")
 
@@ -30,6 +31,7 @@ add_library(srVP_Modern SHARED
   src/srVP_Modern.def)
 target_include_directories(srVP_Modern PRIVATE include src tests)
 target_compile_definitions(srVP_Modern PRIVATE ${SRVP_DEFINES})
+set_source_files_properties(src/log.cpp PROPERTIES COMPILE_DEFINITIONS "SRVP_VERSION=\"${SRVP_VERSION}\"")
 # SSE2 is MSVC's default for x86; spelled out because it is the point of this DLL.
 target_compile_options(srVP_Modern PRIVATE ${SRVP_WARNINGS} /arch:SSE2)
 
