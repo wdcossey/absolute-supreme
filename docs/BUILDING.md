@@ -49,9 +49,14 @@ file does: [deploy/README.md](../deploy/README.md).
 
 ## The player zip
 
-`deploy\package.ps1 [-Version <label>]` builds the zip in `build\package` from the same files, plus
-`optional\srDD_Vulkan.dll` and `optional\srVP_Modern.dll` (build `srdd` and `srvp` first). It fails
-if any binary imports a Visual C++, UCRT or D3DX runtime (`deploy\check-imports.ps1`).
+`deploy\package.ps1 [-Version <label>] [-Installer]` builds the zip in `build\package` from the same
+files, plus `srDD_Vulkan.dll` and `srVP_Modern.dll` (build `srdd` and `srvp` first). It fails if any
+binary imports a Visual C++, UCRT or D3DX runtime (`deploy\check-imports.ps1`). With `-Installer` it
+also builds `absolute-supreme-<label>-setup.exe` from the same files with
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) (`deploy\installer\absolute-supreme.iss`): it installs
+into an existing game folder (checks for `Supreme.exe`), lets the player tick the Vulkan renderer and
+`srVP_Modern.dll` (and switch to Vulkan), keeps an existing `Supreme.ini` / `dxwrapper.ini`, and its
+uninstaller removes only what it added.
 
 ## CI and releases
 
@@ -59,7 +64,8 @@ if any binary imports a Visual C++, UCRT or D3DX runtime (`deploy\check-imports.
 - it builds dxwrapper at `DXWRAPPER_REF` (cached), then `Supreme.asi`, `srDD_Vulkan.dll` and
   `srVP_Modern.dll`, all with warnings as errors;
 - it runs their tests (GPU and game-file tests report "Skipped" on the runners);
-- it uploads the player zip as an artifact (`absolute-supreme-ci-<commit>`).
+- it uploads the player zip and the installer as artifacts (`absolute-supreme-ci-<commit>`,
+  `absolute-supreme-ci-<commit>-setup`).
 
-Pushing a `v*` tag also publishes a GitHub release with the zip. `Supreme.log` names the build
+Pushing a `v*` tag also publishes a GitHub release with the zip and the installer. `Supreme.log` names the build
 (`==== Supreme.asi <tag or ci-commit> loaded`); local builds say `dev`.
