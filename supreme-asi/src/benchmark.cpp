@@ -92,6 +92,7 @@ using ShellExecuteAFn = HINSTANCE(WINAPI*)(HWND, LPCSTR, LPCSTR, LPCSTR, LPCSTR,
 ShellExecuteAFn g_shellExecute = nullptr;
 std::wstring g_gameDir;
 bool g_openViewer = false;
+bool g_done = false;  // the result is written
 constexpr DWORD kExitDelayMs = 2000;  // after the result: the banner stays up this long
 
 bool endsWithBenchmarkTxt(const char* file) {
@@ -105,6 +106,7 @@ bool endsWithBenchmarkTxt(const char* file) {
 
 HINSTANCE WINAPI shellExecuteHook(HWND window, LPCSTR verb, LPCSTR file, LPCSTR parameters, LPCSTR directory, INT show) {
   if (!endsWithBenchmarkTxt(file)) return g_shellExecute(window, verb, file, parameters, directory, show);
+  g_done = true;
   SYSTEMTIME now = {};
   GetLocalTime(&now);
   wchar_t name[64];
@@ -144,7 +146,29 @@ HINSTANCE WINAPI shellExecuteHook(HWND window, LPCSTR verb, LPCSTR file, LPCSTR 
   return reinterpret_cast<HINSTANCE>(static_cast<INT_PTR>(33));  // > 32: success, as ShellExecute reports it
 }
 
+// Supreme::Restart, imported by Supreme.exe: F5 or "restart" in the pause menu. It brings the live rider
+// back while the benchmark goes on measuring, so the result would mix riding and replay (#68).
+constexpr const char* kRestartName = "?Restart@Supreme@Supreme_Snowboarding@Housemarque@@QAIXXZ";
+using RestartFn = void(__fastcall*)(void* supreme);
+RestartFn g_restart = nullptr;
+
+void __fastcall restartHook(void* supreme) {
+  if (g_done) {
+    g_restart(supreme);
+    return;
+  }
+  SLOG("benchmark: the race was restarted, so there is no result; ending the game");
+  TerminateProcess(GetCurrentProcess(), 1);  // not ExitProcess: see shellExecuteHook
+}
+
 }  // namespace
+
+void installRestartGuard(const LaunchOptions& options, bool openViewer) {
+  if (!options.benchmark || openViewer) return;  // notepad: everything as in the original game
+  g_restart = reinterpret_cast<RestartFn>(
+      patchImport(GetModuleHandleW(nullptr), "Supreme_Game.dll", kRestartName, reinterpret_cast<void*>(&restartHook)));
+  if (!g_restart) SLOG("benchmark: Supreme::Restart import not found; don't restart the race while it measures");
+}
 
 void installOutput(const std::wstring& gameDir, bool openViewer) {
   HMODULE game = GetModuleHandleA("Supreme_Game.dll");
