@@ -58,7 +58,9 @@ Operations:
 
 ## One tick (FUN_10098360) [C]
 
-The order inside the step; what phase 1 implements is marked **(P1)**.
+The order inside the step; what phase 1 implements is marked **(P1)**, phase 2 **(P2)**, the object
+collisions **(P3)**. (Earlier notes put the push-out after the jumps; it comes before them, right after
+the pose and landing.)
 
 1. Sample the ground material at the rider position (FUN_1009bd30: the two materials and weights of the
    material map texel, stored at physics +0..+0xc) **(P1)**.
@@ -77,18 +79,20 @@ The order inside the step; what phase 1 implements is marked **(P1)**.
 6. **Forces (P1)**, air or ground branch, below, plus gravity (0, m * 9.81, 0), m = plrcnf mass; the
    turning and flipping torques and the spin damping **(P2)**.
 7. **Integrate (P1)** with dt = 0.01, then clamp |L| to 2 m.
-8. Object collisions: octree query (FUN_1009bef0, radius sqrt(d) * 0.5 + 1.3), impulses at contact points
-   (FUN_10016030), sub-stepping.
-9. Ground contact **(P2, terrain only)**: the airborne flag (player +0x370) is set to 1, then
-   FUN_1009cc30 (resting contact on objects; not decoded) and FUN_1009c250 for each point; below.
+8. **Object collisions (P3)**: the board outline swept against the objects near the move, the first
+   hit resolved at its time of impact with one impulse (FUN_1009bef0, FUN_10004010, FUN_10016030);
+   below.
+9. Ground contact **(P2; objects P3)**: the airborne flag (player +0x370) is set to 1, then
+   FUN_1009cc30 (the board points inside objects) and FUN_1009c250 for each point; below.
 10. Pose from the points, landing, or righting in the air **(P2)**; below.
-11. Jumps **(P2)**: while request +0x7c runs, the body is shifted by -up * jump_move_up / (jump_move_time_len *
+11. **Push-out from objects (P3)** (FUN_1009c670): a body left inside an object is moved out in steps of
+    0.2 m, halving back five times; below.
+12. Jumps **(P2)**: while request +0x7c runs, the body is shifted by -up * jump_move_up / (jump_move_time_len *
     100) per tick (0.3 m over 4 ticks shipped); request +0x80 > 0 gives an impulse along -up of up to
     max_jump_impulse (plrcnf), and spin / flip angular impulses spin_scale * request +0x64 and
     flip_scale * request +0x68.
-12. Push-out (FUN_1009c670, up to five tries, halving), snapshot: position (+0x3b4), Gram-Schmidt
-    rotation (+0x3cc), speed (+0x394), velocity (+0x37c), filtered acceleration (+0x3a4), clearance
-    (+0x398).
+13. Snapshot: position (+0x3b4), Gram-Schmidt rotation (+0x3cc), speed (+0x394), velocity (+0x37c),
+    filtered acceleration (+0x3a4), clearance (+0x398).
 
 **May ride** (FUN_10096ca0): not fallen (request +0x98), and when the request is in the trick state (+0x18
 == 6), both the spin and the flip input (+0x64, +0x68) are within 0.05. It gates the speed compensation
@@ -105,7 +109,7 @@ FUN_1008e240, which the engine has as `anim::Character::boardTransform`), then i
 decides how deep under the pelvis the board is (crouching, leg IK), not where along it the points are.
 The points are smoothed 0.25 new + 0.75 old, except on the first tick after a reset. A fourth point,
 the head, is (0, -0.6, 0) in the body. (A second table at 0x101c2500, six outline points at (+-0.14,
--0.13, +-0.55) and (+-0.2, -0.13, 0), is used for object collisions only.)
+-0.13, +-0.55) and (+-0.2, -0.13, 0), is used for object collisions only: below.)
 
 **Push-out per point.** The points are taken to the world with the integrated pose and handled in the
 order nose, middle, tail, head:
@@ -147,6 +151,99 @@ order nose, middle, tail, head:
 (FUN_10096d80) looks landing_reacting_time ahead, from landing_start_height up:
 p = x + v T + (0, 9.81 T^2 + landing_prediction_offset, 0); if that point is under the ground the
 target becomes the ground's down normal there. The torque is small: 0.5 rad of roll takes about 4.5 s.
+
+## Object collisions (FUN_10098360 steps 8, 9 and 11) [C unless marked]
+
+**What is solid.** Every mesh part of every placed object becomes a `Polygon_Model_Space_Object`
+(FUN_101368f0 creates one per `Polygon_Model_Scene` instance, constructor FUN_10139210). Its collision
+geometry is the trimesh's *space model*, the mesh that `hx_mesh_name_space_model` names in the
+trimesh config (`Trimesh::Space_Model`, HMG_3DE 0x10011810), partitioned into blocks
+(`min_space_partition_block`, Supreme::Supreme 0x1013dae0). 149 shipped trimesh configs have one:
+trees, rocks, huts, ramps, rails, signs, vehicles, fences. There are no spheres, boxes or capsules:
+the narrow phase is always points (or segments) against triangles. Each object also has a bounding
+sphere (FUN_10133650: the centre and half diagonal of the box around the space model and the visible
+meshes; the engine uses LOD 0 [I]) in an octree (player +0x4dc, FUN_10007f40). The object's physics interface (vtable 0x1016e12c)
+returns a mass of 100000 (0x10163d88) for every space object; objects with mass <= 0 would only get the
+hit callback. The shipped courses have 29 to 1190 shapes each, 7291 in all, 137,821 triangles
+(`tests/test_collision_data.cpp`).
+
+**The query** (FUN_1009bef0): the objects whose bounding sphere overlaps a sphere, |c - q| < R + r. It
+returns nothing while the rider is in the AI's no-collision mode (player +0x378, set to 1 or 2 by
+FUN_1009de50 from the AI code at 0x10129fec; mode 2 ends at a tick start once the rider is not inside an
+object, FUN_1009c650). A human rider is always 0.
+
+**The swept points.** Eight points in the body frame, kept in two buffers (player +0xc0 + i * 0x78, the
+current one at +0x10; FUN_1009cb10 fills it once a tick, lazily, after the integration):
+
+- slots 0..5: the outline table (0x101c2500) through the pose's board matrix (request +0x1e4 / +0x208,
+  world) into the frame of the *integrated* body. The pose was built before the step from the body as
+  it was then, so in the world these points are where the board was at the start of the tick;
+- slot 6: (0, -0.1, 0), a point just above the origin; slot 7: (0, -0.6, 0), the head (both set at a
+  reset, FUN_10097b70).
+
+The sweep moves each point from last tick's buffer with the start-of-tick body (R_s p_prev + x_s) to this
+tick's with the integrated body (R' p + x'), i.e. from where the board was a tick ago to where it was at
+the start of this tick: the swept outline runs one tick behind the body. On the first tick after a reset
+the two buffers are the same (no sweep).
+
+**The hit (step 8).** Query around the middle of the move, (x' + x_s) / 2, radius |x' - x_s| * 0.5
+(0x10163f88) + 1.3 (0x1016acc0). Per object, FUN_10004010 takes the points into object space
+(FUN_10003570: R_obj^T (p - c_obj) / scale) and FUN_10002a80 tests each segment against each triangle
+of the space model's partition blocks:
+
+- the triangle's normal n = (v1 - v0) x (v2 - v0) (not normalised), plane n . p = n . v0;
+- the segment test (`Collision_Primitive`, DAT_101d5c90; generic 0x1011ae00, 3DNow! twin, same result):
+  with denom = (b - a) . n and num = d - n . a, no hit if denom = 0 or num / denom is outside [0, 1];
+  the crossing a + (b - a) num / denom must be inside the triangle or on its edges (the three edge
+  cross products all agree with the first);
+- t = |hit - a| / |b - a| (0 if |b - a|^2 < 1e-5, 0x10163a3c); kept if t is the smallest so far and the
+  segment moves against the normal ((b - a) . n <= 0).
+
+Over all objects the smallest t < 1 wins if, in addition, n . v <= 0 for the integrated body's velocity.
+At most one hit is resolved per tick. The response (FUN_10098360, FUN_10016030):
+
+- n unit, the lever r = 0.2 (0x10164090) times the contact point (the swept point at t, body frame);
+- J = n (v . n - 0.5 (0x10163a68)) m (-1.1) (0x1016acbc): the normal speed reversed with 10 % extra and
+  0.5 m/s of bounce;
+- the object's hit callback gets |J|; player +0x414 = J / m; the impact R'^T J / m goes to the fall check
+  (FUN_10096f60, as a landing: times 60 above fall_impulse_limit = fallen (+0x98, state 11), above
+  tumble_impulse_limit a stumble when riding); then, if the rider may still ride, r.y = 0 (the impulse
+  turns the rider only about its down axis);
+- the body is undone to the start of the tick and integrated to 3 ms before the hit (t * 0.01 - 0.003,
+  0x1016acb8; skipped if not positive), |L| clamped;
+- the impulse at r: P += J, L += r x (R^T J), v = P / m, w recomputed; |L| clamped;
+- the momentum is scaled by |v after| / |v before| (clamped to [0, 1]; a zero speed counts as 0.01): a
+  hit costs that fraction of the speed a second time, so a head-on hit at 15 m/s leaves about 0.3 m/s;
+- the rest of the tick plus 2 ms (0.01 - t' + 0.002, 0x1016acb4) with the same forces, |L| clamped.
+
+**Resting on objects (step 9, FUN_1009cc30).** Query around x, radius 1.3; objects with |c - x| > R +
+1.55 (0x1016acd8) are skipped. For the three board points (middle, nose, tail, the smoothed contact
+points), a ray from the point towards the body origin, normalize(-p) * (2R + 3.1) (0x1016ace0), in the
+world: a point is inside when the ray crosses the space model an odd number of times (FUN_10004070,
+FUN_10002d50 count both windings; FUN_10003c10). The depth is the distance to the nearest crossing (in
+the object's unscaled units), the normal that triangle's. Per point the smallest depth is kept (player
++0xa4, FLT_MAX when none, normal +0x74, the object +0x1e8); a depth over 0.3 (0x10169c44) logs
+"Resting contact ERROR sp depth". FUN_1009c250 then asks the terrain (FUN_1009c3e0) and the objects
+(FUN_1009c5a0: a depth below 1.7e38, 0x1016acd4, counts and sets +0x371) for each point and takes the
+object when the terrain depth is not larger; the clamp to [0, 0.2], the 0.1 m skin and the 10 dt
+damping are the snow's. So a board on a rail, a log or a roof rests and slides on it like on the snow.
+
+**Push-out (step 11, FUN_1009c670).** Query radius 1.3, objects within R + 1.55. All eight points of the
+current buffer, placed with the body as it is now, each with a ray (0.01, 1, 0.02) * (2R + 3.1) (down,
+slightly skewed so it never runs along an edge): inside when one of them crosses an object's triangles
+an odd number of times. The direction is, per object it is inside, the normal of the triangle nearest
+to the points' centroid (FUN_10004130, FUN_10003000, FUN_10003cf0: distance to the plane inside the
+triangle, else to the edges and corners; triangles with all three corners under the terrain skipped;
+triangles within 1e-4 m^2 (0x10163a44) of the best summed), summed over the objects and normalised,
+(1, 0, 0) when it comes out zero. Then: d = 0.2 m along it; until five halvings, move the body (and its
+saved position, so the move is not velocity) by d; once it is out (FUN_1009c650), move back and halve d.
+The rider ends just inside the surface, where the resting contact holds it. The engine stops after 500
+moves [I]; the game has no limit.
+
+**What the engine leaves out [I].** Fence meshes (swept along their splines; their `Fence_Mesh` trimeshes
+do have space models, but the engine does not build fence meshes yet), the per-instance random angle /
+scale / offset (zero on every type checked: Rock_1, Tree_Fir_Cross, Tree_Stump_1/2, Workshop, Truck),
+the stumble on a medium hit, and the AI's no-collision mode (the engine has no AI riders).
 
 ## Halfpipe fixplanes [C]
 
@@ -340,17 +437,21 @@ Hard-coded [C]: dt 0.01, g 9.81, |L| limit 2 m, contact blend 0.2 / 0.8 (positio
 blend 0.005, lean 0.65, contact skin 0.1, skin stiffness 10, depth clamp 0.2, normal agreement 0.95,
 trick-input threshold 0.05, contact-point smoothing 0.25, spin damping 0.95 ground / 0.9954 air, air
 righting 0.05 m and 0.99 (halfpipe 0.15 and 0.975), landing loss floor 0.1, impact weights 0.7 and
-0.4 / 0.6, impact scale 60, acceleration filter 0.02.
+0.4 / 0.6, impact scale 60, acceleration filter 0.02. Objects: query radius move / 2 + 1.3, near margin 1.55, rays 2R
++ 3.1 long, lever 0.2, restitution 1.1 plus 0.5 m/s, hit resolved 3 ms early and the tick run 2 ms long,
+resting depth sentinel 1.7e38 (error log above 0.3), push step 0.2 m with five halvings.
 
 ## In the engine
 
 `physics::RigidBody` follows the game's body exactly (integrate, repose with the angular part, momentum
-size, impulses, clamp, Gram-Schmidt). `physics::RiderPhysics::step` runs steps 1, 2, 4, 6, 7, 9, 10, 11
-and 12's snapshot as above with the `RiderInput` the caller gives (steer, canting, updown, squat,
+size, impulses, clamp, Gram-Schmidt). `physics::RiderPhysics::step` runs steps 1, 2, 4, 6 to 13 as above with the `RiderInput` the caller gives (steer, canting, updown, squat,
 fallen, trick spin, air control, jump push, jump power, spin, flip). The caller sets the board frame
 from the pose each tick (`setBoardFrame`; without one the default frame puts the board points
-`rideHeight` under the origin). Not modelled: object collisions and resting contact (steps 8 and 9's
-FUN_1009cc30), the halfpipe code (step 5), the rock fall, the nose-only / tail-only edge corrections of
+`rideHeight` under the origin). Objects come from `physics::CollisionWorld` (`physics/collision.hpp`:
+`buildCollisionWorld` places every space model of the level like the renderer places the visible mesh,
+with a 16 m grid as the broad phase; `setCollisionWorld`); the events report the hit (shape, point,
+impact, fall), a resting contact and a push-out, and the controller enters the fallen state on a hard
+hit. Not modelled: the halfpipe rotation helper (step 5), the rock fall, the nose-only / tail-only edge corrections of
 a riding rider (FUN_10092de0, a small push against the motion when one end touches) and the cheat force.
 `physics::Controller` is the request state machine and the keyboard device (below). The viewer's
 `--ride` (`viewer/ride.cpp`) runs it all at 100 Hz from the keyboard or a script, sends the
@@ -434,6 +535,32 @@ not record. On the snow, 330 windows of 0.5 s that turn by 5 degrees or more (me
 steering; -1 times or 2 times the steering are both worse, so the sign and size of the turning torque
 fit [C, data], but most of a half-second turn is the spin the window starts with.
 
+**Object hits** (`tests/test_collision_data.cpp`): the recorded outline (the board outline through the
+pose's board frame, plus the two body points) of every Tracks and ramp replay swept against the
+course's shapes finds 13 crossings against a triangle's normal. Each is simulated from 8 ticks before
+with the recorded control, with and without the objects, and compared 0.2 s after the crossing:
+
+| Crossing | Recorded speed loss | Error without objects | With objects |
+|---|---|---|---|
+| Alpine Tracks Easy Replay_3, Rock_3 (in the air) | 10.4 m/s | 5.19 m | 0.24 m (fall) |
+| Forest Tracks Hard Replay_0, Workshop | 5.1 m/s | 2.90 m | 0.40 m (fall) |
+| Forest Tracks Hard Replay_2, Workshop | 10.4 m/s | 4.67 m | 0.12 m (fall) |
+| Forest Tracks Hard Replay_4, Workshop | 8.6 m/s | 2.28 m | 0.12 m (fall) |
+| Forest Tracks Hard Replay_2, Tree_Stump_1 | brush | 0.56 m | 0.16 m |
+| Village Tracks Medium Replay_2, Valo_Tolppa_Big | brush | 0.83 m | 0.34 m |
+| Alpine Tracks Hard Replay_1, Kaatunut_Puu (riding on the fallen tree) | none | 0.22 m | 0.20 m |
+| Alpine Tracks Medium Replay_1, Rock_2; Village Hard Replay_0, Truck | none | 0.22, 0.39 m | the same (no hit) |
+| Alpine Tracks Medium Replay_2, Rock_1 | none | 0.13 m | 2.5 m (a false fall) |
+| Forest Tracks Hard Replay_3, Tree_Fir_Cross | none | 0.24 m | 3.1 m (a false fall) |
+| Forest Tracks Hard Replay_4, Tree_Stump_2 | none | 0.05 m | 1.5 m |
+| Village Tracks Hard guide, Truck (the head) | none | 0.03 m | 1.2 m |
+
+The four hard hits (median 0.12 m against 2.9 m without the objects) and the brushes are reproduced.
+In the last four rows the recorded outline goes 1 to 18 cm into the space model for several frames and
+the recording shows no reaction at all, so the game did not see that crossing; see the open questions.
+Of 994 ticks within 3 m of a shape where the recorded velocity jumps by more than 3 m/s, 7 are at a
+crossing: the rest are the snow's bumps and landings.
+
 ## The Alpine ramp run-out (Alpine/RAMP/Easy guide)
 
 After its landing (frame ~1750 on) the guide rides on at y = 144.5 while our terrain there is a flat at
@@ -458,8 +585,17 @@ guide's depth and the stale object heights.
   a different rider config, or a recording from an older build?
 - The halfpipe rotation helper (FUN_10080bb0, FUN_100807f0, the angle table at 0x10169bcc) and the
   order of the fixplane points in the game's object list.
-- FUN_1009cc30 (resting contact on objects, 23 KB) and the object collisions; the nose-only / tail-only
-  edge corrections; where the ice_* keys are used.
+- Object crossings the game ignored: in four replays (Rock_1, Tree_Fir_Cross, Tree_Stump_2, a Truck)
+  the recorded outline goes up to 18 cm into the space model with no reaction, where the engine sees a
+  hit. Candidates: the outline (the engine rebuilds the board frame from the recorded pose), older
+  object layouts in those replays (as on the Alpine ramp), or a part of the placement the engine does
+  not apply (`normal_offset` moves Tree_Fir_Cross 0.1 m).
+- The winding of mirrored space models: 92.7 % of the triangle normals point away from the shape's
+  centre (Streetlight_3 and Fountain are the exceptions, both concave or open); the engine keeps the
+  mesh's winding as the game does [I].
+- The stumble (tumble_impulse_limit) after a medium hit, the fences' space models, and the AI riders'
+  no-collision mode.
+- The nose-only / tail-only edge corrections; where the ice_* keys are used.
 - The trick-state air-control factor (request +0x9c .. +0xa8) and the trick code that sets spin and flip
   in the air.
 - The 4 to 6 cm the simulated body sits under the recorded position on the snow.
