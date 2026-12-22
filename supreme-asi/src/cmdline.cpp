@@ -8,7 +8,7 @@
 #include <functional>
 
 #include "file_redirect.hpp"
-#include "replay.hpp"
+#include "benchmark.hpp"
 
 namespace supreme {
 namespace {
@@ -161,21 +161,25 @@ const std::vector<Flag>& flags() {
          if (!isNumber(v) || v.size() > 1 || v[0] > '3') return false;
          return o.play.rivals = v[0] - '0', true;
        }},
-      {"--replay", true, "--replay WHAT           Benchmark a replay instead of a live run (same frames every time):\n"
-                         "                       guide or 0-4 (the --play track's Guide.dat / Replay_N.dat), or the\n"
-                         "                       path of a replay file, e.g. Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat\n"
-                         "                       (its track is then used for --play). Writes benchmark.txt",
+      {"--benchmark", true, "--benchmark [REPLAY]   The game's benchmark (implies --play; writes benchmark.txt). Without\n"
+                            "                       REPLAY it measures a live run (different every time); with one, the\n"
+                            "                       same frames every run: guide or 0-4 (the --play track's Guide.dat /\n"
+                            "                       Replay_N.dat) or a replay file, e.g.\n"
+                            "                       Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat (its track is used)",
        [](LaunchOptions& o, const std::string& v) {
-         const replay::Spec spec = replay::parseSpec(v);
-         if (spec.kind == replay::Spec::Kind::None) return false;
-         o.replay = v;
+         o.benchmark = true;
          o.play.enabled = o.play.viaFlag = true;
-         if (spec.kind == replay::Spec::Kind::Path && o.play.env.empty()) {
-           replay::trackFromPath(spec.path, o.play.env, o.play.type, o.play.level);
-         }
          set(o, kDetailConfig, "benchmark_mode", "1");
+         if (v.empty()) return true;
+         const benchmark::Spec spec = benchmark::parseSpec(v);
+         if (spec.kind == benchmark::Spec::Kind::None) return false;
+         o.benchmarkReplay = v;
+         if (spec.kind == benchmark::Spec::Kind::Path && o.play.env.empty()) {
+           benchmark::trackFromPath(spec.path, o.play.env, o.play.type, o.play.level);
+         }
          return true;
-       }},
+       },
+       true},
       {"--file", true, "--file PATH:KEY=VALUE  Override any key in any config file, e.g.\n"
                        "                       --file Data/Detail_Config.txt:player_shadow=0\n"
                        "                       KEY changes the key everywhere in the file; BLOCK.KEY only inside\n"

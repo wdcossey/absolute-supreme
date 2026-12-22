@@ -11,7 +11,7 @@
 
 #include "cmdline.hpp"
 #include "file_redirect.hpp"
-#include "replay.hpp"
+#include "benchmark.hpp"
 #include "stock_fixes.hpp"
 
 namespace {
@@ -473,9 +473,9 @@ TEST(cmdline_other_flags) {
   CHECK(o.warnings.size() == 1);
 }
 
-TEST(replay_spec_forms) {
-  using supreme::replay::Spec;
-  using supreme::replay::parseSpec;
+TEST(benchmark_spec_forms) {
+  using supreme::benchmark::Spec;
+  using supreme::benchmark::parseSpec;
   CHECK(parseSpec("guide").kind == Spec::Kind::Guide);
   CHECK(parseSpec("GUIDE").kind == Spec::Kind::Guide);
   CHECK(parseSpec("0").kind == Spec::Kind::Slot && parseSpec("0").slot == 0);
@@ -485,37 +485,41 @@ TEST(replay_spec_forms) {
   CHECK(parseSpec("").kind == Spec::Kind::None);
 }
 
-TEST(replay_track_from_path) {
+TEST(benchmark_track_from_path) {
   std::string env, type, level;
-  CHECK(supreme::replay::trackFromPath("Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat", env, type, level));
+  CHECK(supreme::benchmark::trackFromPath("Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat", env, type, level));
   CHECK_EQ(env, "Village");
   CHECK_EQ(type, "Tracks");
   CHECK_EQ(level, "Easy");
-  CHECK(supreme::replay::trackFromPath("C:\\Games\\Supreme\\data\\levels\\Alpine\\HALFPIPE\\Easy\\REPLAYS\\guide.dat", env,
+  CHECK(supreme::benchmark::trackFromPath("C:\\Games\\Supreme\\data\\levels\\Alpine\\HALFPIPE\\Easy\\REPLAYS\\guide.dat", env,
                                        type, level));
   CHECK_EQ(env, "Alpine");
   CHECK_EQ(type, "HALFPIPE");
-  CHECK(!supreme::replay::trackFromPath("replays/Replay_0.dat", env, type, level));
-  CHECK(!supreme::replay::trackFromPath("Data/Levels/Village/Tracks/Easy/Replay_0.dat", env, type, level));
+  CHECK(!supreme::benchmark::trackFromPath("replays/Replay_0.dat", env, type, level));
+  CHECK(!supreme::benchmark::trackFromPath("Data/Levels/Village/Tracks/Easy/Replay_0.dat", env, type, level));
 }
 
-TEST(replay_option_sets_play_and_benchmark) {
-  const LaunchOptions o = supreme::parseArguments({"--replay", "Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat"});
-  CHECK(o.warnings.empty());
-  CHECK_EQ(o.replay, "Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat");
+TEST(benchmark_option_sets_play_and_replay) {
+  const LaunchOptions live = supreme::parseArguments({"--benchmark"});
+  CHECK(live.warnings.empty() && live.benchmark && live.benchmarkReplay.empty() && live.play.enabled);
+  CHECK_EQ(live.files.at("data/detail_config.txt").keys.at("benchmark_mode"), "1");
+  CHECK(supreme::parseArguments({"--benchmark", "--time", "night"}).play.time == "night");  // value omitted
+
+  const LaunchOptions o = supreme::parseArguments({"--benchmark", "Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat"});
+  CHECK(o.warnings.empty() && o.benchmark);
+  CHECK_EQ(o.benchmarkReplay, "Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat");
   CHECK(o.play.enabled && o.play.viaFlag);
   CHECK_EQ(o.play.env, "Village");
   CHECK_EQ(o.play.level, "Easy");
-  CHECK_EQ(o.files.at("data/detail_config.txt").keys.at("benchmark_mode"), "1");
 
   // --play names the track; a slot then comes from it. --play wins over a path's track either way.
-  const LaunchOptions slot = supreme::parseArguments({"--play", "forest/hard", "--replay", "2"});
+  const LaunchOptions slot = supreme::parseArguments({"--play", "forest/hard", "--benchmark", "2"});
   CHECK_EQ(slot.play.env, "forest");
-  CHECK_EQ(slot.replay, "2");
+  CHECK_EQ(slot.benchmarkReplay, "2");
   const LaunchOptions both =
-      supreme::parseArguments({"--play", "alpine/easy", "--replay", "Data/Levels/Village/Tracks/Easy/replays/x.dat"});
+      supreme::parseArguments({"--play", "alpine/easy", "--benchmark", "Data/Levels/Village/Tracks/Easy/replays/x.dat"});
   CHECK_EQ(both.play.env, "alpine");
-  CHECK(!supreme::parseArguments({"--replay", ""}).warnings.empty());
+  CHECK(!supreme::parseArguments({"--replay", "0"}).warnings.empty());  // reserved for watching replays
 }
 
 }  // namespace

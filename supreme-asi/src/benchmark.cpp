@@ -1,4 +1,4 @@
-#include "replay.hpp"
+#include "benchmark.hpp"
 
 #include <windows.h>
 
@@ -11,7 +11,7 @@
 #include "iat.hpp"
 #include "log.hpp"
 
-namespace supreme::replay {
+namespace supreme::benchmark {
 namespace {
 
 // --- What the benchmark does (Supreme_Game.dll, addresses at its preferred base) ---------------
@@ -78,17 +78,17 @@ void* __fastcall ghostCopyHook(void* ghost, void* edx, void* rider) {
   void* made = g_ghostCopy(ghost, edx, rider);
   if (!made) return made;
   if (++g_ghosts > 1) {
-    SLOG("replay: ghost %d keeps its live recording (the file goes to the first rider only)", g_ghosts);
+    SLOG("benchmark: ghost %d keeps its live recording (the file goes to the first rider only)", g_ghosts);
     return made;
   }
   auto getter = reinterpret_cast<GetterFn>((*reinterpret_cast<void***>(made))[kGhostReplaySlot / sizeof(void*)]);
   void* replay = getter(made, nullptr);
   if (!replay) {
-    SLOG("replay: the ghost has no replay object; it keeps the live recording");
+    SLOG("benchmark: the ghost has no replay object; it keeps the live recording");
     return made;
   }
   g_replayLoad(replay, nullptr, g_file.c_str());
-  SLOG("replay: the benchmark's ghost now plays %s", g_shownName.c_str());
+  SLOG("benchmark: the benchmark's ghost now plays %s", g_shownName.c_str());
   return made;
 }
 
@@ -161,8 +161,8 @@ bool trackFromPath(const std::string& path, std::string& env, std::string& type,
 }
 
 void prepare(const std::wstring& gameDir, LaunchOptions& options) {
-  if (options.replay.empty()) return;
-  const Spec spec = parseSpec(options.replay);
+  if (options.benchmarkReplay.empty()) return;
+  const Spec spec = parseSpec(options.benchmarkReplay);
   const PlayOptions& play = options.play;
   std::string relative;
   if (spec.kind == Spec::Kind::Path) {
@@ -175,8 +175,8 @@ void prepare(const std::wstring& gameDir, LaunchOptions& options) {
   std::wstring full = isAbsolute(relative) ? widen(relative) : gameDir + widen(relative);
   std::replace(full.begin(), full.end(), L'/', L'\\');
   if (!isFile(full)) {
-    options.warnings.push_back("--replay: no replay file " + relative + " (benchmark keeps its live recording)");
-    options.replay.clear();
+    options.warnings.push_back("--benchmark: no replay file " + relative + " (measuring a live run instead)");
+    options.benchmarkReplay.clear();
     return;
   }
   // A short path keeps any non-ANSI characters in the game folder out of the game's char path.
@@ -184,14 +184,14 @@ void prepare(const std::wstring& gameDir, LaunchOptions& options) {
   const DWORD length = GetShortPathNameW(full.c_str(), shortPath, MAX_PATH);
   g_file = narrow(length > 0 && length < MAX_PATH ? std::wstring(shortPath) : full);
   g_shownName = relative;
-  options.applied.push_back("replay file: " + relative);
+  options.applied.push_back("benchmark replay: " + relative);
 }
 
 void install(const LaunchOptions& options) {
-  if (options.replay.empty() || g_file.empty()) return;
+  if (options.benchmarkReplay.empty() || g_file.empty()) return;
   HMODULE game = GetModuleHandleA("Supreme_Game.dll");
   if (!game) {
-    SLOG("replay: Supreme_Game.dll is not loaded; --replay not installed");
+    SLOG("benchmark: Supreme_Game.dll is not loaded; the replay is not installed (a live run is measured)");
     return;
   }
   auto* base = reinterpret_cast<unsigned char*>(game);
@@ -205,7 +205,7 @@ void install(const LaunchOptions& options) {
       base[kDelayCheck] == 0xA1 && base[kDelayCheck + 5] == 0x3D &&
       memcmp(base + kDelayCheck + 6, &kDelayFrames, sizeof(kDelayFrames)) == 0;
   if (!expected) {
-    SLOG("replay: Supreme_Game.dll is not the expected build; --replay not installed");
+    SLOG("benchmark: Supreme_Game.dll is not the expected build; the replay is not installed (a live run is measured)");
     return;
   }
   g_ghostCopy = reinterpret_cast<GhostCopyFn>(base + kGhostCopyCtor);
@@ -216,7 +216,7 @@ void install(const LaunchOptions& options) {
       static_cast<int32_t>(reinterpret_cast<uintptr_t>(&ghostCopyHook) - reinterpret_cast<uintptr_t>(call + 5));
   DWORD oldProtect = 0;
   if (!VirtualProtect(call + 1, sizeof(rel), PAGE_EXECUTE_READWRITE, &oldProtect)) {
-    SLOG("replay: VirtualProtect failed (%lu); --replay not installed", GetLastError());
+    SLOG("benchmark: VirtualProtect failed (%lu); the replay is not installed (a live run is measured)", GetLastError());
     return;
   }
   memcpy(call + 1, &rel, sizeof(rel));
@@ -229,12 +229,12 @@ void install(const LaunchOptions& options) {
   if (reinterpret_cast<unsigned char*>(counter) > base && inImage(game, reinterpret_cast<unsigned char*>(counter) - base, 4) &&
       *counter == 0) {
     *counter = kDelayFrames - kLiveFrames;
-    SLOG("replay: benchmark's live part shortened to %d updates (counter at +0x%X)", kLiveFrames,
+    SLOG("benchmark: benchmark's live part shortened to %d updates (counter at +0x%X)", kLiveFrames,
          static_cast<unsigned>(reinterpret_cast<unsigned char*>(counter) - base));
   } else {
-    SLOG("replay: benchmark delay counter not where expected; the live part keeps its 2000 updates");
+    SLOG("benchmark: benchmark delay counter not where expected; the live part keeps its 2000 updates");
   }
-  SLOG("replay: installed; the benchmark will replay %s", g_shownName.c_str());
+  SLOG("benchmark: installed; the benchmark will replay %s", g_shownName.c_str());
 }
 
 namespace {
@@ -272,13 +272,13 @@ HINSTANCE WINAPI shellExecuteHook(HWND window, LPCSTR verb, LPCSTR file, LPCSTR 
   // screen, and the viewer coming to the front was the cue to close it. Without the viewer, end it
   // here, the way closing the window does (the game has no quit path of its own to call; see
   // vulkan_window). benchmark.txt is written and copied by now.
-  SLOG("benchmark: done; ending the game instead of opening benchmark.txt (OpenBenchmark = 0)");
+  SLOG("benchmark: done; ending the game instead of opening benchmark.txt (Benchmark = exit)");
   ExitProcess(0);
 }
 
 }  // namespace
 
-void installBenchmarkOutput(const std::wstring& gameDir, bool openViewer) {
+void installOutput(const std::wstring& gameDir, bool openViewer) {
   HMODULE game = GetModuleHandleA("Supreme_Game.dll");
   if (!game) return;
   g_gameDir = gameDir;
@@ -291,4 +291,4 @@ void installBenchmarkOutput(const std::wstring& gameDir, bool openViewer) {
   g_shellExecute = reinterpret_cast<ShellExecuteAFn>(previous);
 }
 
-}  // namespace supreme::replay
+}  // namespace supreme::benchmark
