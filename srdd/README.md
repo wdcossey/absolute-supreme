@@ -6,9 +6,9 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 [`docs/research/renderer-driver.md`](../docs/research/renderer-driver.md)). No game file is changed.
 
 - `srDD_Vulkan.dll`: Vulkan, phases 1–3 of the spec, tested in game: it renders the same scene as the
-  DirectX7 path.
-- `srDD_D3D9.dll` (#39): Direct3D 9, without the DirectX 7 to dxwrapper step. It passes the same harness and
-  has had a first race in game (4K, 8x MSAA). See "The Direct3D 9 back end" below.
+  DirectX7 path. **The default renderer.**
+- `srDD_D3D9.dll` (#39): Direct3D 9, for PCs where Vulkan does not work. It passes the same harness and
+  has been raced in game (4K, 8x MSAA). See "The Direct3D 9 back end" below.
 
 ## Layout
 
@@ -18,7 +18,7 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 | `core/` | `srdd_core`, a static library with everything that does not depend on the graphics API |
 | `core/core_device.cpp` | `CoreDevice`: the 43 slots, argument checks, call counts, the window mode list, borderless fullscreen, bufferOp, texture bookkeeping, statistics |
 | `core/backend.hpp` | the `Backend` interface a graphics API implements |
-| `core/exports.cpp`, `core/srDD.def.in` | the six exports, `srDDGetLastStatus` for the harness, `DllMain`; the .def is generated per back end |
+| `core/exports.cpp`, `core/srDD.def.in` | the six exports, `srDDProbe` (does this driver work here? asked by Supreme.asi at start-up), `srDDGetLastStatus` for the harness, `DllMain`; the .def is generated per back end |
 | `core/shader_state.cpp` | srShader decoding (DX7 semantics) |
 | `core/vertex.cpp` | client arrays to the drivers' one 40-byte vertex, index range and rebasing |
 | `core/texture_rules.cpp` | sr.dll's level sizes (0-byte tails), chain sizes, source format names |
@@ -47,12 +47,12 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 - **Rendering goes to an off-screen RGBA8 + depth image the size of the game's buffer**, which
   `flipFrame` scales (linear) into the swapchain. So the buffer can differ from the window, and
   `bufferOp` reads colour and depth straight from it.
-- **MSAA** (`AntiAliasing`, default 8x as on the dxwrapper path, clamped to what the GPU offers): the
+- **MSAA** (`AntiAliasing`, default 8x, clamped to what the GPU offers): the
   frame buffer is multisampled and resolved into the RGBA8 image every time the render pass ends, so the
   flip and `bufferOp` colour reads use the resolved picture. Depth reads under MSAA return sample 0 of
   each pixel (a full-screen pass copies it to an R32F image; a multisampled image cannot be copied to a
   buffer). The sample count is chosen at `openWindow`.
-- **Anisotropic filtering** (`AnisotropicFiltering`, default 16x as on the dxwrapper path, clamped to the
+- **Anisotropic filtering** (`AnisotropicFiltering`, default 16x, clamped to the
   device): on every sampler whose minification filter the game set to linear; nearest-filtered textures
   and the game's mag/min/mip and wrap modes are left as they are. Samplers are cached by mode and level.
 - **VSync** (`VSync`: `on` FIFO, the default; `mailbox`, no tearing and not capped; `off` IMMEDIATE, may
@@ -104,10 +104,8 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 
 ## Trying it
 
-Copy `srDD_Vulkan.dll` next to `Supreme.exe` (the player zip and installer put it there), then either
-
-- start the game with `--renderer Vulkan` (one launch), or
-- set `Renderer = Vulkan` in the `[Display]` section of `Supreme.ini`.
+Copy `srDD_Vulkan.dll` next to `Supreme.exe` (the player zip and installer put it there), and start the game: `Renderer = Vulkan` is
+the default in the `[Display]` section of `Supreme.ini`. `--renderer NAME` picks another for one launch.
 
 Supreme.asi then sets `api_name = "Vulkan"` and `card_id = 0` for that launch (`rd_config.txt` is not
 changed) and keeps the other drivers from loading. Without Supreme.asi, put those two values in
@@ -147,8 +145,6 @@ GetPrivateProfileString, once per process, before the first device), then enviro
 | `Hotkeys` | `1`: the hotkeys below work; `0`: off | `1` |
 | `Foreground` | `1`: `openWindow` makes the game window the active foreground window, as DX7 does; `0`: leave it | `1` |
 | `FpuPrecision` | `24`: `createContext` sets the game thread's x87 FPU to 24-bit precision, as Direct3D 7 does (the game's physics and world maths were tuned that way, #56); `keep`: leave it (53-bit) | `24` |
-
-The defaults match the DirectX7 path's `dxwrapper.ini` (8x MSAA, 16x AF, vsync on).
 
 ### Hotkeys
 

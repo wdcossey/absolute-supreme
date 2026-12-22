@@ -11,10 +11,6 @@ permissions:
   contents: read
 
 env:
-  # dxwrapper is built from upstream at a pinned commit (the one tested with the game).
-  # Bump deliberately, and test in game before tagging a release.
-  DXWRAPPER_REPO: elishacloud/dxwrapper
-  DXWRAPPER_REF: 9d47db9a81e09110eeb4c3f93667b512033f19d1
   UseMultiToolTask: true
 
 jobs:
@@ -33,31 +29,14 @@ jobs:
           "value=$v" >> $env:GITHUB_OUTPUT
           "Version: $v"
 
-      - name: Restore dxwrapper build
-        id: dxcache
-        uses: actions/cache@v6
-        with:
-          path: dxwrapper/bin/Release
-          key: dxwrapper-${{ env.DXWRAPPER_REF }}-Release-Win32
-
-      - name: Check out dxwrapper
-        if: steps.dxcache.outputs.cache-hit != 'true'
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ env.DXWRAPPER_REPO }}
-          ref: ${{ env.DXWRAPPER_REF }}
-          path: dxwrapper
-          submodules: true
-
-      - name: Build dxwrapper
-        if: steps.dxcache.outputs.cache-hit != 'true'
-        working-directory: dxwrapper
+      - name: Build and test the loader (dinput.dll)
         shell: pwsh
         run: |
-          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" `
-            -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-          if (-not $msbuild) { throw 'MSBuild not found' }
-          & $msbuild dxwrapper.sln /m /v:minimal /p:Configuration=Release /p:Platform=Win32
+          cmake -S loader -B loader/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build loader/build --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir loader/build -C Release --output-on-failure
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Build Supreme.asi

@@ -5,6 +5,6 @@
 set -eu
 cd "$(dirname "$0")"
 export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-supreme}"
-# Wine prefers its own ddraw/dinput; ours (dxwrapper) must load first or Supreme.asi never runs.
-export WINEDLLOVERRIDES="ddraw,dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+# Wine prefers its own dinput; ours (the loader) must be used or Supreme.asi never runs.
+export WINEDLLOVERRIDES="dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
 exec "${WINE:-wine}" Supreme.exe "$@"

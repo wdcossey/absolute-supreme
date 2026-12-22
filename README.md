@@ -11,7 +11,7 @@ or cracked (see [why](#why-it-stays-pure)).
 - **It starts.** The original crashes at start-up on many modern PCs (those with RGB lighting, gaming
   keyboards and other USB gadgets). Fixed.
 - **Sharp picture.** Any resolution up to 4K, smooth edges (anti-aliasing), crisp textures into the
-  distance, no tearing. Fullscreen, borderless or windowed.
+  distance, no tearing, and Alt+Tab is instant.
 - **Widescreen.** Races fill a 16:9 or ultrawide screen by showing more at the sides, not by
   stretching the picture.
 - **Gamepad in the menus**, not only in races, plus camera zoom on the shoulder buttons
@@ -19,8 +19,8 @@ or cracked (see [why](#why-it-stays-pure)).
 - **No CD needed** once you have [copied a few files off your disc](#playing-without-the-cd).
 - **Straight into the game.** The old settings window at start-up is skipped (hold **Shift** while
   starting to see it).
-- **Faster on a Mac or Linux:** a Vulkan renderer (`srDD_Vulkan.dll`, off until you choose it) and
-  faster geometry code (`srVP_Modern.dll`, used automatically; delete it to go back).
+- **Fast, also on a Mac or Linux:** our own Vulkan renderer (`srDD_Vulkan.dll`; Direct3D 9 where Vulkan
+  isn't available) and faster geometry code (`srVP_Modern.dll`; delete it to go back).
 
 ## Why it stays pure
 
@@ -31,9 +31,8 @@ they are hard to undo, and after a few of them nobody can say what the original 
 
 So the rule here is: **not one of the game's own files is changed or replaced.**
 
-- **Added files only.** A small loader (`dinput.dll`, `ddraw.dll`) starts with the game and loads the
-  plug-in with the fixes (`Supreme.asi`) and dxwrapper, which turns the game's DirectX 7 into
-  Direct3D 9.
+- **Added files only.** A small loader (`dinput.dll`) starts with the game and loads the plug-in with the
+  fixes (`Supreme.asi`). The game's engine picks its renderer from separate files; we add two of our own.
 - **Fixes in memory, while the game runs.** The plug-in answers a question differently (which input
   devices exist, where the music is), points a file request elsewhere, or wraps one function. Before
   it changes any of the game's code in memory it checks the bytes are exactly the expected ones; on
@@ -66,11 +65,12 @@ converting it would mean replacing a game file.
 4. **Play:** start `Supreme.exe` as usual.
 
 **Updating:** run the new installer, or copy the new zip's files over the old ones. Your `Supreme.ini`
-and `dxwrapper.ini` are kept by the installer; with the zip, keep your copies if you changed them.
+is kept by the installer; with the zip, keep your copy if you changed it. Coming from a version with
+dxwrapper: see [deploy/README.md](deploy/README.md#updating-a-folder-that-had-dxwrapper).
 
 **Uninstalling:** uninstall **Absolute Supreme** in Windows' *Installed apps*, or, with the zip, delete
-what it added: `dinput.dll`, `ddraw.dll`, `dxwrapper.dll`, `dxwrapper.ini`, `Supreme.asi`,
-`Supreme.ini`, `srDD_Vulkan.dll`, `srDD_D3D9.dll` and `srVP_Modern.dll`.
+what it added: `dinput.dll`, `Supreme.asi`, `Supreme.ini`, `srDD_Vulkan.dll`,
+`srDD_D3D9.dll` and `srVP_Modern.dll`.
 
 ## Playing without the CD
 
@@ -122,8 +122,6 @@ at once. You can't turn sharply while a jump is charging. The buttons can be cha
 Most people won't need to change anything. If you do:
 
 - **`Supreme.ini`** in the game folder: the settings below, each explained in the file.
-- **`dxwrapper.ini`**: fullscreen, borderless or windowed, anti-aliasing and vsync for the standard
-  DirectX 7 renderer ([display modes](deploy/README.md#display-modes)).
 - **The command line**, for one launch: options after `Supreme.exe` (in a shortcut or a launcher).
   `Supreme.exe --help` lists them.
 - **The game's own settings** (resolution, texture quality): its start-up window (hold **Shift**).
@@ -142,7 +140,7 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[General] Benchmark` | When a benchmark is done: `exit` the game, or open `benchmark.txt` in `notepad` (as the original) | `exit` | |
 | `[General] ReplayKeys` | F6 saves a replay, F7 shows the newest one saved on this track | `1` | |
 | `[General] AutoSaveReplays` | Save every run as a replay when it is over, in `Replays\` in the game folder | `1` | |
-| `[Display] Renderer` | `DirectX7`, `Vulkan` or `D3D9` (also accepted as `DirectX9`; see `[Renderer]`), `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
+| `[Display] Renderer` | `Vulkan` (falls back to `D3D9` where it doesn't work), `D3D9` (or `DirectX9`), the game's own `DirectX7`, `OpenGL`, ... or `config` | `Vulkan` | `--renderer NAME` |
 | `[Display] Widescreen` | `auto`, `off`, `16:9`, `21:9`, ... or `pillarbox` | `auto` | |
 | `[Display] Overlays` | Race HUD: `keep` its shape or `stretch` it | `keep` | |
 | `[Display] Menus` | Menus: `stretch` (as the original) or `keep` | `stretch` | |
@@ -207,7 +205,7 @@ Supreme.exe --config                                    (show the start-up setti
 
 The game runs under [CrossOver](https://www.codeweavers.com/crossover) on macOS (tested on Apple
 silicon) and under Wine or Proton on Linux (tested with Lutris). Use the **zip** and copy its files into
-the game folder inside the bottle or prefix. With `Renderer = Vulkan` races run at about 50–90 fps on an
+the game folder inside the bottle or prefix. With the Vulkan renderer (the default) races run at about 50–90 fps on an
 Apple-silicon Mac and at the screen's refresh rate (240 fps tested) on a Linux gaming PC. Setup and known
 issues: [deploy/WINE.md](deploy/WINE.md).
 
@@ -228,7 +226,8 @@ issues: [deploy/WINE.md](deploy/WINE.md).
 - [docs/BUILDING.md](docs/BUILDING.md): building from source, tests, packaging and CI.
 - [supreme-asi/README.md](supreme-asi/README.md): the plugin with all the fixes (`Supreme.asi`) and
   its command line.
-- [deploy/README.md](deploy/README.md): what goes in the game folder and why, and the dxwrapper settings.
+- [deploy/README.md](deploy/README.md): what goes in the game folder and why.
+- [loader/README.md](loader/README.md): the `dinput.dll` that loads the plugin.
 - [srdd/README.md](srdd/README.md): our renderer drivers (Vulkan and Direct3D 9).
 - [srvp/README.md](srvp/README.md): `srVP_Modern.dll`, the SSE2 geometry pipeline.
 - [docs/research](docs/research/README.md): how the engine works and what its file formats look like.
@@ -237,14 +236,15 @@ issues: [deploy/WINE.md](deploy/WINE.md).
 ## Credits
 
 - Housemarque, for the game.
-- [dxwrapper](https://github.com/elishacloud/dxwrapper) by Elisha Riedlinger (zlib licence), which
-  turns the game's DirectX 7 into Direct3D 9.
+- [dxwrapper](https://github.com/elishacloud/dxwrapper) by Elisha Riedlinger, which loaded our fixes and
+  turned the game's DirectX 7 into Direct3D 9 until our own loader and renderers replaced it. It first made
+  the game run well on a modern PC ([archive/dxwrapper](archive/dxwrapper/README.md)).
 - The Supreme Snowboarding community, whose findings over the years pointed the way.
 - Banner artwork generated with Google Gemini.
 
 ## Licence
 
 [MIT](LICENSE). That covers this project's own code and docs. The game itself, its files and its name
-belong to their rights holders; none of it is included here. dxwrapper and the Vulkan headers keep their
-own licences (in the zip's `licenses` folder). The controller drawings in `docs/images/gamepad-controls.svg`
+belong to their rights holders; none of it is included here. The Vulkan headers keep their own
+licence (in the zip's `licenses` folder), and so does dxwrapper (in `archive/dxwrapper`). The controller drawings in `docs/images/gamepad-controls.svg`
 are by Tokyoship (Wikimedia Commons), CC BY 3.0, with our labels added.

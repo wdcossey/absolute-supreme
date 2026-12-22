@@ -11,6 +11,16 @@ The aim is the same as on Windows: the original game, unmodified, with our DLLs 
 ## How the pieces stack
 
 ```
+Supreme.exe -> our dinput.dll (the loader) -> Supreme.asi
+            -> sr.dll -> srDD_Vulkan.dll -> winevulkan -> the driver (MoltenVK on macOS)
+                      or srDD_D3D9.dll  -> Wine's d3d9, or DXVK's
+```
+
+Vulkan is the default; D3D9 is used by itself where Vulkan does not work. **This is new (December 2026) and has
+not been run under Wine yet.** The tests below were done with the setup before it, in which dxwrapper loaded
+`Supreme.asi` and DirectX 7 was the default ([archive/dxwrapper](../archive/dxwrapper/README.md)):
+
+```
 Supreme.exe -> sr.dll -> srDD_DirectX7.dll (Direct3D 7)
             -> our ddraw.dll (dxwrapper stub) -> dxwrapper Dd7to9 -> d3d9.dll
                -> Wine's d3d9 (wined3d, OpenGL or Vulkan)   or   DXVK's d3d9 (Vulkan)
@@ -27,20 +37,20 @@ DirectX7`), so the OpenGL, Glide and software drivers never load, even if `rd_co
    CrossOver 23+ (macOS has no 32-bit libraries, so the old 32-bit Wine is not an option).
 2. Install the game into the prefix (or copy an installed game folder) and set it up as on Windows (README:
    CD files, `deploy/deploy.ps1` or the player zip).
-3. **Tell Wine to use our `ddraw.dll` and `dinput.dll`.** Wine prefers its own built-in versions, and then
-   dxwrapper and `Supreme.asi` never load:
+3. **Tell Wine to use our `dinput.dll`.** Wine prefers its own built-in version, and then `Supreme.asi` never
+   loads (a `ddraw` override from an older setup does no harm):
    ```
-   WINEDLLOVERRIDES="ddraw,dinput=n,b" wine Supreme.exe
+   WINEDLLOVERRIDES="dinput=n,b" wine Supreme.exe
    ```
-   `deploy/wine/supreme.sh` does this (copy it into the game folder). Or set both DLLs to
+   `deploy/wine/supreme.sh` does this (copy it into the game folder). Or set `dinput` to
    "Native then Builtin" in `winecfg` > Libraries.
 4. Optional: DXVK for Direct3D 9 on Vulkan (`winetricks dxvk`, or DXVK's 32-bit `d3d9.dll` in the game
    folder with `d3d9=n,b` added to the overrides). Without it Wine's own d3d9 is used.
 
 **Proton (Steam Deck / Steam on Linux):** add `Supreme.exe` as a non-Steam game and set its launch options to
-`WINEDLLOVERRIDES="ddraw,dinput=n,b" %command%`. Proton ships DXVK already.
+`WINEDLLOVERRIDES="dinput=n,b" %command%`. Proton ships DXVK already.
 
-**CrossOver (macOS / Linux):** create a bottle, then in the bottle's Wine configuration set `ddraw` and
+**CrossOver (macOS / Linux):** create a bottle, then in the bottle's Wine configuration set
 `dinput` to "Native then Builtin". Step by step, as tested: [macOS: tested setup](#macos-tested-setup-crossover).
 
 **Plain Wine on macOS:** Homebrew's `wine-stable` and `wine@devel` casks were disabled on 2026-09-01 (they fail
@@ -54,11 +64,10 @@ Tested 2026-12-20: Apple M6 (12 cores), macOS 27.2, CrossOver 26.3, Rosetta 2 in
 
 1. **Make a bottle:** Bottle > New Bottle, name `Supreme`, template **Windows 10 64-bit** (runs the 32-bit
    game through WoW64).
-2. **Overrides:** select the bottle > Wine Configuration > Libraries. Add `ddraw` and `dinput` and check both
-   show `(native, builtin)`. From a terminal instead:
+2. **Overrides:** select the bottle > Wine Configuration > Libraries. Add `dinput` and check it
+   shows `(native, builtin)`. From a terminal instead:
    ```
    CXWINE=~/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine   # or /Applications/...
-   "$CXWINE" --bottle Supreme reg add 'HKCU\Software\Wine\DllOverrides' /v ddraw  /d native,builtin /f
    "$CXWINE" --bottle Supreme reg add 'HKCU\Software\Wine\DllOverrides' /v dinput /d native,builtin /f
    ```
 3. **Run:** Run Command > browse to `Supreme.exe` (the game folder can stay in your Mac home: the bottle sees

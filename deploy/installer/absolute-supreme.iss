@@ -4,7 +4,7 @@
 ;   ISCC.exe /DStageDir=<staged package folder> /DAppVersion=<version> /O<output folder> absolute-supreme.iss
 ;
 ; It installs into an existing game folder (the one with Supreme.exe) and only adds files there; the
-; uninstaller removes exactly what it added (an existing Supreme.ini / dxwrapper.ini is kept as it was).
+; uninstaller removes exactly what it added (an existing Supreme.ini is kept).
 
 #ifndef StageDir
   #error Pass /DStageDir=<staged package folder>
@@ -47,45 +47,40 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Types]
 Name: "full"; Description: "Everything (recommended)"
-Name: "core"; Description: "The fixes only, with the original renderer and geometry code"
+Name: "core"; Description: "Without the faster geometry code"
 Name: "custom"; Description: "Choose"; Flags: iscustom
 
 [Components]
-Name: "core"; Description: "Absolute Supreme: start-up crash fix, sharp picture, widescreen, gamepad in the menus, no CD needed"; Types: full core custom; Flags: fixed
+Name: "core"; Description: "Absolute Supreme: start-up crash fix, Vulkan and Direct3D 9 renderers, widescreen, gamepad in the menus, no CD needed"; Types: full core custom; Flags: fixed
 Name: "srvp"; Description: "Faster geometry code (srVP_Modern.dll): used automatically; helps most on a Mac or Linux"; Types: full
-Name: "vulkan"; Description: "Vulkan renderer (srDD_Vulkan.dll): off until chosen in Supreme.ini or below"; Types: full
-Name: "d3d9"; Description: "Direct3D 9 renderer (srDD_D3D9.dll): off until chosen in Supreme.ini (Renderer = D3D9)"; Types: full
-
-[Tasks]
-Name: "usevulkan"; Description: "Use the Vulkan renderer (Renderer = Vulkan in Supreme.ini; DirectX7 otherwise)"; Components: vulkan; Flags: unchecked
 
 [Files]
 Source: "{#StageDir}\dinput.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
-Source: "{#StageDir}\ddraw.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
-Source: "{#StageDir}\dxwrapper.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 Source: "{#StageDir}\Supreme.asi"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 ; The player's settings survive an update; a fresh install gets the defaults. A Check (not
 ; onlyifdoesntexist) so that a skipped file is never registered for uninstall either.
 Source: "{#StageDir}\Supreme.ini"; DestDir: "{app}"; Components: core; Check: NotInGameFolder('Supreme.ini')
-Source: "{#StageDir}\dxwrapper.ini"; DestDir: "{app}"; Components: core; Check: NotInGameFolder('dxwrapper.ini')
 Source: "{#StageDir}\Absolute-Supreme-README.txt"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Components: core; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\srVP_Modern.dll"; DestDir: "{app}"; Components: srvp; Flags: ignoreversion
-Source: "{#StageDir}\srDD_Vulkan.dll"; DestDir: "{app}"; Components: vulkan; Flags: ignoreversion
-Source: "{#StageDir}\srDD_D3D9.dll"; DestDir: "{app}"; Components: d3d9; Flags: ignoreversion
+Source: "{#StageDir}\srDD_Vulkan.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
+Source: "{#StageDir}\srDD_D3D9.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 
 [INI]
-Filename: "{app}\Supreme.ini"; Section: "Display"; Key: "Renderer"; String: "Vulkan"; Tasks: usevulkan
+; An update from a version with dxwrapper: DirectX7 was the default then and needed it.
+Filename: "{app}\Supreme.ini"; Section: "Display"; Key: "Renderer"; String: "Vulkan"; Check: HadDxWrapperAndDirectX7
 
 [InstallDelete]
 ; An update that leaves a component out removes the copy an earlier install put there.
 Type: files; Name: "{app}\srVP_Modern.dll"; Components: not srvp
-Type: files; Name: "{app}\srDD_Vulkan.dll"; Components: not vulkan
-Type: files; Name: "{app}\srDD_D3D9.dll"; Components: not d3d9
+; dxwrapper is no longer used. Its settings file stays, in case the player changed it.
+Type: files; Name: "{app}\ddraw.dll"; Check: HadDxWrapper
+Type: files; Name: "{app}\dxwrapper.dll"; Check: HadDxWrapper
 
 [UninstallDelete]
 ; Logs and screenshots our files wrote. The game's own files (rd_config.txt included) stay.
 Type: files; Name: "{app}\Supreme.log"
+Type: files; Name: "{app}\Supreme-loader.log"
 Type: files; Name: "{app}\dxwrapper-supreme.log"
 Type: files; Name: "{app}\srDD_Vulkan.log"
 Type: files; Name: "{app}\srDD_D3D9.log"
@@ -100,6 +95,31 @@ end;
 function NotInGameFolder(const Name: String): Boolean;
 begin
   Result := not FileExists(ExpandConstant('{app}\') + Name);
+end;
+
+// Noted before anything is installed or deleted: whether an earlier version with dxwrapper is there
+// (dxwrapper.dll shows that ddraw.dll is dxwrapper's, not something of the player's).
+var
+  FoundDxWrapper, FoundDirectX7: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+  begin
+    FoundDxWrapper := FileExists(ExpandConstant('{app}\dxwrapper.dll'));
+    FoundDirectX7 := CompareText(Trim(GetIniString('Display', 'Renderer', '', ExpandConstant('{app}\Supreme.ini'))),
+                                 'DirectX7') = 0;
+  end;
+end;
+
+function HadDxWrapper(): Boolean;
+begin
+  Result := FoundDxWrapper;
+end;
+
+function HadDxWrapperAndDirectX7(): Boolean;
+begin
+  Result := FoundDxWrapper and FoundDirectX7;
 end;
 
 // The game's installer and the 1.035 update record the game folder as SUPREME_IDIR under

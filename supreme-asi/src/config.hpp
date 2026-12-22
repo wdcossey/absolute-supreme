@@ -18,7 +18,7 @@ struct Config {
   bool autoSaveReplays = true;       // [General] AutoSaveReplays: save every run when it is over
   bool rivalsFallback = true;        // [Fixes] RivalsFallback: -p rivals take a random AI path, not assert
   DeviceFilter deviceFilter = DeviceFilter::Joysticks;
-  std::string renderer = "DirectX7";  // [Display] Renderer: driver to use whatever rd_config.txt says, or "config"
+  std::string renderer = "Vulkan";  // [Display] Renderer: driver to use whatever rd_config.txt says, or "config"
   std::string widescreen = "auto";  // auto (from the game resolution), off, pillarbox, or W:H such as 21:9
   bool widenOverlays = true;        // race HUD keeps its proportions
   bool widenMenus = false;          // menus / loading images (flat 4:3 art) are stretched

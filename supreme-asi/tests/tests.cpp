@@ -590,7 +590,8 @@ struct Prepared {
   }
 };
 
-Prepared prepareRenderer(const std::string& configured, const std::string& ini, std::vector<std::string> arguments = {}) {
+Prepared prepareRenderer(const std::string& configured, const std::string& ini, std::vector<std::string> arguments = {},
+                         std::vector<std::wstring> drivers = {L"srDD_Vulkan.dll", L"srDD_D3D9.dll"}) {
   wchar_t temp[MAX_PATH];
   GetTempPathW(MAX_PATH, temp);
   const std::wstring dir = std::wstring(temp) + L"supreme_tests_" + std::to_wstring(GetCurrentProcessId()) + L"\\";
@@ -603,10 +604,12 @@ Prepared prepareRenderer(const std::string& configured, const std::string& ini, 
   } else {
     fail(__FILE__, __LINE__, "cannot write the test rd_config.txt");
   }
+  for (const std::wstring& driver : drivers) std::ofstream(std::filesystem::path(dir + driver)) << "x";
   Prepared p;
   p.files = supreme::parseArguments(arguments).files;
   p.driver = supreme::renderer::prepare(dir, {ini}, p.files);
   DeleteFileW(path.c_str());
+  for (const std::wstring& driver : drivers) DeleteFileW((dir + driver).c_str());
   RemoveDirectoryW(dir.c_str());
   return p;
 }
@@ -645,6 +648,54 @@ TEST(renderer_other_names_as_before) {
   CHECK_EQ(config.driver, "OpenGL");
   CHECK_EQ(config.key("api_name"), "(no override)");
   CHECK_EQ(prepareRenderer("DirectX7", "DirectX7", {"--renderer", "Unknown"}).key("api_name"), "\"Unknown\"");
+}
+
+// Our drivers always go through the override, also when rd_config.txt agrees: the start-up test may change it.
+TEST(renderer_vulkan_is_overridden_even_if_config_agrees) {
+  for (const char* configured : {"DirectX7", "Vulkan"}) {
+    const Prepared p = prepareRenderer(configured, "Vulkan");
+    CHECK_EQ(p.driver, "Vulkan");
+    CHECK_EQ(p.key("api_name"), "\"Vulkan\"");
+    CHECK_EQ(p.key("card_id"), "0");
+  }
+  CHECK_EQ(prepareRenderer("DirectX7", "NoSuchRenderer").driver, "Vulkan");
+  CHECK_EQ(prepareRenderer("DirectX7", "Vulkan", {"--card", "2"}).key("card_id"), "2");
+}
+
+// Supreme.ini's choice falls back when its file is missing; a renderer from the command line never does.
+TEST(renderer_missing_files_fall_back) {
+  CHECK_EQ(prepareRenderer("DirectX7", "Vulkan", {}, {L"srDD_D3D9.dll"}).key("api_name"), "\"D3D9\"");
+  const Prepared none = prepareRenderer("DirectX7", "Vulkan", {}, {});
+  CHECK_EQ(none.driver, "DirectX7");
+  CHECK_EQ(none.key("api_name"), "(no override)");
+  CHECK_EQ(prepareRenderer("OpenGL", "D3D9", {}, {L"srDD_Vulkan.dll"}).key("api_name"), "\"DirectX7\"");
+  CHECK_EQ(prepareRenderer("DirectX7", "DirectX7", {"--renderer", "Vulkan"}, {}).driver, "Vulkan");
+}
+
+TEST(renderer_probe_order) {
+  wchar_t temp[MAX_PATH];
+  GetTempPathW(MAX_PATH, temp);
+  const std::wstring dir = std::wstring(temp) + L"supreme_tests_probe_" + std::to_wstring(GetCurrentProcessId()) + L"\\";
+  std::filesystem::create_directory(dir);
+  for (const wchar_t* name : {L"srDD_Vulkan.dll", L"srDD_D3D9.dll"}) std::ofstream(std::filesystem::path(dir + name)) << "x";
+  std::string asked;
+  const auto run = [&](const std::string& start, const std::string& working) {
+    asked.clear();
+    return supreme::renderer::firstUsable(dir, start, [&](const std::string& driver, std::string& detail) {
+      asked += driver + " ";
+      detail = "test";
+      return driver == working;
+    });
+  };
+  CHECK_EQ(run("Vulkan", "Vulkan"), "Vulkan");
+  CHECK_EQ(asked, "Vulkan ");
+  CHECK_EQ(run("Vulkan", "D3D9"), "D3D9");
+  CHECK_EQ(asked, "Vulkan D3D9 ");
+  CHECK_EQ(run("Vulkan", ""), "DirectX7");
+  CHECK_EQ(run("D3D9", "Vulkan"), "DirectX7");  // never back up the list
+  CHECK_EQ(run("OpenGL", ""), "OpenGL");
+  CHECK_EQ(asked, "");
+  std::filesystem::remove_all(dir);
 }
 
 // ---------------------------------------------------------------------------------------------

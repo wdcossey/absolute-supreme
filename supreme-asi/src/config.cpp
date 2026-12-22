@@ -59,7 +59,7 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.fixStockData = ini.getBool("Fixes", "StockData", true);
   config.rivalsFallback = ini.getBool("Fixes", "RivalsFallback", true);
 
-  config.renderer = ini.get("Display", "Renderer", "DirectX7");
+  config.renderer = ini.get("Display", "Renderer", "Vulkan");
   config.widescreen = ini.get("Display", "Widescreen", "auto");
   config.widenOverlays = _stricmp(ini.get("Display", "Overlays", "keep").c_str(), "stretch") != 0;
   config.widenMenus = _stricmp(ini.get("Display", "Menus", "stretch").c_str(), "keep") == 0;
