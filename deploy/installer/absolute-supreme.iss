@@ -96,12 +96,44 @@ begin
 end;
 
 // The game's installer let players pick any folder; try the usual ones.
+// The game's installer and the 1.035 update record the game folder as SUPREME_IDIR under
+// "Housemarque\Installer" (no SOFTWARE\ in front; the Wise script's root byte says HKCU).
+// Tried under every root it could be in; the value is only used if it really holds Supreme.exe.
+function GameFolderFromRegistry(var Dir: String): Boolean;
+var
+  Roots: array of Integer;
+  I: Integer;
+begin
+  Result := False;
+  SetArrayLength(Roots, 3);
+  Roots[0] := HKCU;
+  Roots[1] := HKLM;
+  Roots[2] := HKCR;
+  for I := 0 to GetArrayLength(Roots) - 1 do
+    if (RegQueryStringValue(Roots[I], 'Housemarque\Installer', 'SUPREME_IDIR', Dir) or
+        RegQueryStringValue(Roots[I], 'Software\Housemarque\Installer', 'SUPREME_IDIR', Dir)) and
+       IsGameFolder(RemoveBackslashUnlessRoot(Dir)) then
+    begin
+      Dir := RemoveBackslashUnlessRoot(Dir);
+      Result := True;
+      Exit;
+    end;
+end;
+
 procedure InitializeWizard();
 var
   Candidates: array of String;
+  Dir: String;
   I: Integer;
 begin
+  // A previous Absolute Supreme install (Inno remembers its folder), then the game's own record.
   if IsGameFolder(WizardDirValue) then Exit;
+  if GameFolderFromRegistry(Dir) then
+  begin
+    WizardForm.DirEdit.Text := Dir;
+    Exit;
+  end;
+  // Otherwise, the usual places.
   SetArrayLength(Candidates, 8);
   Candidates[0] := 'C:\Games\Supreme';
   Candidates[1] := 'C:\Games\Supreme Snowboarding';
