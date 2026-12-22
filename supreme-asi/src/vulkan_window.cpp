@@ -49,16 +49,16 @@ void makeDpiAware() {
     return;
   }
   if (setContext && setContext(kPerMonitorAwareV2)) {
-    SLOG("DPI: made the process per-monitor DPI aware (v2) for srDD_Vulkan.dll, so the window's size is in real pixels");
+    SLOG("DPI: made the process per-monitor DPI aware (v2) for our renderer, so the window's size is in real pixels");
     return;
   }
   const DWORD error = GetLastError();
   if (setAware && setAware()) {
-    SLOG("DPI: made the process system DPI aware for srDD_Vulkan.dll (per-monitor failed, error %lu)", error);
+    SLOG("DPI: made the process system DPI aware for our renderer (per-monitor failed, error %lu)", error);
     return;
   }
   SLOG("WARNING: DPI: could not make the process DPI aware (error %lu); with display scaling above 100 %% the "
-       "Vulkan renderer gets a scaled-down window",
+       "renderer gets a scaled-down window",
        error);
 }
 

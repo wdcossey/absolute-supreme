@@ -543,6 +543,17 @@ int renderTests(Driver& d, bool fullscreen) {
   }
   colourFrames(device, open, hwnd, "windowed 640x480");
   drawTests(device, open, hwnd);
+  // Again without MSAA: other render targets, and every back end can read this depth buffer.
+  if (setOption("AntiAliasing", "0")) {
+    device->closeWindow();
+    if (device->openWindow(&open, &result) == kOk) {
+      note("without MSAA (depth reads: %s)", query("depthReadback").c_str());
+      drawTests(device, open, hwnd);
+    }
+    setOption("AntiAliasing", "8");
+    device->closeWindow();
+    check(device->openWindow(&open, &result) == kOk, "reopened with 8x MSAA");
+  }
   textureTests(device, open, hwnd);
   featureTests(device, open, hwnd);
 

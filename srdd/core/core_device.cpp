@@ -600,7 +600,7 @@ Error CoreDevice::openWindow(const OpenInfo* info, OpenResult* result) {
     return kWindowOpenFailed;
   }
   windowOpen_ = true;
-  readValid_ = false;
+  invalidateRead();
   // sr.dll's state after openWindow (spec 5): default shader word, whole-buffer viewport and scissor.
   shader_ = kDefaultShader;
   viewport_ = {0, 0, open_.width, open_.height, 0.0, 1.0};
@@ -616,7 +616,7 @@ void CoreDevice::closeWindow() {
     fpu::Guard fpuGuard;
     backend_->closeWindow();
   }
-  readValid_ = false;
+  invalidateRead();
   if (fullscreen_) leaveBorderless();
   windowOpen_ = false;
   fullscreen_ = false;
@@ -663,7 +663,7 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
   } else {
     ++framesSkipped_;
   }
-  readValid_ = false;
+  invalidateRead();
 
   const ULONGLONG now = GetTickCount64();
   if (!lastStatsLog_) lastStatsLog_ = now;
@@ -712,7 +712,7 @@ void CoreDevice::clearBuffers(const BufferFlags* flags) {
                          std::clamp(clear_.a, 0.0f, 1.0f)};
   const float depth = static_cast<float>(std::clamp(clear_.depth, 0.0, 1.0));
   backend_->clear(rect, (bits & 1) ? rgba : nullptr, (bits & 2) ? &depth : nullptr);
-  readValid_ = false;
+  invalidateRead();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -757,6 +757,14 @@ Error CoreDevice::bufferOp(const BufferCommand* command) {
   const uint64_t endX = static_cast<uint64_t>(command->x) + (vertical ? 1 : command->count);
   const uint64_t endY = static_cast<uint64_t>(command->y) + (vertical ? command->count : 1);
   if (endX > open_.width || endY > open_.height) return kInvalidValue;
+  // A few pixels: let the back end copy just those. Not for ever, though: many small reads of one
+  // image are cheaper from a copy of all of it.
+  if (command->buffer == 0 && !readValid_ && command->count >= 1 && command->count <= 64 && smallReads_ < kMaxSmallReads) {
+    const Rect area = {static_cast<uint32_t>(command->x), static_cast<uint32_t>(command->y),
+                       vertical ? 1 : static_cast<uint32_t>(command->count), vertical ? static_cast<uint32_t>(command->count) : 1};
+    ++smallReads_;
+    if (backend_->readPixels(area, static_cast<uint32_t*>(command->data))) return kOk;
+  }
   if (!readBack()) return kBufferLockFailed;
   for (K i = 0; i < command->count; ++i) {
     const size_t x = command->x + (vertical ? 0 : i), y = command->y + (vertical ? i : 0);
@@ -937,7 +945,7 @@ void CoreDevice::drawElements(K primitive, K count, K indexType, const void* ind
   triangles_ += triangles(primitive, count);
   stats_.counters[6] += triangles(primitive, count);
   stats_.counters[7] += count;
-  readValid_ = false;
+  invalidateRead();
 }
 
 void CoreDevice::drawArrays(K primitive, J first, K count) {
@@ -959,7 +967,7 @@ void CoreDevice::drawArrays(K primitive, J first, K count) {
   triangles_ += triangles(primitive, count);
   stats_.counters[6] += triangles(primitive, count);
   stats_.counters[7] += count;
-  readValid_ = false;
+  invalidateRead();
 }
 
 // ---------------------------------------------------------------------------------------------

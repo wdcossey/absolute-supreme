@@ -15,15 +15,15 @@ namespace supreme::renderer {
 namespace {
 
 constexpr const char* kRdConfig = "rd_config.txt";
-// The five shipped drivers, plus our own srDD_Vulkan.dll (srdd/, opt-in).
-constexpr const char* kDrivers[] = {"DirectX7", "DirectX6", "OpenGL", "Glide3x", "Software2", "Vulkan"};
+// The five shipped drivers, plus our own srDD_Vulkan.dll and srDD_D3D9.dll (srdd/, opt-in).
+constexpr const char* kDrivers[] = {"DirectX7", "DirectX6", "OpenGL", "Glide3x", "Software2", "Vulkan", "D3D9"};
 
 // Device number (card_id) Display_Config.exe picks for the hardware T&L device with dxwrapper's
-// device list; for OpenGL and Vulkan the only device is 0. Other drivers keep whatever rd_config.txt says.
+// device list; for OpenGL, Vulkan and D3D9 the only device is 0. Other drivers keep whatever rd_config.txt says.
 const char* defaultCard(const std::string& driver) {
   if (driver == "DirectX7") return "3";
   if (driver == "OpenGL") return "0";
-  if (driver == "Vulkan") return "0";
+  if (isOurs(driver)) return "0";
   return nullptr;
 }
 
@@ -251,7 +251,7 @@ std::string prepareDriver(const std::wstring& gameDir, const Options& options,
   std::string pinned = canonicalName(options.renderer);
   if (pinned.empty()) {
     SLOG("WARNING: [Display] Renderer = %s is not a renderer (DirectX7, DirectX6, OpenGL, Glide3x, Software2, "
-         "Vulkan or config): using DirectX7",
+         "Vulkan, D3D9 or config): using DirectX7",
          options.renderer.c_str());
     pinned = "DirectX7";
   }
@@ -269,6 +269,10 @@ std::string prepareDriver(const std::wstring& gameDir, const Options& options,
   return pinned;
 }
 }  // namespace
+
+bool isOurs(const std::string& driver) {
+  return driver == "Vulkan" || driver == "D3D9";
+}
 
 std::string canonicalName(const std::string& name) {
   for (const char* driver : kDrivers) {
