@@ -243,6 +243,7 @@ using ShellExecuteAFn = HINSTANCE(WINAPI*)(HWND, LPCSTR, LPCSTR, LPCSTR, LPCSTR,
 ShellExecuteAFn g_shellExecute = nullptr;
 std::wstring g_gameDir;
 bool g_openViewer = false;
+constexpr DWORD kExitDelayMs = 2000;  // after the result: the banner stays up this long
 
 bool endsWithBenchmarkTxt(const char* file) {
   if (!file) return false;
@@ -275,8 +276,23 @@ HINSTANCE WINAPI shellExecuteHook(HWND window, LPCSTR verb, LPCSTR file, LPCSTR 
   // for a thread that is already gone (under Wine the process hung for good after srDD had
   // unloaded). benchmark.txt is written and copied by now, and the game saves its race data after
   // a race, not at exit; only the drivers' end-of-run summaries are skipped.
-  SLOG("benchmark: done; ending the game instead of opening benchmark.txt (Benchmark = exit)");
-  TerminateProcess(GetCurrentProcess(), 0);
+  // A moment first, on a thread of our own, so the game goes on drawing its "completed" banner.
+  SLOG("benchmark: done; ending the game in %lu ms instead of opening benchmark.txt (Benchmark = exit)", kExitDelayMs);
+  HANDLE thread = CreateThread(
+      nullptr, 0,
+      [](LPVOID) -> DWORD {
+        Sleep(kExitDelayMs);
+        SLOG("benchmark: ending the game");
+        TerminateProcess(GetCurrentProcess(), 0);
+        return 0;
+      },
+      nullptr, 0, nullptr);
+  if (thread) {
+    CloseHandle(thread);
+  } else {
+    TerminateProcess(GetCurrentProcess(), 0);
+  }
+  return reinterpret_cast<HINSTANCE>(static_cast<INT_PTR>(33));  // > 32: success, as ShellExecute reports it
 }
 
 }  // namespace
