@@ -247,6 +247,8 @@ calls it with decoded state only; a back end never sees sr.dll's structs except 
 - **Small colour reads** (the flare test in races, #42) copy only the pixels asked for (`readPixels`).
 - **Limit: depth cannot be read back with MSAA on** (reads return the far plane, 1.0); D3D9 has no standard way
   to do it. The game only reads colour. The harness checks depth values without MSAA instead.
+- Microsoft's software renderer (Basic Render Driver, as on CI) covers the viewport's first column and row only
+  partly with MSAA on: it clips before D3D9's half-pixel shift. Seen in the harness, not on an RTX 5080.
 - `d3d9.dll` is loaded by name, so a DXVK `d3d9.dll` next to the game is used.
 
 ## Next

@@ -22,6 +22,7 @@ extern QueryFn g_query;
 using CaptureFn = int(__cdecl*)(uint32_t* pixels, int maxPixels, int* width, int* height);
 extern CaptureFn g_capture;  // srDDCaptureFrame: the presented image, overlay included
 bool setOption(const char* key, const char* value);
+bool softwareRenderer();  // Microsoft Basic Render Driver (WARP), as on CI runners
 std::string query(const char* key);  // the driver's log, srDD_<name>.log next to the DLL
 void check(bool ok, const char* format, ...);
 void note(const char* format, ...);

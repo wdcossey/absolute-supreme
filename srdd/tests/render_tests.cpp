@@ -153,7 +153,11 @@ void drawTests(Device* device, const OpenInfo& open, HWND hwnd) {
     const ViewPort quadrant = {320, 0, 320, 240, 0.0, 1.0};
     p.device()->setViewPort(&quadrant);
     p.fill(0.0f, kGreen);
-    const K in0 = p.pixel(320, 0), in1 = p.pixel(639, 239), in2 = p.pixel(480, 120);
+    // The software renderer clips at the viewport before D3D9's half-pixel shift, so with MSAA the
+    // viewport's first column and row are partly covered there; GPUs fill them.
+    const K inset = softwareRenderer() && query("samples") != "1" ? 1 : 0;
+    if (inset) note("software renderer with MSAA: corner pixel %s, checking one pixel further in", hex(p.pixel(320, 0)));
+    const K in0 = p.pixel(320 + inset, inset), in1 = p.pixel(639, 239), in2 = p.pixel(480, 120);
     const K outLeft = p.pixel(319, 120), outBelow = p.pixel(480, 240), outFar = p.pixel(160, 360);
     check(matches(in0, {0, 255, 0}) && matches(in1, {0, 255, 0}) && matches(in2, {0, 255, 0}),
           "viewport (320,0 320x240): fills the top-right quadrant (%s %s %s)", hex(in0), hex(in1), hex(in2));
