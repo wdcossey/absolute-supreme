@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <string>
 
+#include "supreme_version.h"
+
 namespace {
 
 HMODULE g_self = nullptr;
@@ -29,7 +31,7 @@ void logFailure(const char* what, DWORD error) {
   char line[256];
   SYSTEMTIME now = {};
   GetLocalTime(&now);
-  const int length = snprintf(line, sizeof(line), "%04u-%02u-%02u %02u:%02u:%02u %s (error %lu)\r\n", now.wYear, now.wMonth,
+  const int length = snprintf(line, sizeof(line), "%04u-%02u-%02u %02u:%02u:%02u loader " SUPREME_BUILD_VERSION ": %s (error %lu)\r\n", now.wYear, now.wMonth,
                               now.wDay, now.wHour, now.wMinute, now.wSecond, what, error);
   OutputDebugStringA(line);
   HANDLE file = CreateFileW((ownFolder() + L"Supreme-loader.log").c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr,

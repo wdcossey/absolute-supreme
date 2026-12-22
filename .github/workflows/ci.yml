@@ -31,8 +31,10 @@ jobs:
 
       - name: Build and test the loader (dinput.dll)
         shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
         run: |
-          cmake -S loader -B loader/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake -S loader -B loader/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DLOADER_VERSION=$env:VERSION"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build loader/build --config Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

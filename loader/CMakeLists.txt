@@ -11,11 +11,16 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+set(LOADER_VERSION "dev" CACHE STRING "Build label in the file's properties (CI passes the tag or commit)")
 option(LOADER_BUILD_TESTS "Build the loader's test (run with ctest)" ON)
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/Version.cmake)
+supreme_version_setup("${LOADER_VERSION}")
 
 add_library(dinput SHARED src/loader.cpp src/dinput.def)
 target_compile_definitions(dinput PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(dinput PRIVATE /W4 /permissive- /utf-8)
+supreme_version_resource(dinput dinput.dll "Absolute Supreme loader")
 
 if(LOADER_BUILD_TESTS)
   enable_testing()
