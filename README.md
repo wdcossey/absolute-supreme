@@ -1,5 +1,7 @@
 # Absolute Supreme
 
+![Absolute Supreme: Supreme Snowboarding enhancement project](assets/banner.jpg)
+
 Play **Supreme Snowboarding** (Housemarque, 1999; called *Boarder Zone* in the US) on a modern PC, on
 Windows, macOS or Linux. You need your own copy of the game; nothing of the game's is included, changed
 or cracked (see [why](#why-it-stays-pure)).
@@ -218,6 +220,7 @@ issues: [deploy/WINE.md](deploy/WINE.md).
 - [dxwrapper](https://github.com/elishacloud/dxwrapper) by Elisha Riedlinger (zlib licence), which
   turns the game's DirectX 7 into Direct3D 9.
 - The Supreme Snowboarding community, whose findings over the years pointed the way.
+- Banner artwork generated with Google Gemini.
 
 ## Licence
 
