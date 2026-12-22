@@ -94,7 +94,7 @@ const std::vector<Flag>& flags() {
          }
          return true;
        }},
-      {"--renderer", true, "--renderer NAME        DirectX7, DirectX6, OpenGL, Glide3x, Software2, Vulkan or D3D9",
+      {"--renderer", true, "--renderer NAME        DirectX7, DirectX6, OpenGL, Glide3x, Software2, Vulkan or DirectX9 (= D3D9)",
        [](LaunchOptions& o, const std::string& v) { return set(o, kRdConfig, "api_name", "\"" + v + "\""), true; }},
       {"--card", true, "--card N               Render device number (card_id)",
        [](LaunchOptions& o, const std::string& v) { return isNumber(v) && (set(o, kRdConfig, "card_id", v), true); }},

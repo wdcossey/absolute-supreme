@@ -14,6 +14,7 @@
 #include "file_redirect.hpp"
 #include "benchmark.hpp"
 #include "joystick_format.hpp"
+#include "renderer.hpp"
 #include "stock_fixes.hpp"
 
 namespace {
@@ -522,6 +523,79 @@ TEST(benchmark_option_sets_play_and_replay) {
       supreme::parseArguments({"--play", "alpine/easy", "--benchmark", "Data/Levels/Village/Tracks/Easy/replays/x.dat"});
   CHECK_EQ(both.play.env, "alpine");
   CHECK(!supreme::parseArguments({"--replay", "0"}).warnings.empty());  // reserved for watching replays
+}
+
+// ---------------------------------------------------------------------------------------------
+// renderer::prepare: what the game reads from rd_config.txt. It loads srDD_<api_name>.dll, so another name
+// for a driver (DirectX9 for D3D9) must arrive as the driver's own.
+
+struct Prepared {
+  std::string driver;
+  std::map<supreme::RelativePath, FileOverride> files;
+
+  std::string key(const char* name) const {
+    const auto f = files.find("rd_config.txt");
+    if (f == files.end()) return "(no override)";
+    const auto k = f->second.keys.find(name);
+    return k == f->second.keys.end() ? "(no override)" : k->second;
+  }
+};
+
+Prepared prepareRenderer(const std::string& configured, const std::string& ini, std::vector<std::string> arguments = {}) {
+  wchar_t temp[MAX_PATH];
+  GetTempPathW(MAX_PATH, temp);
+  const std::wstring dir = std::wstring(temp) + L"supreme_tests_" + std::to_wstring(GetCurrentProcessId()) + L"\\";
+  const std::wstring path = dir + L"rd_config.txt";
+  CreateDirectoryW(dir.c_str(), nullptr);
+  FILE* f = nullptr;
+  if (_wfopen_s(&f, path.c_str(), L"wb") == 0 && f) {
+    std::fprintf(f, "api_name\t= \"%s\";\r\ncard_id\t= 3;\r\n", configured.c_str());
+    std::fclose(f);
+  } else {
+    fail(__FILE__, __LINE__, "cannot write the test rd_config.txt");
+  }
+  Prepared p;
+  p.files = supreme::parseArguments(arguments).files;
+  p.driver = supreme::renderer::prepare(dir, {ini}, p.files);
+  DeleteFileW(path.c_str());
+  RemoveDirectoryW(dir.c_str());
+  return p;
+}
+
+TEST(renderer_names) {
+  using supreme::renderer::canonicalName;
+  CHECK_EQ(canonicalName("directx7"), "DirectX7");
+  CHECK_EQ(canonicalName("d3d9"), "D3D9");
+  CHECK_EQ(canonicalName("DirectX9"), "D3D9");
+  CHECK_EQ(canonicalName("directx9"), "D3D9");
+  CHECK_EQ(canonicalName("DirectX8"), "");
+}
+
+TEST(renderer_directx9_reaches_the_game_as_d3d9) {
+  for (const char* name : {"DirectX9", "directx9", "D3D9"}) {
+    const Prepared flag = prepareRenderer("DirectX7", "DirectX7", {"--renderer", name});
+    CHECK_EQ(flag.driver, "D3D9");
+    CHECK_EQ(flag.key("api_name"), "\"D3D9\"");
+    CHECK_EQ(flag.key("card_id"), "0");
+
+    const Prepared ini = prepareRenderer("DirectX7", name);
+    CHECK_EQ(ini.driver, "D3D9");
+    CHECK_EQ(ini.key("api_name"), "\"D3D9\"");
+    CHECK_EQ(ini.key("card_id"), "0");
+  }
+  const Prepared config = prepareRenderer("DirectX9", "config");
+  CHECK_EQ(config.driver, "D3D9");
+  CHECK_EQ(config.key("api_name"), "\"D3D9\"");
+}
+
+TEST(renderer_other_names_as_before) {
+  const Prepared agrees = prepareRenderer("DirectX7", "DirectX7");
+  CHECK_EQ(agrees.driver, "DirectX7");
+  CHECK_EQ(agrees.key("api_name"), "(no override)");
+  const Prepared config = prepareRenderer("OpenGL", "config");
+  CHECK_EQ(config.driver, "OpenGL");
+  CHECK_EQ(config.key("api_name"), "(no override)");
+  CHECK_EQ(prepareRenderer("DirectX7", "DirectX7", {"--renderer", "Unknown"}).key("api_name"), "\"Unknown\"");
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -63,6 +63,8 @@ if(SUPREME_BUILD_TESTS)
     src/iat.cpp
     src/log.cpp
     src/joystick_format.cpp
+    src/game_config.cpp
+    src/renderer.cpp
   )
   target_include_directories(supreme_tests PRIVATE src)
   target_compile_definitions(supreme_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500)
