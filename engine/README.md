@@ -11,10 +11,10 @@ C++20, SDL3 and OpenGL 3.3. Builds on Windows, Linux and macOS.
 | Milestone | State |
 |---|---|
 | 1. Config parser + case-insensitive file layer | done: reads 1,106 of 1,107 shipped configs (the other has a stray `}`), decodes every texture |
-| 2. Track viewer | working: B-spline terrain with blended ground materials and baked shadows, placed objects with their meshes and textures, environment-cube sky, AI paths, fences, markers; every environment loads |
+| 2. Track viewer | working: B-spline terrain with blended ground materials and baked shadows, placed objects with their meshes and textures, the start / checkpoint / finish banners, fences bent along their splines ([objects](docs/objects.md)), environment-cube sky, AI paths, markers; every environment loads |
 | 3. Rider animation | in progress: skeleton, sequences, pose blending and all 11 morph states decoded and tested (`src/anim`), leg IK (feet adapting to terrain, board edge and powder); the viewer shows any rider skinned on its board at the start, riding or playing a trick |
 | 4. Replay playback | working: every shipped `Replay_N.dat` / `Guide.dat` (61 files) loads; the viewer plays them on the course with the recorded pose, leg IK and interpolation like the game's Ghost_Player, chase camera ([format](docs/formats-replay.md)) |
-| 5. Player physics | phases 1 and 2: the game's rigid body, per-tick forces, board contact (three board points from the pose, push-out, pose rebuilt from the points, landing), rotation (box inertia, steering and flip torques, air righting), jumps, the halfpipe fixplanes, and the keyboard / joystick devices and player controller, decoded and implemented (`src/physics`, [notes](docs/physics.md)); flights match the replays to 1.5 mm at landing (median over 1,476 track flights); object collisions (the board outline swept against the objects' space models, the hit impulse at its time of impact, resting on objects, push-out; the replays' hard hits reproduced to 0.12 m, median); `--ride` makes the rider playable. Not yet: fence collisions, the stumble, the halfpipe rotation helper, trick ids |
+| 5. Player physics | phases 1 and 2: the game's rigid body, per-tick forces, board contact (three board points from the pose, push-out, pose rebuilt from the points, landing), rotation (box inertia, steering and flip torques, air righting), jumps, the halfpipe fixplanes, and the keyboard / joystick devices and player controller, decoded and implemented (`src/physics`, [notes](docs/physics.md)); flights match the replays to 1.5 mm at landing (median over 1,476 track flights); object collisions (the board outline swept against the objects' space models, the hit impulse at its time of impact, resting on objects, push-out; the replays' hard hits reproduced to 0.12 m, median); `--ride` makes the rider playable; a fall ends as in the game, back on the course's safety spline facing down it (all 13 resets in the replays reproduced to 3 cm). Not yet: fence collisions, the stumble, the halfpipe rotation helper, trick ids; bumps throw the rider into the air more often than in the game (measured, not solved: [notes](docs/physics.md#bumps-the-rider-leaves-the-snow-where-the-games-stays-down-78-not-solved)) |
 | 6. Tricks, AI, sound, menus | later |
 
 ## Build
@@ -52,7 +52,8 @@ Right steer, Up crouches (and pushes off when slow), Down slows down, Ctrl jumps
 while charging pick a spin or flip), Shift sharpens the turn and gives air control, Alt is the trick key,
 Backspace restarts; the camera chases. Objects are solid (their space models; fences not yet): a hard
 hit makes the rider fall, a board can rest and slide on rails, logs and roofs; hits are printed and shown
-in the title bar.
+in the title bar. A fall ends about 2.5 s after the rider has slowed down, back on the course facing down
+it (the game's safety splines), as printed.
 `--ride-input` scripts the keys (`name[=value]@time[+duration]`, names steer, jump, trick, sharpen,
 forward, back; e.g. `"forward@0.2+1.5,steer=-1@3,jump=1@4+0.5"`) and `--ride-time` simulates that many
 seconds before the first frame, so `--ride-time 4.3 --screenshot out.png` works headless.
