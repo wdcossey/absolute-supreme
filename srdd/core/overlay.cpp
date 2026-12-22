@@ -102,8 +102,9 @@ void Overlay::build(OverlayMode mode, const OverlayStats& s, uint32_t width, uin
   if (mode == OverlayMode::Stats) {
     snprintf(lines[n++], sizeof(lines[0]), "draws %lu  triangles %lu", s.draws, s.triangles);
     snprintf(lines[n++], sizeof(lines[0]), "uploads %lu  pipelines %zu (+%zu)", s.uploads, s.pipelines, s.newPipelines);
-    snprintf(lines[n++], sizeof(lines[0]), "MSAA %ux  AF %ux  vsync %s%s", s.samples, s.anisotropy, s.present,
-             s.wireframe == WireMode::Off ? "" : s.wireframe == WireMode::Edges ? "  edges" : "  wireframe");
+    snprintf(lines[n++], sizeof(lines[0]), "MSAA %ux  AF %ux  vsync %s%s%s", s.samples, s.anisotropy, s.present,
+             s.wireframe == WireMode::Off ? "" : s.wireframe == WireMode::Edges ? "  edges" : "  wireframe",
+             s.debugView == DebugView::Off ? "" : s.debugView == DebugView::Mips ? "  mips" : "  overdraw");
     snprintf(lines[n++], sizeof(lines[0]), "buffer %ux%u  window %ux%u", s.bufferWidth, s.bufferHeight, width, height);
   }
   const bool graph = mode != OverlayMode::Fps;

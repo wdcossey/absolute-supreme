@@ -351,6 +351,135 @@ void wireframeTests(Device* device, const OpenInfo& open, HWND hwnd) {
         "Wireframe 0 is off again; 2 and outline are refused");
 }
 
+// Gamma: the presented image is corrected (0.502 ^ 1/2 = 0.708), the frame buffer the game reads is not.
+void gammaTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  if (!g_capture) return;
+  Painter p(device, open, hwnd);
+  // A red quarter in the top left on grey, presented; the image comes back through srDDCaptureFrame.
+  auto present = [&](std::vector<uint32_t>& rgba, int& width, int& height, K& readBack) {
+    for (int attempt = 0; attempt < 6; ++attempt) {
+      const float half[4] = {0.5f, 0, 0, 1};
+      if (rgba.empty()) rgba.assign(static_cast<size_t>(8192) * 4096, 0);
+      const bool got = g_capture(rgba.data(), static_cast<int>(rgba.size()), &width, &height) == 0;
+      if (got && attempt >= 2) return true;
+      p.begin(0.5f, 0.5f, 0.5f);
+      p.quad(-1, 0, 0, 1, 0.5f, half);
+      readBack = p.pixel(open.width - 10, open.height - 10);
+      p.end();
+    }
+    return false;
+  };
+  struct Seen {
+    bool ok = false;
+    K inside = 0, right = 0, below = 0, corner = 0, readBack = 0;
+  };
+  auto look = [&](const char* gamma) {
+    Seen s;
+    std::vector<uint32_t> rgba;
+    int w = 0, h = 0;
+    s.ok = setOption("Gamma", gamma) && present(rgba, w, h, s.readBack);
+    auto at = [&](int x, int y) { return static_cast<K>(rgba[static_cast<size_t>(y) * w + x]); };
+    if (s.ok) s.inside = at(w / 4, h / 4), s.right = at(w * 3 / 4, h / 4), s.below = at(w / 4, h * 3 / 4), s.corner = at(w - 1, h - 1);
+    return s;
+  };
+  const Seen off = look("1.0"), on = look("2.0"), dark = look("0.5"), back = look("1");
+  auto grey = [](const Seen& s, int v) {
+    return matches(s.right, {v, v, v}) && matches(s.below, {v, v, v}) && matches(s.corner, {v, v, v});
+  };
+  check(off.ok && matches(off.inside, {128, 0, 0}) && grey(off, 128), "Gamma 1.0: presented as drawn (%s, %s)", hex(off.inside), hex(off.right));
+  check(on.ok && matches(on.inside, {181, 0, 0}) && grey(on, 181) && matches(on.readBack, {128, 128, 128}),
+        "Gamma 2.0: presented brighter, right way up and to the edges (%s, %s), the frame buffer unchanged (%s)", hex(on.inside),
+        hex(on.corner), hex(on.readBack));
+  check(dark.ok && matches(dark.inside, {64, 0, 0}) && grey(dark, 64), "Gamma 0.5: darker (%s, %s)", hex(dark.inside), hex(dark.right));
+  check(back.ok && grey(back, 128), "Gamma back to 1: as drawn again (%s)", hex(back.right));
+  // A new frame buffer (the gamma pass keeps a reference to it).
+  setOption("Gamma", "2.0");
+  const bool reopened = reopen(device, open);
+  const Seen again = look("2.0");
+  check(reopened && again.ok && grey(again, 181), "Gamma 2.0 after the window was reopened (%s)", hex(again.right));
+  const bool refused = !setOption("Gamma", "0") && !setOption("Gamma", "bright") && !setOption("Gamma", "9");
+  setOption("Gamma", "1.0");
+  check(refused, "Gamma 0, bright and 9 are refused");
+}
+
+// DebugView = overdraw: each draw adds one step where it passes the depth test, from black every frame.
+void overdrawTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  Painter p(device, open, hwnd);
+  setOption("DebugView", "overdraw");
+  p.begin(0.5f, 0.5f, 0.5f);
+  p.quad(-0.8f, -0.8f, 0.4f, 0.8f, 0.5f, kRed);
+  p.quad(-0.4f, -0.8f, 0.8f, 0.8f, 0.25f, kGreen);  // nearer: overlaps in the middle
+  p.quad(-0.8f, -0.8f, 0.8f, 0.8f, 0.9f, kBlue);    // behind both
+  const K once = p.pixel(120, 240), twice = p.pixel(320, 240), outside = p.pixel(10, 10);
+  p.end();
+  check(matches(once, {28, 14, 5}, 1) && matches(twice, {56, 28, 10}, 1) && matches(outside, {0, 0, 0}, 0),
+        "DebugView overdraw: drawn once %s, twice %s, not at all %s; hidden pixels do not count", hex(once), hex(twice), hex(outside));
+  // As a race frame: only depth is cleared by the game.
+  device->beginFrame();
+  p.reset();
+  p.clear(0, 0, 0, 2);
+  p.quad(-0.8f, -0.8f, 0.8f, 0.8f, 0.5f, kRed);
+  const K next = p.pixel(320, 240);
+  p.end();
+  check(matches(next, {28, 14, 5}, 1), "DebugView overdraw: the next frame starts from black without a colour clear (%s)", hex(next));
+  setOption("DebugView", "off");
+}
+
+// DebugView = mips: the tint shows the level the GPU samples; holes in a cut-out texture stay holes.
+void mipViewTests(Device* device, const OpenInfo& open, HWND hwnd) {
+  Painter p(device, open, hwnd);
+  // 64x64 black, 7 levels; the right half has alpha 0.
+  std::vector<std::vector<K>> levels;
+  PixelFormatList formats = {};
+  device->getTextureFormats(&formats);
+  Texture t = {};
+  t.format = formats.formats[0];
+  t.width = t.height = 64;
+  t.lastLevel = 6;
+  for (K i = 0; i < 7; ++i) {
+    const K size = 64 >> i;
+    levels.emplace_back(size * size, 0xff000000u);
+    for (K y = 0; y < size; ++y) {
+      for (K x = size / 2; x < size && size > 1; ++x) levels.back()[y * size + x] = 0;
+    }
+    t.bytes += size * size * 4;
+  }
+  for (K i = 0; i < 7; ++i) t.levels[i] = levels[i].data();
+  const TexParms trilinear = {1u << 4 | 1u << 6 | 2u << 8, 0.0f};
+  device->setTextureParameters(0, &trilinear);
+  setOption("AnisotropicFiltering", "0");
+  // The 320x240 pixel middle quad, with the texture at texels per pixel = scale.
+  auto draw = [&](const char* view, float scale, bool cutOut, K& hole) {
+    setOption("DebugView", view);
+    p.begin(0, 0, 1);
+    device->bindTexture(0, &t);
+    p.shader((shaderWord(kDepthLessEqual, true, true, 1, 0, cutOut) & ~(3u << 10)) | 1u << 15);  // env 0: texture
+    const float white[4] = {1, 1, 1, 1};
+    const float u = 320 / 64.0f * scale, v = 240 / 64.0f * scale;
+    Mesh m;
+    m.add(-0.5f, -0.5f, 0.5f, white, 0, v);
+    m.add(-0.5f, 0.5f, 0.5f, white, 0, 0);
+    m.add(0.5f, 0.5f, 0.5f, white, u, 0);
+    m.add(0.5f, -0.5f, 0.5f, white, u, v);
+    p.draw(m, {0, 1, 2, 0, 2, 3});
+    const K solid = p.pixel(160 + 16, 240);
+    hole = p.pixel(160 + 48, 240);  // the texture's transparent half at scale 1
+    device->bindTexture(0, nullptr);
+    p.end();
+    return solid;
+  };
+  K hole = 0, unused = 0;
+  const K plain = draw("off", 1, true, unused), full = draw("mips", 1, true, hole), quarter = draw("mips", 4, false, unused);
+  check(matches(plain, {0, 0, 0}) && matches(full, {153, 0, 0}, 4), "DebugView mips: level 0 is tinted red (%s, without the view %s)", hex(full),
+        hex(plain));
+  check(matches(quarter, {0, 153, 0}, 6), "DebugView mips: at a quarter of the size, level 2 is green (%s)", hex(quarter));
+  check(matches(hole, {0, 0, 255}), "DebugView mips: a hole in a cut-out texture is not tinted (%s)", hex(hole));
+  setOption("DebugView", "off");
+  setOption("AnisotropicFiltering", "16");
+  device->deleteTexture(&t);
+  check(!setOption("DebugView", "textures"), "DebugView textures is refused");
+}
+
 // Hotkeys: the actions (the keys themselves need the focus, which the harness does not take).
 void hotkeyTests() {
   setOption("Overlay", "off");
@@ -374,6 +503,12 @@ void hotkeyTests() {
     wires += (i ? " " : "") + query("Wireframe");
   }
   check(wires == "edges wireframe off", "F11 cycles wireframe: %s", wires.c_str());
+  std::string views;
+  for (int i = 0; i < 3; ++i) {
+    setOption("Hotkey", "Shift+F11");
+    views += (i ? " " : "") + query("DebugView");
+  }
+  check(views == "mips overdraw off", "Shift+F11 cycles the debug views: %s", views.c_str());
   check(!setOption("Hotkey", "F10"), "F10 is not a hotkey (Windows' menu key)");
 }
 
@@ -420,6 +555,9 @@ void featureTests(Device* device, const OpenInfo& open, HWND hwnd) {
   vsyncTests(device, open, hwnd);
   overlayTests(device, open, hwnd);
   wireframeTests(device, open, hwnd);
+  gammaTests(device, open, hwnd);
+  overdrawTests(device, open, hwnd);
+  mipViewTests(device, open, hwnd);
   hotkeyTests();
   screenshotTests(device, open, hwnd);
 }

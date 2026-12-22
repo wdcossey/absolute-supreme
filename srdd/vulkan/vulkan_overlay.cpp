@@ -30,18 +30,22 @@ bool VulkanBackend::createOverlayDevice() {
     ci.pCode = code.words;
     return vkCreateShaderModule(device_, &ci, nullptr, &out) == VK_SUCCESS;
   };
-  const VkPushConstantRange push = {VK_SHADER_STAGE_VERTEX_BIT, 0, 8};
+  const VkPushConstantRange push[2] = {{VK_SHADER_STAGE_VERTEX_BIT, 0, 8}, {VK_SHADER_STAGE_FRAGMENT_BIT, 16, 4}};
+  VkSamplerCreateInfo linear = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+  linear.magFilter = linear.minFilter = VK_FILTER_LINEAR;
+  linear.addressModeU = linear.addressModeV = linear.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   li.setLayoutCount = 1;
   li.pSetLayouts = &singleSetLayout_;
-  li.pushConstantRangeCount = 1;
-  li.pPushConstantRanges = &push;
-  VkDescriptorPoolSize size = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1};
+  li.pushConstantRangeCount = 2;
+  li.pPushConstantRanges = push;
+  VkDescriptorPoolSize size = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};  // the font, the game's frame
   VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-  pi.maxSets = 1;
+  pi.maxSets = 2;
   pi.poolSizeCount = 1;
   pi.pPoolSizes = &size;
   return module(shaders::overlayVertex(), overlayVertex_) && module(shaders::overlayFragment(), overlayFragment_) &&
+         module(shaders::gamma(), gammaFragment_) && vkCreateSampler(device_, &linear, nullptr, &linearSampler_) == VK_SUCCESS &&
          vkCreatePipelineLayout(device_, &li, nullptr, &overlayLayout_) == VK_SUCCESS &&
          vkCreateDescriptorPool(device_, &pi, nullptr, &overlayPool_) == VK_SUCCESS;
 }
@@ -54,6 +58,12 @@ void VulkanBackend::destroyOverlayDevice() {
   if (overlayLayout_) vkDestroyPipelineLayout(device_, overlayLayout_, nullptr);
   if (overlayVertex_) vkDestroyShaderModule(device_, overlayVertex_, nullptr);
   if (overlayFragment_) vkDestroyShaderModule(device_, overlayFragment_, nullptr);
+  if (gammaFragment_) vkDestroyShaderModule(device_, gammaFragment_, nullptr);
+  if (linearSampler_) vkDestroySampler(device_, linearSampler_, nullptr);
+  gammaFragment_ = VK_NULL_HANDLE;
+  linearSampler_ = VK_NULL_HANDLE;
+  gammaSet_ = VK_NULL_HANDLE;
+  gammaView_ = VK_NULL_HANDLE;
   overlayPool_ = VK_NULL_HANDLE;
   fontSet_ = VK_NULL_HANDLE;
   overlayLayout_ = VK_NULL_HANDLE;
@@ -211,12 +221,47 @@ bool VulkanBackend::createOverlayTargets() {
     overlayPipeline_ = VK_NULL_HANDLE;
     return false;
   }
+  stages[1].module = gammaFragment_;
+  blend.blendEnable = VK_FALSE;
+  if (vkCreateGraphicsPipelines(device_, pipelineCache_, 1, &ci, nullptr, &gammaPipeline_) != VK_SUCCESS) {
+    gammaPipeline_ = VK_NULL_HANDLE;  // frames are then blitted without the correction
+    VLOG("WARNING: could not create the gamma pipeline: Gamma has no effect");
+  }
+  return true;
+}
+
+// True if this frame is drawn through the gamma pass; its descriptor set then refers to colour_.
+bool VulkanBackend::gammaReady() {
+  if (gammaExponent_ == 1.0f || !gammaPipeline_ || imageIndex_ >= swapFramebuffers_.size()) return false;
+  if (gammaView_ == colour_.view) return true;
+  if (!gammaSet_) {
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    ai.descriptorPool = overlayPool_;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &singleSetLayout_;
+    if (vkAllocateDescriptorSets(device_, &ai, &gammaSet_) != VK_SUCCESS) {
+      gammaSet_ = VK_NULL_HANDLE;
+      return false;
+    }
+  }
+  // The view only changes with the frame buffer, and closeWindow waits for the GPU before that: no frame in
+  // flight uses the set here.
+  VkDescriptorImageInfo image = {linearSampler_, colour_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+  write.dstSet = gammaSet_;
+  write.descriptorCount = 1;
+  write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  write.pImageInfo = &image;
+  vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+  gammaView_ = colour_.view;
   return true;
 }
 
 void VulkanBackend::destroyOverlayTargets() {
   if (!device_) return;
   if (overlayPipeline_) vkDestroyPipeline(device_, overlayPipeline_, nullptr);
+  if (gammaPipeline_) vkDestroyPipeline(device_, gammaPipeline_, nullptr);
+  gammaPipeline_ = VK_NULL_HANDLE;
   for (VkFramebuffer f : swapFramebuffers_) vkDestroyFramebuffer(device_, f, nullptr);
   for (VkImageView v : swapViews_) vkDestroyImageView(device_, v, nullptr);
   if (overlayPass_) vkDestroyRenderPass(device_, overlayPass_, nullptr);
@@ -227,13 +272,28 @@ void VulkanBackend::destroyOverlayTargets() {
 }
 
 bool VulkanBackend::recordOverlay(VkCommandBuffer cmd) {
-  if (overlay_.empty() || !overlayPipeline_ || imageIndex_ >= swapFramebuffers_.size() || !ensureFont()) return false;
+  if (!overlayPipeline_ || imageIndex_ >= swapFramebuffers_.size()) return false;
+  const bool overlay = !overlay_.empty() && ensureFont();
+  if (!overlay && gammaBlits_.empty()) return false;
+  std::vector<OverlayVertex> vertices;
+  for (const VkImageBlit& b : gammaBlits_) {
+    const float x0 = static_cast<float>(b.dstOffsets[0].x), x1 = static_cast<float>(b.dstOffsets[1].x);
+    const float y0 = static_cast<float>(b.dstOffsets[0].y), y1 = static_cast<float>(b.dstOffsets[1].y);
+    const float u0 = static_cast<float>(b.srcOffsets[0].x) / width_, u1 = static_cast<float>(b.srcOffsets[1].x) / width_;
+    const float v0 = static_cast<float>(b.srcOffsets[0].y) / height_, v1 = static_cast<float>(b.srcOffsets[1].y) / height_;
+    constexpr uint32_t kWhite = 0xffffffffu;
+    const OverlayVertex a = {x0, y0, u0, v0, kWhite}, c = {x1, y0, u1, v0, kWhite}, d = {x0, y1, u0, v1, kWhite},
+                        e = {x1, y1, u1, v1, kWhite};
+    vertices.insert(vertices.end(), {a, c, d, d, c, e});
+  }
+  const uint32_t frameVertices = static_cast<uint32_t>(vertices.size());
+  if (overlay) vertices.insert(vertices.end(), overlay_.begin(), overlay_.end());
   VkBuffer buffer;
   VkDeviceSize offset;
-  const VkDeviceSize bytes = overlay_.size() * sizeof(OverlayVertex);
+  const VkDeviceSize bytes = vertices.size() * sizeof(OverlayVertex);
   void* p = allocate(bytes, 16, buffer, offset);
   if (!p) return false;
-  memcpy(p, overlay_.data(), static_cast<size_t>(bytes));
+  memcpy(p, vertices.data(), static_cast<size_t>(bytes));
   imageBarrier(cmd, images_[imageIndex_], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
@@ -242,16 +302,24 @@ bool VulkanBackend::recordOverlay(VkCommandBuffer cmd) {
   bi.framebuffer = swapFramebuffers_[imageIndex_];
   bi.renderArea = {{0, 0}, extent_};
   vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, overlayPipeline_);
   const VkViewport viewport = {0, 0, static_cast<float>(extent_.width), static_cast<float>(extent_.height), 0, 1};
   const VkRect2D scissor = {{0, 0}, extent_};
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
   const float scale[2] = {2.0f / extent_.width, 2.0f / extent_.height};
   vkCmdPushConstants(cmd, overlayLayout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(scale), scale);
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, overlayLayout_, 0, 1, &fontSet_, 0, nullptr);
   vkCmdBindVertexBuffers(cmd, 0, 1, &buffer, &offset);
-  vkCmdDraw(cmd, static_cast<uint32_t>(overlay_.size()), 1, 0, 0);
+  if (frameVertices) {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, gammaPipeline_);
+    vkCmdPushConstants(cmd, overlayLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof(gammaExponent_), &gammaExponent_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, overlayLayout_, 0, 1, &gammaSet_, 0, nullptr);
+    vkCmdDraw(cmd, frameVertices, 1, 0, 0);
+  }
+  if (overlay) {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, overlayPipeline_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, overlayLayout_, 0, 1, &fontSet_, 0, nullptr);
+    vkCmdDraw(cmd, static_cast<uint32_t>(overlay_.size()), 1, frameVertices, 0);
+  }
   vkCmdEndRenderPass(cmd);  // leaves the image in PRESENT_SRC
   // The game's draws bind their own pipeline, sets and buffers again after this.
   boundPipeline_ = VK_NULL_HANDLE;

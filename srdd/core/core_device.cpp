@@ -168,6 +168,7 @@ void CoreDevice::updateOverlay() {
     const std::string present = backend_->query("present");
     s.present = present.c_str();
     s.wireframe = c.wireframe;
+    s.debugView = c.debugView;
     s.bufferWidth = open_.width;
     s.bufferHeight = open_.height;
     overlay_.build(c.overlay, s, width, height, overlayVertices_);
@@ -189,6 +190,7 @@ void CoreDevice::updateOverlay() {
 //   F8  VSync: on -> mailbox -> off -> on
 //   F9  Overlay: off -> fps -> graph -> stats -> off
 //   F11 Wireframe: off -> edges -> wireframe -> off
+//   Shift+F11 DebugView: off -> mips -> overdraw -> off
 //   F12 screenshot
 void CoreDevice::pollHotkeys() {
   static constexpr int kKeys[4] = {VK_F8, VK_F9, VK_F11, VK_F12};
@@ -196,7 +198,10 @@ void CoreDevice::pollHotkeys() {
   const bool focused = config().hotkeys && hwnd_ && GetForegroundWindow() == GetAncestor(hwnd_, GA_ROOT);
   for (int i = 0; i < 4; ++i) {
     const bool down = focused && (GetAsyncKeyState(kKeys[i]) & 0x8000) != 0;
-    if (down && !keyDown_[i]) hotkey(kNames[i]);
+    if (down && !keyDown_[i]) {
+      const bool shifted = kKeys[i] == VK_F11 && (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+      hotkey(shifted ? "Shift+F11" : kNames[i]);
+    }
     keyDown_[i] = down;
   }
 }
@@ -218,6 +223,11 @@ bool CoreDevice::hotkey(const std::string& name) {
                                                    : WireMode::Off;
     VLOG("hotkey F11: Wireframe %s%s", wireName(c.wireframe),
          backend_->caps().fillModeNonSolid ? "" : " (this GPU has no line fill mode: no effect)");
+  } else if (name == "Shift+F11") {
+    c.debugView = c.debugView == DebugView::Off    ? DebugView::Mips
+                  : c.debugView == DebugView::Mips ? DebugView::Overdraw
+                                                   : DebugView::Off;
+    VLOG("hotkey Shift+F11: DebugView %s", debugViewName(c.debugView));
   } else if (name == "F12") {
     screenshotPending_ = true;  // the frame being drawn, at its flip
   } else {
@@ -273,6 +283,7 @@ std::string CoreDevice::query(const std::string& key) const {
   }
   if (key == "Overlay") return overlayName(config().overlay);
   if (key == "Wireframe") return wireName(config().wireframe);
+  if (key == "DebugView") return debugViewName(config().debugView);
   if (key == "foreground") return hwnd_ && GetForegroundWindow() == GetAncestor(hwnd_, GA_ROOT) ? "1" : "0";
   return backend_->query(key);
 }
@@ -464,6 +475,7 @@ Error CoreDevice::createContext(K hwnd) {
 void CoreDevice::destroyTextures() {
   for (CoreTexture* t : textures_) delete t;  // the back end freed the GPU side with its context
   textures_.clear();
+  mipTextures_.clear();
   bound_[0] = bound_[1] = nullptr;
 }
 
@@ -656,6 +668,7 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
   pollHotkeys();
   if (screenshotPending_) takeScreenshot();
   backend_->setPresentMode(presentMode());
+  backend_->setGammaExponent(1.0f / config().gamma);
   overlay_.frame();
   updateOverlay();
   if (backend_->present(dst, src, count)) {
@@ -663,6 +676,7 @@ void CoreDevice::flipFrame(const Scissor* dst, const Scissor* src, K count) {
   } else {
     ++framesSkipped_;
   }
+  overdrawCleared_ = false;
   invalidateRead();
 
   const ULONGLONG now = GetTickCount64();
@@ -708,8 +722,9 @@ void CoreDevice::clearBuffers(const BufferFlags* flags) {
   const K x1 = std::min<K>(scissor_.x1, open_.width), y1 = std::min<K>(scissor_.y1, open_.height);
   if (x1 <= x0 || y1 <= y0) return;
   const Rect rect = {x0, y0, x1 - x0, y1 - y0};
-  const float rgba[4] = {std::clamp(clear_.r, 0.0f, 1.0f), std::clamp(clear_.g, 0.0f, 1.0f), std::clamp(clear_.b, 0.0f, 1.0f),
+  float rgba[4] = {std::clamp(clear_.r, 0.0f, 1.0f), std::clamp(clear_.g, 0.0f, 1.0f), std::clamp(clear_.b, 0.0f, 1.0f),
                          std::clamp(clear_.a, 0.0f, 1.0f)};
+  if (config().debugView == DebugView::Overdraw) rgba[0] = rgba[1] = rgba[2] = 0;  // counts start at black
   const float depth = static_cast<float>(std::clamp(clear_.depth, 0.0, 1.0));
   backend_->clear(rect, (bits & 1) ? rgba : nullptr, (bits & 2) ? &depth : nullptr);
   invalidateRead();
@@ -921,6 +936,72 @@ bool CoreDevice::edgeState(const DrawState& s, DrawState& e) const {
   return true;
 }
 
+// DebugView = overdraw: every draw adds the same dim colour where it passes the depth test, so a pixel's
+// brightness is the number of times it was drawn: dark brown once, then orange, yellow and white. The game
+// clears only depth in a race (the sky covers the rest), so the first draw of a frame clears the colour.
+// Cut-out textures count as whole triangles, as the GPU has to look at every pixel of them.
+void CoreDevice::overdrawState(DrawState& s) {
+  if (config().debugView != DebugView::Overdraw) return;
+  if (!overdrawCleared_) {
+    overdrawCleared_ = true;
+    const float black[4] = {0, 0, 0, 1};
+    backend_->clear({0, 0, static_cast<uint32_t>(open_.width), static_cast<uint32_t>(open_.height)}, black, nullptr);
+  }
+  if (!s.shader.colourWrite) return;
+  const uint8_t depthFunc = s.shader.depthFunc;
+  const bool depthWrite = s.shader.depthWrite;
+  s.shader = ShaderState{};
+  s.shader.depthFunc = depthFunc;
+  s.shader.depthWrite = depthWrite;
+  s.shader.srcBlend = 1;  // one, one
+  s.shader.dstBlend = 1;
+  s.shader.blend = true;
+  s.constantColour = true;
+  s.lineColour[0] = 28 / 255.0f;
+  s.lineColour[1] = 14 / 255.0f;
+  s.lineColour[2] = 5 / 255.0f;
+  s.lineColour[3] = 1.0f;
+}
+
+// DebugView = mips: after a textured draw, the same draw again with a texture of the same size whose levels
+// are plain colours, over the pixels the first one has just written (depth EQUAL, so holes in cut-out
+// textures stay holes). The GPU picks the level as it did for the real texture. Draws that do not write
+// depth (particles, the HUD) are left alone.
+bool CoreDevice::mipState(const DrawState& s, DrawState& m) {
+  if (config().debugView != DebugView::Mips || s.primitive < 3 || s.polygon != 2) return false;
+  if (!s.shader.texture || !s.shader.colourWrite || !s.shader.depthWrite || !bound_[0]) return false;
+  BackendTexture* tint = mipTexture(bound_[0]->width, bound_[0]->height, bound_[0]->levels);
+  if (!tint) return false;
+  m = s;
+  m.shader = ShaderState{};
+  m.shader.depthFunc = 2;  // equal
+  m.shader.depthWrite = false;
+  m.shader.srcBlend = 2;  // src alpha
+  m.shader.dstBlend = 5;  // 1 - src alpha
+  m.shader.blend = true;
+  m.shader.texture = true;
+  m.shader.stage0 = 0;  // the texture's colour and alpha
+  m.textures[0] = tint;
+  m.textures[1] = nullptr;
+  return true;
+}
+
+// Level 0 (full detail) red, then yellow, green, cyan, blue, magenta, grey from level 6; a texture without
+// mipmaps white. 60% opaque.
+BackendTexture* CoreDevice::mipTexture(uint32_t width, uint32_t height, uint32_t levels) {
+  static constexpr uint32_t kColours[7] = {0x990000ffu, 0x9900ffffu, 0x9900ff00u, 0x99ffff00u, 0x99ff0000u, 0x99ff00ffu, 0x99808080u};
+  const uint64_t key = static_cast<uint64_t>(width) << 32 | static_cast<uint64_t>(height) << 8 | levels;
+  if (const auto found = mipTextures_.find(key); found != mipTextures_.end()) return found->second;
+  std::vector<std::vector<uint32_t>> texels(levels);
+  std::vector<TextureLevel> chain(levels);
+  for (uint32_t i = 0; i < levels; ++i) {
+    const uint32_t w = std::max(1u, width >> i), h = std::max(1u, height >> i);
+    texels[i].assign(static_cast<size_t>(w) * h, levels == 1 ? 0x99ffffffu : kColours[std::min(i, 6u)]);
+    chain[i] = {texels[i].data(), w, h};
+  }
+  return mipTextures_[key] = backend_->createTexture(width, height, levels, chain.data());
+}
+
 void CoreDevice::drawElements(K primitive, K count, K indexType, const void* indices) {
   TimeIn timing(driverMs_[kTimeDraw]);
   trace(40, "primitive %lu, %lu indices, type %lu, %p", primitive, count, indexType, indices);
@@ -939,8 +1020,11 @@ void CoreDevice::drawElements(K primitive, K count, K indexType, const void* ind
     backend_->endDraw();
     return true;
   };
+  const DrawState asked = state;
+  overdrawState(state);
   if (!submit(state)) return;
-  if (DrawState edges; edgeState(state, edges)) submit(edges);
+  if (DrawState tint; mipState(asked, tint)) submit(tint);
+  if (DrawState edges; edgeState(asked, edges)) submit(edges);
   ++draws_;
   triangles_ += triangles(primitive, count);
   stats_.counters[6] += triangles(primitive, count);
@@ -961,8 +1045,11 @@ void CoreDevice::drawArrays(K primitive, J first, K count) {
     backend_->endDraw();
     return true;
   };
+  const DrawState asked = state;
+  overdrawState(state);
   if (!submit(state)) return;
-  if (DrawState edges; edgeState(state, edges)) submit(edges);
+  if (DrawState tint; mipState(asked, tint)) submit(tint);
+  if (DrawState edges; edgeState(asked, edges)) submit(edges);
   ++draws_;
   triangles_ += triangles(primitive, count);
   stats_.counters[6] += triangles(primitive, count);

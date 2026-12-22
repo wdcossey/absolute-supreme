@@ -46,6 +46,7 @@ class D3D9Backend final : public Backend {
   void beginFrame() override;
   bool present(const Scissor* dst, const Scissor* src, K count) override;
   void setPresentMode(PresentMode mode) override;
+  void setGammaExponent(float exponent) override { gammaExponent_ = exponent; }
   bool windowExtent(uint32_t& width, uint32_t& height) const override;
   void setOverlay(const OverlayVertex* vertices, uint32_t count) override;
   void armCapture() override { captureArmed_ = true; }
@@ -84,6 +85,8 @@ class D3D9Backend final : public Backend {
   void bindTarget();
   IDirect3DSurface9* resolved();  // the single-sample colour image, up to date
   void drawOverlay(IDirect3DSurface9* backBuffer);
+  // Draws part of image into part of the back buffer with the gamma correction. False: use StretchRect.
+  bool drawCorrected(IDirect3DSurface9* image, const RECT& from, IDirect3DSurface9* backBuffer, const RECT& to);
   void capture(IDirect3DSurface9* backBuffer);
   bool readDepth(std::vector<float>& out);
   void fullScreenState();  // plain fixed-function 2D drawing: no depth, blend, fog or culling
@@ -112,7 +115,7 @@ class D3D9Backend final : public Backend {
   unsigned long errors_ = 0;
 
   ComPtr<IDirect3DVertexShader9> vertexShader_;
-  ComPtr<IDirect3DPixelShader9> depthShader_;
+  ComPtr<IDirect3DPixelShader9> depthShader_, gammaShader_;
   ComPtr<IDirect3DVertexDeclaration9> declaration_;
   ComPtr<IDirect3DVertexBuffer9> vertexBuffer_;
   ComPtr<IDirect3DIndexBuffer9> indexBuffer_;
@@ -133,6 +136,8 @@ class D3D9Backend final : public Backend {
   ComPtr<IDirect3DSurface9> colour_;      // what the game draws into (multisampled with MSAA)
   ComPtr<IDirect3DSurface9> resolve_;     // MSAA only: the single-sample copy
   bool resolveStale_ = true;
+  float gammaExponent_ = 1.0f;
+  ComPtr<IDirect3DTexture9> gammaSource_;  // a copy of the frame to sample, only while the exponent is not 1
   ComPtr<IDirect3DTexture9> depthSource_;  // INTZ, without MSAA
   ComPtr<IDirect3DSurface9> depth_;
 

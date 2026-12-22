@@ -105,7 +105,7 @@ struct DrawState {
   Vector4 fogColour = {};    // zero for black fog
   BackendTexture* textures[2] = {};  // nullptr = nothing bound (sample white)
   K samplerModes[2] = {};    // TexParms.modes per stage
-  bool constantColour = false;  // the edges pass: every fragment is lineColour (no texture, fog or alpha test)
+  bool constantColour = false;  // the edges pass and the overdraw view: every fragment is lineColour (no texture, fog or alpha test)
   float lineColour[4] = {};
   uint32_t anisotropy = 1;   // max anisotropy for samplers whose minification filter is linear (1 = off)
 };
@@ -146,6 +146,9 @@ class Backend {
   virtual bool present(const Scissor* dst, const Scissor* src, K count) = 0;
   // Takes effect at the next present (the swapchain is rebuilt if the mode changes).
   virtual void setPresentMode(PresentMode mode) = 0;
+  // Colours are raised to this power as they are presented (1 = unchanged). The frame buffer itself, and so
+  // bufferOp reads and screenshots, stay as the game drew them; so does the overlay.
+  virtual void setGammaExponent(float exponent) = 0;
   // The size of what present draws into (the swapchain), or false while there is none (minimised).
   virtual bool windowExtent(uint32_t& width, uint32_t& height) const = 0;
   // Drawn at every present until replaced; count 0 turns it off. The vertices are copied.

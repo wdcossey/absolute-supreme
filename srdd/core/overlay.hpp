@@ -24,6 +24,7 @@ struct OverlayStats {
   uint32_t samples = 1, anisotropy = 1;
   const char* present = "";
   WireMode wireframe = WireMode::Off;
+  DebugView debugView = DebugView::Off;
   uint32_t bufferWidth = 0, bufferHeight = 0;
 };
 

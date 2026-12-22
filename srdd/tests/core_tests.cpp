@@ -67,6 +67,13 @@ void configTests() {
             c.wireframe == WireMode::Edges && apply(c, "Wireframe", "wireframe") && c.wireframe == WireMode::Wireframe &&
             apply(c, "Wireframe", "off") && c.wireframe == WireMode::Off && apply(c, "Wireframe", "0") && !apply(c, "Wireframe", "2"),
         "Wireframe 1 / edges / wireframe / off / 0, 2 refused");
+  check(d.debugView == DebugView::Off && apply(c, "DebugView", "Mips") && c.debugView == DebugView::Mips &&
+            apply(c, "DebugView", "overdraw") && c.debugView == DebugView::Overdraw && !apply(c, "DebugView", "1") &&
+            apply(c, "DebugView", "0") && c.debugView == DebugView::Off,
+        "DebugView: default off, mips, overdraw, 0; 1 refused");
+  check(d.gamma == 1.0f && apply(c, "Gamma", "1.5 ; brighter") && c.gamma == 1.5f && !apply(c, "Gamma", "0") && !apply(c, "Gamma", "1,5") &&
+            !apply(c, "Gamma", "") && !apply(c, "Gamma", "nan") && !apply(c, "Gamma", "3.5") && c.gamma == 1.5f,
+        "Gamma: default 1, 1.5; 0, 1,5, empty, nan and 3.5 refused");
   std::string error;
   check(!applyConfigValue(c, "Brightness", "5", error) && error.find("Brightness") != std::string::npos,
         "an unknown key is refused and named");

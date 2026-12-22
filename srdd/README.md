@@ -125,8 +125,8 @@ What to look for on a first run:
 - `srDD_Vulkan.log`: the summary lines (draws, triangles, textures uploaded, pipelines) and any `ERROR`.
 
 Known limits:
-- Gamma and anti-aliasing requests from `update` are ignored (anti-aliasing is the driver's own
-  `AntiAliasing` setting).
+- Gamma and anti-aliasing requests from `update` are ignored: both are the driver's own settings (`Gamma`,
+  `AntiAliasing`). The game always asks for gamma 1.0.
 - `bufferOp` writes and fills are no-ops (reads work); the game only uses the lock around level loads.
 - No Vulkan validation layer run yet (no SDK on the development machine); tested on one NVIDIA GPU.
 
@@ -144,6 +144,8 @@ GetPrivateProfileString, once per process, before the first device), then enviro
 | `VSync` | `on` (FIFO), `mailbox`, `off` (IMMEDIATE), `game` (the game's swap interval) | `on` |
 | `Overlay` | `off`, `fps`, `graph`, `stats` | `off` |
 | `Wireframe` | `off` (`0`), `edges`, `wireframe` (`1`) | `off` |
+| `DebugView` | `off`; `mips`: textures tinted by the mipmap level sampled (red = level 0, then yellow, green, cyan, blue, magenta, grey; white = no mipmaps); `overdraw`: each draw adds a step of brightness where it passes the depth test | `off` |
+| `Gamma` | `0.5` to `3.0`: the presented image is raised to 1/Gamma (higher = brighter); the frame buffer, screenshots and the overlay are not changed. At `1.0` the frame is copied as before, without the extra pass | `1.0` |
 | `Hotkeys` | `1`: the hotkeys below work; `0`: off | `1` |
 | `Foreground` | `1`: `openWindow` makes the game window the active foreground window, as DX7 does; `0`: leave it | `1` |
 | `FpuPrecision` | `24`: `createContext` sets the game thread's x87 FPU to 24-bit precision, as Direct3D 7 does (the game's physics and world maths were tuned that way, #56); `keep`: leave it (53-bit) | `24` |
@@ -161,6 +163,7 @@ Enter, F1/F2 camera, E in debug mode) and F10 (Windows' menu key).
 | F8 | VSync: on -> mailbox -> off -> on (the swapchain is rebuilt at that flip) |
 | F9 | Overlay: off -> fps -> graph -> stats -> off |
 | F11 | Wireframe: off -> edges -> wireframe -> off |
+| Shift+F11 | DebugView: off -> mips -> overdraw -> off |
 | F12 | Screenshot: the finished game frame (the resolved frame buffer at the game's resolution, without the overlay) as `screenshots\supreme_YYYYMMDD_HHMMSS.png` next to the exe |
 
 On a Mac keyboard (CrossOver), the top row sends media keys by default: hold **fn** (fn+F9), or turn on
@@ -186,7 +189,7 @@ Vulkan-Headers at a pinned release (no SDK needed). The shaders (`vulkan/shaders
 build time by glslang, which CMake fetches as source at a pinned release (16.7.0, checked by hash) and
 builds; the SPIR-V is embedded in the DLL. The first configure and build take a minute longer for that.
 The DLL imports only `KERNEL32` and `USER32`. `srDD_D3D9.dll` needs only the Windows SDK
-(`d3d9.h`, and `fxc.exe` for its two shaders). `-DSRDD_BACKEND_VULKAN=OFF` / `-DSRDD_BACKEND_D3D9=OFF` leave a
+(`d3d9.h`, and `fxc.exe` for its shaders). `-DSRDD_BACKEND_VULKAN=OFF` / `-DSRDD_BACKEND_D3D9=OFF` leave a
 back end out.
 
 `tests/core_tests.cpp` (`srdd_core_tests.exe`, ctest `srdd_core`) checks the core alone: settings parsing

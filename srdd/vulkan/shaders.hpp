@@ -17,5 +17,6 @@ Code fullscreen();  // fullscreen.vert
 Code depthCopy();   // depth_copy.frag
 Code overlayVertex();    // overlay.vert
 Code overlayFragment();  // overlay.frag
+Code gamma();            // gamma.frag
 
 }  // namespace srdd::shaders
