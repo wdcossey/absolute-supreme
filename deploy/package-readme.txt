@@ -38,6 +38,8 @@ WHAT'S IN HERE
   Problems: Supreme.log in the game folder says what was loaded and applied.
 
 LICENCES
+  Absolute Supreme is MIT licensed: see licenses\Absolute-Supreme-LICENSE.txt. It contains none of
+  the game's files; Supreme Snowboarding belongs to its rights holders.
   dxwrapper (c) Elisha Riedlinger and contributors, zlib licence plus third-party components:
   see licenses\dxwrapper-License.txt.
   srDD_Vulkan.dll is built with the Khronos Vulkan headers (c) The Khronos Group Inc.,

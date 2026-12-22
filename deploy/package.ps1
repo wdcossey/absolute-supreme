@@ -26,6 +26,7 @@ $files = @(
   @{ From = "$PSScriptRoot\dxwrapper.ini";               To = 'dxwrapper.ini' },
   @{ From = "$PSScriptRoot\..\supreme-asi\Supreme.ini";  To = 'Supreme.ini' },
   @{ From = "$PSScriptRoot\package-readme.txt";          To = 'Absolute-Supreme-README.txt' },
+  @{ From = "$PSScriptRoot\..\LICENSE";                  To = 'licenses\Absolute-Supreme-LICENSE.txt' },
   @{ From = "$DxWrapperBin\License.txt";                 To = 'licenses\dxwrapper-License.txt' },
   # Inert until chosen: sr.dll loads only the renderer [Display] Renderer names (DirectX7 by default).
   @{ From = "$VulkanBuild\srDD_Vulkan.dll";              To = 'srDD_Vulkan.dll' },

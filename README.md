@@ -218,3 +218,9 @@ issues: [deploy/WINE.md](deploy/WINE.md).
 - [dxwrapper](https://github.com/elishacloud/dxwrapper) by Elisha Riedlinger (zlib licence), which
   turns the game's DirectX 7 into Direct3D 9.
 - The Supreme Snowboarding community, whose findings over the years pointed the way.
+
+## Licence
+
+[MIT](LICENSE). That covers this project's own code and docs. The game itself, its files and its name
+belong to their rights holders; none of it is included here. dxwrapper and the Vulkan headers keep their
+own licences (in the zip's `licenses` folder).
