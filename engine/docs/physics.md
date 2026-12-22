@@ -610,6 +610,39 @@ in the shipped game the guide must sink into the snow there too [I: the owner ca
 with the guide cheat]. Nothing to fix in the loader; `tests/test_physics_data.cpp` checks the clip, the
 guide's depth and the stale object heights.
 
+## Bumps: the rider leaves the snow where the game's stays down (#78, not solved)
+
+Reported in the viewer: a bump almost throws the rider into a jump. `tests/test_ground_data.cpp`
+measures it on the replays: 2809 windows of 1 s where the recorded rider stays on the snow (faster than
+8 m/s, no teleports), each simulated tick by tick from the recorded state, controls and board pose.
+After the first 10 ticks on the snow the simulated rider takes off (for more than 5 ticks) 123 times
+in 119 windows. The take-offs come at **crests**: along the recorded path, the normal acceleration it
+takes to follow the terrain (v^2 times the curvature along the path, where the slope steepens) is
+above the part of gravity along the normal in 334 windows (up to 7 times it), and the simulated rider
+takes off in 46 of those (14 %) against 29 of the 1626 gentle windows (1.8 %). A typical case
+(Alpine easy, Replay_1, frame 5070): a landing presses the body 0.13 m below its resting height, the
+slope then steepens by 12 degrees over 6 m at 30 m/s, the normal speed grows to +5.6 m/s and the body
+ends up 2 m over the snow, while the recorded pelvis stays 0.8 m above it the whole time. So the game
+holds its riders down over crests that a free body leaves, and the engine does so only most of the
+time.
+
+Ruled out, by comparing with the game:
+
+- The surface: the ground is the game's B-spline over the height grid, not the triangles, and the
+  normal is its exact derivative (FUN_1009c3e0 reads the same height and normal, FUN_100ca9f0).
+- The push-out (FUN_1009c250): the same clamp to [0, 0.2], the 0.1 m skin, the in-skin correction
+  -(n . v) depth 10 dt only for a point moving inwards, and the same re-projection of the normal. The
+  velocity it tests is the body's (all four points get a copy of +0x208, at 0x10099e8a), as in the
+  engine.
+- The terrain under the replays: the recorded riders are on the snow by the airborne flag throughout
+  every window measured.
+
+Not yet compared: the pose step after the push-out (FUN_10098360 step 10: the position target from the
+corrected points and the forward and down blending), and the repose's redirection of P; the 0.3 to
+0.35 m the simulated body settled below the recorded one in the windows traced (0.44 against 0.8 m
+over the terrain in the case above; not measured over all windows) suggests the board points sit at a different depth under the
+pelvis than in the game, which changes how long a point stays inside the skin over a crest.
+
 ## Open questions
 
 - PRACTICE's guide.dat fits the flight model worse than any other file (best median 0.15 m at landing):

@@ -21,6 +21,7 @@ list(APPEND SUPREME_TEST_SOURCES
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_collision.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_collision_data.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_control.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_ground_data.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_physics.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_physics_data.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../../tests/test_recovery.cpp
