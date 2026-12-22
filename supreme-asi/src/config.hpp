@@ -12,8 +12,12 @@ struct Config {
   bool skipConfigDialog = true;
   bool musicFixPaths = true;
   bool fixStockData = true;          // [Fixes] StockData: correct mistakes in the shipped data at load time
+  bool profile = false;              // [General] Profile: sample the game thread, log where its time goes
+  bool benchmarkNotepad = false;     // [General] Benchmark = notepad: open benchmark.txt and keep running, as stock; exit: end the game
+  bool rivalsFallback = true;        // [Fixes] RivalsFallback: -p rivals take a random AI path, not assert
   DeviceFilter deviceFilter = DeviceFilter::Joysticks;
-  std::string widescreen = "auto";  // auto (from the game resolution), off, or W:H such as 21:9
+  std::string renderer = "DirectX7";  // [Display] Renderer: driver to use whatever rd_config.txt says, or "config"
+  std::string widescreen = "auto";  // auto (from the game resolution), off, pillarbox, or W:H such as 21:9
   bool widenOverlays = true;        // race HUD keeps its proportions
   bool widenMenus = false;          // menus / loading images (flat 4:3 art) are stretched
   bool controllerEnabled = true;    // our pad reader (separate trick button, D-pad, menus)

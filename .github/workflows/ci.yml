@@ -70,17 +70,68 @@ jobs:
           cmake --build supreme-asi/build --config Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Package (and check for redistributable dependencies)
+      - name: Unit tests
+        shell: pwsh
+        run: |
+          cmake --build supreme-asi/build --config Release --target supreme_tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir supreme-asi/build -C Release --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build srDD_Vulkan.dll
+        shell: pwsh
+        run: |
+          cmake -S srdd -B srdd/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build srdd/build --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: srDD harness
+        shell: pwsh
+        # The interface test needs no GPU; the render test reports "Skipped" on runners without a
+        # Vulkan device. -V prints the harness output either way.
+        run: |
+          ctest --test-dir srdd/build -C Release -V
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build srVP_Modern.dll
+        shell: pwsh
+        # The comparison with the original srVP_*.dll needs the game's files, which CI does not have:
+        # those tests report "Skipped"; the build itself (warnings as errors) is what CI checks.
+        run: |
+          cmake -S srvp -B srvp/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build srvp/build --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir srvp/build -C Release -V
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Inno Setup (for the installer)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Package and installer (and check for redistributable dependencies)
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.value }}
-        run: ./deploy/package.ps1 -Version $env:VERSION -OutDir build/package
+        run: ./deploy/package.ps1 -Version $env:VERSION -OutDir build/package -Installer
 
       - name: Upload package
         uses: actions/upload-artifact@v7
         with:
           name: absolute-supreme-${{ steps.version.outputs.value }}
           path: build/package/absolute-supreme-${{ steps.version.outputs.value }}/
+          if-no-files-found: error
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: absolute-supreme-${{ steps.version.outputs.value }}-setup
+          path: build/package/absolute-supreme-${{ steps.version.outputs.value }}-setup.exe
           if-no-files-found: error
 
   release:
@@ -98,8 +149,13 @@ jobs:
           name: ${{ env.NAME }}
           path: ${{ env.NAME }}
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.NAME }}-setup
+          path: .
+
       - name: Create release
         run: |
           (cd "$NAME" && zip -r "../$NAME.zip" .)
-          gh release create "$GITHUB_REF_NAME" "$NAME.zip" --repo "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME-setup.exe" --repo "$GITHUB_REPOSITORY" \
             --title "Absolute Supreme $GITHUB_REF_NAME" --generate-notes

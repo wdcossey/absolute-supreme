@@ -38,14 +38,17 @@ cmake --build build --config Release      # post-build copies Supreme.asi into t
 - Line endings: LF everywhere, enforced by `.gitattributes` (`* text=auto eol=lf`, overrides `core.autocrlf`).
   The game's own files in `<GAME_DIR>` are CRLF: edit those byte-exact, never with `sed -i`.
 - `SUPREME_GAME_DIR` is optional; without it the build just produces `build/Release/Supreme.asi`.
+- Unit tests (`supreme-asi/tests/tests.cpp`, own tiny harness; `SUPREME_BUILD_TESTS`, on by default) build
+  as `supreme_tests.exe`; run `ctest --test-dir build -C Release --output-on-failure`. CI runs them too.
 - The game must not be running when you build (the post-build copy fails on a locked `Supreme.asi`).
 - Post-build copies `Supreme.ini` only if missing. When you add ini keys, update `supreme-asi/Supreme.ini`
   *and* merge the new section into the deployed `<GAME_DIR>\Supreme.ini` (keep the owner's values).
 - `deploy/deploy.ps1 -GameDir <dir> [-Force]` sets up a fresh game folder (see `deploy/README.md`).
-- `deploy/package.ps1 [-Version x]` builds the player zip and runs `deploy/check-imports.ps1` (no
-  redistributable runtimes allowed: static CRT everywhere).
+- `deploy/package.ps1 [-Version x] [-Installer]` builds the player zip (srDD_Vulkan.dll and srVP_Modern.dll at
+  the top level) and runs `deploy/check-imports.ps1` (no redistributable runtimes allowed: static CRT everywhere);
+  `-Installer` also builds the Inno Setup installer (`deploy/installer/absolute-supreme.iss`, Inno Setup 6).
 - CI (`.github/workflows/ci.yml`): push to main / PRs build dxwrapper at the pinned `DXWRAPPER_REF`
-  plus `Supreme.asi` (warnings as errors) and upload the package; a `v*` tag publishes a release.
+  plus `Supreme.asi` (warnings as errors) and upload the package and the installer; a `v*` tag publishes a release.
   Bump `DXWRAPPER_REF` only together with an in-game test. Ask the owner before pushing a release tag.
 
 ## How it fits together
@@ -59,6 +62,7 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
   before DirectInput is created. `ddraw.dll` routes rendering.
 - `Supreme.asi` runs `start()` from DllMain. It is idle unless the exe name starts with "Supreme".
 - dxwrapper reads `dxwrapper.ini` before plugins load, so its settings can't be per-launch flags.
+- Linux/macOS: the same stack under Wine/Proton/CrossOver with `WINEDLLOVERRIDES="ddraw,dinput=n,b"` (deploy/WINE.md).
 - `dxwrapper.ini` non-defaults: Dd7to9=1, DdrawUseNativeResolution=1, EnableVSync=1, LoadPlugins=1,
   ExcludeProcess=Display_Config.exe, AntiAliasing=8, AnisotropicFiltering=16 (see deploy/README.md).
 
@@ -67,15 +71,18 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | Module | What it does |
 |---|---|
 | `dllmain` | parse cmdline, load `Supreme.ini`, log, install the rest; `onGameMain` runs at WinMain (safe for MessageBox / HMG calls) |
-| `dinput_filter` | proxies IDirectInputA::EnumDevices: synthesises SysMouse/SysKeyboard and enumerates only joysticks. **Fixes the original startup crash** (DI5 enumerating raw HID devices corrupts the heap; a timing race at ntdll+0x5026a) |
+| `dinput_filter` | proxies IDirectInputA::EnumDevices: synthesises SysMouse/SysKeyboard and enumerates only joysticks. **Fixes the original startup crash** (DI5 enumerating raw HID devices corrupts the heap; a timing race at ntdll+0x5026a). Joysticks: sets `c_dfDIJoystick` at CreateDevice and wraps the device so `EnumObjects` reports data-format offsets (`joystick_format`; Wine reports its internal ones, so the game dropped stick Y and all buttons, #53) |
 | `dialog_skip` | hooks `_spawnl` in Supreme.exe: skips `Display_Config.exe` (Shift or `--config` shows it) |
-| `cmdline` | `--res --renderer --card --intro --sound --music --lang --render-distance --ground-detail --file PATH:KEY=VAL --set SEC.KEY=VAL --play --time --rivals --log --engine-log --config --help`; per launch only |
-| `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder |
-| `stock_fixes` | `[Fixes] StockData`: built-in key overrides for mistakes in the shipped data, fed to `file_redirect` (a `--file` override of the same key wins). Now: shadow-map paths (#1) |
-| `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play` |
-| `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook |
+| `cmdline` | `--res --renderer --card --intro --sound --music --lang --render-distance --ground-detail --file PATH:KEY=VAL --set SEC.KEY=VAL --play --time --rivals --benchmark --log --engine-log --config --help`; per launch only. `--file` KEY may be block-scoped (`Block.KEY`, see `file_redirect`) |
+| `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder. Merging (`config_merge.cpp`, rules in `file_redirect.hpp`): `key` replaces the key everywhere (appended if missing); `Block.key` only directly inside blocks named `Block` (innermost block; `Outer.Inner.key` for nesting; all repeats; inserted before `};` if the block lacks it, skipped and logged if no block matches); most specific wins |
+| `stock_fixes` | `[Fixes] StockData`: built-in key overrides (plain or `Block.key`) for mistakes in the shipped data, fed to `file_redirect` (a `--file` override of the same key, or of its plain key, wins). Now: shadow-map paths (#1, #23) |
+| `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play`; `[Fixes] RivalsFallback`: `-p` rivals take a random AI path instead of asserting (#5) |
+| `benchmark` | `--benchmark [guide\|0-4\|FILE]` (#55): sets `benchmark_mode=1` and `--play`. With a replay (track from `--play` or the file's path) it hooks the benchmark's `Ghost_Player(const Player&)` call (Supreme_Game.dll 0x10094fe6, bytes verified) and loads the file into the first ghost's `Player_Replay` (`Load` 0x1009f590), so the measured replay is the same every run, and starts the 2000-update live delay at 1880. Output: the `ShellExecuteA` import of Supreme_Game.dll keeps `benchmark-YYYYMMDD-HHMMSS.txt`, then ends the game (`TerminateProcess`: `ExitProcess` hangs in a game DLL's detach; the game itself stays in the race with "benchmark completed") unless `[General] Benchmark = notepad` (as stock). `--replay` is reserved for watching replays |
+| `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook. `Widescreen = pillarbox`: 4:3 planes kept, `srGERD::setViewPort` to a centred 4:3 rect and black bars, via HMG_3DE's imports of `srGERD::clear` / `flipFrame` (races and menus) |
 | `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
+| `renderer` | `[Display] Renderer` (default DirectX7): creates a missing `rd_config.txt` (only Display_Config writes it; without it WinMain throws "Cant open config file"), pins api_name/card_id via `file_redirect`, hooks sr.dll LoadLibrary/GetProcAddress (other `srDD_*` refused, device list logged, out-of-range card_id warned) |
+| `game_config` | reads `key = value;` from the game's own text configs |
 | `iat` / `config` / `log` | import patching, ini reader (with overrides), `Supreme.log` |
 
 `Supreme.ini` sections: `[General] [Display] [Controller] [DirectInput] [CD] [Fixes]`. `[Music] FixPaths` is the
@@ -96,6 +103,11 @@ old name of `[CD] Redirect` and is still read.
   4:3 planes. `Scene::Set_Plane(left, bottom, right, top, distance)`: watch the argument order.
   Menus set theirs from `Supreme/mainmenu/Init.txt` (`plane_min_u` …). The menus are flat 4:3 art, so we
   stretch them; widening leaves uncleared side bands.
+- **Viewport / clears (sr.dll):** `srGERD` keeps a viewport and a scissor; `openWindowInternal` sets
+  both to the full window and nothing in the game calls `setViewPort` / `setScissor` afterwards.
+  `srDD_DirectX7` uses viewport ∩ scissor as the D3D viewport, and `srGERD::clear` clears the *scissor*
+  rect. `Scene::Begin_Frame` (once per scene) clears depth only, never colour (hence the uncleared
+  side bands in widened menus); `Scene::End_Frame` calls `flipFrame`.
 - **"Widescreen" radio button** in Supreme.exe (`Widescreen_Selection_Radio_Button::Select`) is a stub
   that only logs.
 - **Instant play `-p`:** WinMain checks that lpCmdLine starts with `-p`. Then it reads optional
@@ -104,6 +116,11 @@ old name of `[CD] Redirect` and is still read.
   The test player is "Iso_Paha_Pelaaja". Rivals: `data/characters/ai_config.txt` `ai_player_count`
   (stock 1); each wants an AI path near a random rating, and a miss asserts (`AI_Player.cpp:225
   path_ != 0`). So `--play` defaults to `--rivals 0`.
+  Mechanism (#5): `-p` races use `Basic_Controller::Reset` (Supreme_Game.dll 0x100953b0), which asks
+  the AI manager's rated lookup (0x10127980, ±21 rating buckets, built from `AI_Paths/Summary.lst`,
+  which the game rewrites after races) and passes an empty result straight on; menu races
+  (`Race_Controller::Reset` 0x1007a0c0) fall back to a random path (0x101272b0). `[Fixes]
+  RivalsFallback` repoints the `-p` call at 0x100957a4 (bytes verified) to a wrapper that does the same.
 - **CD files:** `Main_Menu.dll` FUN_1001f450 probes every drive (skips A:/B:) with fopen for
   `data/anims/snow.hms` (42 MB menu video, CD-only) and the music. If no drive has it, it falls
   back to the local `data/anims/error.hms` (25 KB placeholder); old no-CD copies simply put snow.hms
@@ -164,5 +181,5 @@ Open work lives in **GitHub Issues** (`gh issue list`; the repo is private). `TO
 - New findings go into an issue (with these labels), not into this file. Close issues with a comment
   saying what was done and the commit.
 
-Start with #1 (stock shadow-map paths, P2 self-drive) or #13 (CI and packaging). The community add-on
-comparison is #17.
+The community add-on comparison is #17. Engine and data-format research for a reimplementation (#14):
+`docs/research/` (specs plus Python parsers that read every shipped file).

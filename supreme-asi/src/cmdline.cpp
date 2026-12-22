@@ -7,6 +7,9 @@
 #include <cctype>
 #include <functional>
 
+#include "file_redirect.hpp"
+#include "benchmark.hpp"
+
 namespace supreme {
 namespace {
 
@@ -91,7 +94,7 @@ const std::vector<Flag>& flags() {
          }
          return true;
        }},
-      {"--renderer", true, "--renderer NAME        DirectX7, DirectX6, OpenGL, Glide3x or Software2",
+      {"--renderer", true, "--renderer NAME        DirectX7, DirectX6, OpenGL, Glide3x, Software2 or Vulkan",
        [](LaunchOptions& o, const std::string& v) { return set(o, kRdConfig, "api_name", "\"" + v + "\""), true; }},
       {"--card", true, "--card N               Render device number (card_id)",
        [](LaunchOptions& o, const std::string& v) { return isNumber(v) && (set(o, kRdConfig, "card_id", v), true); }},
@@ -158,14 +161,40 @@ const std::vector<Flag>& flags() {
          if (!isNumber(v) || v.size() > 1 || v[0] > '3') return false;
          return o.play.rivals = v[0] - '0', true;
        }},
-      {"--file", true, "--file PATH:KEY=VALUE  Override any key in any config file, e.g.\n"
-                       "                       --file Data/Detail_Config.txt:player_shadow=0",
+      {"--benchmark", true, "--benchmark [REPLAY]   The game's benchmark (implies --play; writes benchmark.txt). Without\n"
+                            "                       REPLAY it measures a live run (different every time); with one, the\n"
+                            "                       same frames every run: guide or 0-4 (the --play track's Guide.dat /\n"
+                            "                       Replay_N.dat) or a replay file, e.g.\n"
+                            "                       Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat (its track is used)",
        [](LaunchOptions& o, const std::string& v) {
-         const auto colon = v.rfind(':');
-         const auto eq = v.find('=', colon == std::string::npos ? 0 : colon);
-         if (colon == std::string::npos || eq == std::string::npos || colon == 0 || eq == colon + 1) return false;
+         o.benchmark = true;
+         o.play.enabled = o.play.viaFlag = true;
+         set(o, kDetailConfig, "benchmark_mode", "1");
+         if (v.empty()) return true;
+         const benchmark::Spec spec = benchmark::parseSpec(v);
+         if (spec.kind == benchmark::Spec::Kind::None) return false;
+         o.benchmarkReplay = v;
+         if (spec.kind == benchmark::Spec::Kind::Path && o.play.env.empty()) {
+           benchmark::trackFromPath(spec.path, o.play.env, o.play.type, o.play.level);
+         }
+         return true;
+       },
+       true},
+      {"--file", true, "--file PATH:KEY=VALUE  Override any key in any config file, e.g.\n"
+                       "                       --file Data/Detail_Config.txt:player_shadow=0\n"
+                       "                       KEY changes the key everywhere in the file; BLOCK.KEY only inside\n"
+                       "                       blocks named BLOCK (OUTER.INNER.KEY for nested ones), e.g.\n"
+                       "                       --file Data/General/ingamecamera.txt:in_game_camera.min_height=1",
+       [](LaunchOptions& o, const std::string& v) {
+         // The key ends at the first '=' and starts after the last ':' before it, so paths and
+         // values may contain dots and values may contain ':' and '='.
+         const auto eq = v.find('=');
+         const auto colon = eq == std::string::npos ? std::string::npos : v.rfind(':', eq);
+         if (colon == std::string::npos || colon == 0 || eq == colon + 1) return false;
+         const std::string key = v.substr(colon + 1, eq - colon - 1);
+         if (!files::parseScopedKey(key).valid) return false;
          const std::string path = normalisePath(v.substr(0, colon));
-         o.files[path].keys[v.substr(colon + 1, eq - colon - 1)] = v.substr(eq + 1);
+         o.files[path].keys[key] = v.substr(eq + 1);
          o.applied.push_back(path + ": " + v.substr(colon + 1));
          return true;
        }},
@@ -176,8 +205,33 @@ const std::vector<Flag>& flags() {
          if (dot == std::string::npos || eq == std::string::npos || dot > eq) return false;
          o.ini[lower(v.substr(0, eq))] = v.substr(eq + 1);
          o.applied.push_back("Supreme.ini: " + v);
+         // [Renderer] belongs to our srDD driver, which reads Supreme.ini from disk itself; hand it
+         // the override as SRDD_<KEY> (the driver lets these environment variables win).
+         if (lower(v.substr(0, dot)) == "renderer") {
+           std::string name = "SRDD_" + v.substr(dot + 1, eq - dot - 1);
+           for (char& c : name) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+           SetEnvironmentVariableA(name.c_str(), v.substr(eq + 1).c_str());
+         }
          return true;
        }},
+      {"--fps", false, "--fps                  Vulkan renderer: show the FPS counter (same as --overlay fps; F9 cycles it)",
+       [](LaunchOptions& o, const std::string&) {
+         o.ini["renderer.overlay"] = "fps";
+         o.applied.push_back("Supreme.ini: Renderer.Overlay=fps");
+         SetEnvironmentVariableA("SRDD_OVERLAY", "fps");
+         return true;
+       }},
+      {"--overlay", true, "--overlay MODE         Vulkan renderer overlay: off, fps, graph (fps + frame times) or stats",
+       [](LaunchOptions& o, const std::string& v) {
+         const std::string mode = lower(v);
+         if (mode != "off" && mode != "fps" && mode != "graph" && mode != "stats") return false;
+         o.ini["renderer.overlay"] = mode;
+         o.applied.push_back("Supreme.ini: Renderer.Overlay=" + mode);
+         SetEnvironmentVariableA("SRDD_OVERLAY", mode.c_str());
+         return true;
+       }},
+      {"--profile", false, "--profile              Log where the game thread spends its time (Supreme.log, every 10 s)",
+       [](LaunchOptions& o, const std::string&) { return o.ini["general.profile"] = "1", true; }},
       {"--log", false, "--log / --no-log       Write Supreme.log",
        [](LaunchOptions& o, const std::string&) { return o.ini["general.enablelog"] = "1", true; }},
       {"--no-log", false, nullptr,
@@ -210,15 +264,18 @@ std::string usageText() {
 }
 
 LaunchOptions parseCommandLine() {
-  LaunchOptions options;
   int argc = 0;
   LPWSTR* argvW = CommandLineToArgvW(GetCommandLineW(), &argc);
-  if (!argvW) return options;
+  if (!argvW) return {};
 
   std::vector<std::string> args;
   for (int i = 1; i < argc; ++i) args.push_back(narrow(argvW[i]));
   LocalFree(argvW);
+  return parseArguments(args);
+}
 
+LaunchOptions parseArguments(const std::vector<std::string>& args) {
+  LaunchOptions options;
   for (size_t i = 0; i < args.size(); ++i) {
     std::string arg = args[i];
     if (arg.rfind("--", 0) != 0) {

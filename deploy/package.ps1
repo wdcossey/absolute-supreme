@@ -1,11 +1,16 @@
 param(
   [string]$DxWrapperBin = "$PSScriptRoot\..\dxwrapper\bin\Release",
   [string]$AsiBuild = "$PSScriptRoot\..\supreme-asi\build\Release",
+  [string]$VulkanBuild = "$PSScriptRoot\..\srdd\build\Release",
+  [string]$VpBuild = "$PSScriptRoot\..\srvp\build\Release",
   [string]$OutDir = "$PSScriptRoot\..\build\package",
-  [string]$Version = 'dev'
+  [string]$Version = 'dev',
+  # Also build the Inno Setup installer (needs Inno Setup 6: ISCC.exe on PATH or in its usual folder).
+  [switch]$Installer
 )
 # Builds the player package: everything that goes next to Supreme.exe, plus a readme and
-# licences. Never contains any of the game's own files. Prints the path of the zip.
+# licences. Never contains any of the game's own files. Prints the path of the zip (and, with
+# -Installer, of absolute-supreme-<version>-setup.exe built from the same files).
 $ErrorActionPreference = 'Stop'
 
 $name = "absolute-supreme-$Version"
@@ -21,7 +26,13 @@ $files = @(
   @{ From = "$PSScriptRoot\dxwrapper.ini";               To = 'dxwrapper.ini' },
   @{ From = "$PSScriptRoot\..\supreme-asi\Supreme.ini";  To = 'Supreme.ini' },
   @{ From = "$PSScriptRoot\package-readme.txt";          To = 'Absolute-Supreme-README.txt' },
-  @{ From = "$DxWrapperBin\License.txt";                 To = 'licenses\dxwrapper-License.txt' }
+  @{ From = "$PSScriptRoot\..\LICENSE";                  To = 'licenses\Absolute-Supreme-LICENSE.txt' },
+  @{ From = "$DxWrapperBin\License.txt";                 To = 'licenses\dxwrapper-License.txt' },
+  # Inert until chosen: sr.dll loads only the renderer [Display] Renderer names (DirectX7 by default).
+  @{ From = "$VulkanBuild\srDD_Vulkan.dll";              To = 'srDD_Vulkan.dll' },
+  # Active by default: sr.dll uses every srVP_*.dll next to Supreme.exe (delete it to go back).
+  @{ From = "$VpBuild\srVP_Modern.dll";                  To = 'srVP_Modern.dll' },
+  @{ From = "$VulkanBuild\..\_deps\vulkanheaders-src\LICENSES\MIT.txt"; To = 'licenses\Vulkan-Headers-MIT.txt' }
 )
 foreach ($f in $files) {
   if (-not (Test-Path $f.From)) { throw "Missing $($f.From) - build first" }
@@ -30,9 +41,22 @@ foreach ($f in $files) {
 (Get-Content "$stage\Absolute-Supreme-README.txt" -Raw).Replace('{{VERSION}}', $Version) |
   Set-Content "$stage\Absolute-Supreme-README.txt" -NoNewline
 
-$binaries = @((Get-ChildItem $stage -Filter *.dll).FullName) + "$stage\Supreme.asi"
+$binaries = @((Get-ChildItem $stage -Filter *.dll -Recurse).FullName) + "$stage\Supreme.asi"
 & "$PSScriptRoot\check-imports.ps1" -Files $binaries
 
 $zip = Join-Path $OutDir "$name.zip"
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
 $zip
+
+if ($Installer) {
+  $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+  if (-not $iscc) {
+    $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  }
+  if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found: install it, or leave out -Installer' }
+  & $iscc /Q "/DStageDir=$((Resolve-Path $stage).Path)" "/DAppVersion=$Version" "/O$((Resolve-Path $OutDir).Path)" `
+    "$PSScriptRoot\installer\absolute-supreme.iss"
+  if ($LASTEXITCODE) { throw "ISCC failed ($LASTEXITCODE)" }
+  Join-Path $OutDir "$name-setup.exe"
+}

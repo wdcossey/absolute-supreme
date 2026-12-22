@@ -8,13 +8,19 @@
 #include "cmdline.hpp"
 #include "config.hpp"
 #include "controller.hpp"
+#include "crash_report.hpp"
 #include "dialog_skip.hpp"
 #include "dinput_filter.hpp"
 #include "engine_log.hpp"
 #include "file_redirect.hpp"
+#include "game_config.hpp"
 #include "instant_play.hpp"
+#include "benchmark.hpp"
 #include "log.hpp"
+#include "profiler.hpp"
+#include "renderer.hpp"
 #include "stock_fixes.hpp"
+#include "vulkan_window.hpp"
 #include "widescreen.hpp"
 
 namespace {
@@ -36,28 +42,7 @@ std::string gameConfigValue(const std::wstring& dir, const char* file, const cha
   if (const auto f = g_options.files.find(file); f != g_options.files.end()) {
     if (const auto k = f->second.keys.find(key); k != f->second.keys.end()) return k->second;
   }
-  std::wstring path = dir;
-  for (const char* c = file; *c; ++c) path.push_back(*c == '/' ? L'\\' : static_cast<wchar_t>(*c));
-  FILE* in = nullptr;
-  if (_wfopen_s(&in, path.c_str(), L"r") != 0 || !in) return {};
-  std::string value;
-  char line[256];
-  const size_t keyLength = strlen(key);
-  while (fgets(line, sizeof(line), in)) {
-    const char* p = line;
-    while (*p == ' ' || *p == '\t') ++p;
-    if (_strnicmp(p, key, keyLength) != 0) continue;
-    p += keyLength;
-    while (*p == ' ' || *p == '\t') ++p;
-    if (*p != '=') continue;
-    ++p;
-    while (*p == ' ' || *p == '\t' || *p == '"') ++p;
-    while (*p && *p != ';' && *p != '"' && *p != '\r' && *p != '\n') value.push_back(*p++);
-    while (!value.empty() && value.back() == ' ') value.pop_back();
-    break;
-  }
-  fclose(in);
-  return value;
+  return supreme::readGameConfigValue(dir, file, key);
 }
 
 double widescreenAspect(const std::wstring& dir) {
@@ -86,7 +71,13 @@ void onGameMain() {
     text += "\nThe game will start without them. Use --help for the list of options.";
     MessageBoxA(nullptr, text.c_str(), "Supreme Snowboarding - Supreme.asi", MB_OK | MB_ICONWARNING);
   }
-  if (g_config.engineLog) supreme::engine::enableLogging();
+  supreme::crash::install();
+  if (g_config.engineLog) {
+    // The engine truncates HMGEHLOG.TXT at every start: keep the previous run's (a crash's) as .prev.
+    MoveFileExW(L"HMGEHLOG.TXT", L"HMGEHLOG.prev.TXT", MOVEFILE_REPLACE_EXISTING);
+    supreme::engine::enableLogging();
+  }
+  if (g_config.profile) supreme::profiler::startForCurrentThread();  // this is the game's WinMain thread
 }
 
 // A full install has every texture set (hires / medres / lores / vlores, in 24bit and 256). A trimmed
@@ -119,14 +110,27 @@ void start() {
   SLOG("==== Supreme.asi %s loaded (pid %lu)", SUPREME_VERSION, GetCurrentProcessId());
   checkTextureSets(dir);
   supreme::play::prepare(dir, g_options);  // still in DllMain: before Supreme.exe's CRT reads the command line
+  supreme::benchmark::prepare(dir, g_options);  // after play::prepare: the track is settled
   SLOG("Command line: %s", GetCommandLineA());
   for (const auto& line : options.applied) SLOG("  option: %s", line.c_str());
   for (const auto& line : options.warnings) SLOG("  WARNING: %s", line.c_str());
 
   supreme::dialog::install({g_config.skipConfigDialog, options.showConfigDialog, &onGameMain});
-  if (g_config.fixStockData) supreme::fixes::addStockDataFixes(g_options.files);
+  const std::string driver = supreme::renderer::prepare(dir, {g_config.renderer}, g_options.files);
+  if (g_config.fixStockData) supreme::fixes::addStockDataFixes(dir, g_options.files);
   supreme::files::install(dir, options.files, g_config.musicFixPaths);
-  supreme::widescreen::install({widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus});
+  supreme::renderer::install(_stricmp(g_config.renderer.c_str(), "config") == 0 ? std::string() : driver);
+  if (driver == "Vulkan") supreme::vulkan_window::install();  // DPI awareness, quit on close
+  if (g_config.rivalsFallback) {
+    supreme::play::installRivalsFallback();
+  } else {
+    SLOG("rivals fallback: off (RivalsFallback = 0)");
+  }
+  supreme::benchmark::install(g_options);
+  supreme::benchmark::installOutput(dir, g_config.benchmarkNotepad);
+  const bool pillarbox = _stricmp(g_config.widescreen.c_str(), "pillarbox") == 0;
+  supreme::widescreen::install(
+      {pillarbox ? 0.0 : widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus, pillarbox});
   supreme::controller::install({g_config.controllerEnabled, g_config.padJump, g_config.padTrick, g_config.padJumpTricks,
                                 g_config.padBoost,
                                 g_config.padMenu, g_config.padCameraF1, g_config.padCameraF2, g_config.padDpad,

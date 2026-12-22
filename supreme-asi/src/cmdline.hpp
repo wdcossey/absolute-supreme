@@ -9,7 +9,9 @@ namespace supreme {
 using RelativePath = std::string;
 
 struct FileOverride {
-  std::map<std::string, std::string> keys;  // key -> raw value written as "key\t= value;"
+  // key -> raw value written as "key\t= value;". A key may be block-scoped ("Block.key",
+  // "Outer.Inner.key"); see files::mergeConfig in file_redirect.hpp.
+  std::map<std::string, std::string> keys;
   bool replaceWhole = false;                // replace the entire file content with `content`
   std::string content;
 };
@@ -26,6 +28,8 @@ struct LaunchOptions {
   std::map<RelativePath, FileOverride> files;
   std::map<std::string, std::string> ini;  // "section.key" (lower case) -> value, overrides Supreme.ini
   PlayOptions play;
+  bool benchmark = false;       // --benchmark: the game's benchmark mode (see benchmark.hpp)
+  std::string benchmarkReplay;  // --benchmark WHAT: the replay to measure; empty: a live run
   bool showConfigDialog = false;
   bool help = false;
   std::vector<std::string> applied;   // human-readable list of what was set, for the log
@@ -33,6 +37,8 @@ struct LaunchOptions {
 };
 
 LaunchOptions parseCommandLine();
+// The same for an argument list without the program name (parseCommandLine uses it; tests too).
+LaunchOptions parseArguments(const std::vector<std::string>& args);
 std::string usageText();
 
 }  // namespace supreme
