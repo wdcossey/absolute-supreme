@@ -25,15 +25,14 @@ WHAT'S IN HERE
   dxwrapper.ini           its settings (fullscreen/borderless/windowed, anti-aliasing, vsync)
   Supreme.asi             the fixes: startup crash, widescreen, controller, no-CD, ...
   Supreme.ini             settings for Supreme.asi (every option is explained inside)
-  optional\srDD_Vulkan.dll  experimental Vulkan renderer: draws the same scene as DirectX7, with
-                          MSAA, anisotropic filtering, vsync options and an FPS overlay ([Renderer]
-                          in Supreme.ini; F8 vsync, F9 overlay, F11 edges/wireframe, F12 screenshot).
-                          To try it, copy it next to Supreme.exe and start with --renderer Vulkan
-                          (or set Renderer = Vulkan in Supreme.ini). Leave it out for normal play.
-  optional\srVP_Modern.dll  experimental vertex pipeline in SSE2, replacing the game's 1999 x87
-                          one (srVP_*.dll). Mostly helps on Apple silicon (Rosetta). To try it,
-                          copy it next to Supreme.exe; the game picks it up by itself, with any
-                          renderer. srVP_Modern.log says what it did. Delete it to go back.
+  srDD_Vulkan.dll         Vulkan renderer: draws the same scene as DirectX7, with MSAA, anisotropic
+                          filtering, vsync options and an FPS overlay ([Renderer] in Supreme.ini;
+                          F8 vsync, F9 overlay, F11 edges/wireframe, F12 screenshot). Off until you
+                          choose it: Renderer = Vulkan in Supreme.ini, or --renderer Vulkan.
+  srVP_Modern.dll         vertex pipeline in SSE2, replacing the game's 1999 x87 one (srVP_*.dll).
+                          The game picks it up by itself, with any renderer; it helps most on
+                          Apple silicon (Rosetta). srVP_Modern.log says what it did. Delete it to
+                          go back to the original.
 
   Command-line options for one launch: Supreme.exe --help
   Problems: Supreme.log in the game folder says what was loaded and applied.
@@ -41,5 +40,5 @@ WHAT'S IN HERE
 LICENCES
   dxwrapper (c) Elisha Riedlinger and contributors, zlib licence plus third-party components:
   see licenses\dxwrapper-License.txt.
-  optional\srDD_Vulkan.dll is built with the Khronos Vulkan headers (c) The Khronos Group Inc.,
+  srDD_Vulkan.dll is built with the Khronos Vulkan headers (c) The Khronos Group Inc.,
   Apache-2.0 or MIT: see licenses\Vulkan-Headers-MIT.txt.

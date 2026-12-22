@@ -94,7 +94,7 @@ the frame-buffer lock first suspected (#42).
 | `srDD_Vulkan.dll` (`Renderer = Vulkan`) | 25-35 |
 | `srDD_Vulkan.dll` + `srVP_Modern.dll` | 47-60, 90+ in places |
 
-To get it, copy both from the zip's `optional` folder next to `Supreme.exe` and set `Renderer = Vulkan` in
+Both come with the zip (next to `Supreme.exe`); set `Renderer = Vulkan` in
 `Supreme.ini` (`[Display]`), or start with `--renderer Vulkan` for one launch. `--fps` shows the frame rate.
 On a Mac the F-keys (F9 overlay, F12 screenshot) need **fn**.
 
