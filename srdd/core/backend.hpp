@@ -161,6 +161,12 @@ class Backend {
   virtual bool beginDraw(const DrawState& state, uint32_t vertices, uint32_t indices, DrawBuffers& out) = 0;
   virtual void endDraw() = 0;
   virtual bool readBack(Readback& out) = 0;
+  // Optional shortcut for a few colour pixels (the game's flare test reads single ones every race frame):
+  // copies area as tightly packed RGBA8. False = not done, the core then uses readBack.
+  virtual bool readPixels(const Rect& area, uint32_t* rgba) {
+    (void)area, (void)rgba;
+    return false;
+  }
 
   // Textures (RGBA8 only)
   virtual BackendTexture* createTexture(uint32_t width, uint32_t height, uint32_t levels, const TextureLevel* data) = 0;

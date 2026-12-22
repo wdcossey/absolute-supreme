@@ -24,6 +24,7 @@ struct Config {
   int padJump = 2, padTrick = 3, padBoost = 1, padMenu = 10, padCameraF1 = 5, padCameraF2 = 6;
   bool padJumpTricks = true;
   bool padDpad = true, padMenus = true, padRace = false;
+  bool padGameWinmm = false;
 };
 
 // `overrides` maps "section.key" (lower case) to a value and wins over the .ini file.

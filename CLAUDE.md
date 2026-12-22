@@ -44,7 +44,7 @@ cmake --build build --config Release      # post-build copies Supreme.asi into t
 - Post-build copies `Supreme.ini` only if missing. When you add ini keys, update `supreme-asi/Supreme.ini`
   *and* merge the new section into the deployed `<GAME_DIR>\Supreme.ini` (keep the owner's values).
 - `deploy/deploy.ps1 -GameDir <dir> [-Force]` sets up a fresh game folder (see `deploy/README.md`).
-- `deploy/package.ps1 [-Version x] [-Installer]` builds the player zip (srDD_Vulkan.dll and srVP_Modern.dll at
+- `deploy/package.ps1 [-Version x] [-Installer]` builds the player zip (srDD_Vulkan.dll, srDD_D3D9.dll and srVP_Modern.dll at
   the top level) and runs `deploy/check-imports.ps1` (no redistributable runtimes allowed: static CRT everywhere);
   `-Installer` also builds the Inno Setup installer (`deploy/installer/absolute-supreme.iss`, Inno Setup 6).
 - CI (`.github/workflows/ci.yml`): push to main / PRs build dxwrapper at the pinned `DXWRAPPER_REF`
@@ -79,7 +79,7 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play`; `[Fixes] RivalsFallback`: `-p` rivals take a random AI path instead of asserting (#5) |
 | `benchmark` | `--benchmark [guide\|0-4\|FILE]` (#55): sets `benchmark_mode=1` and `--play`. With a replay (track from `--play` or the file's path) it hooks the benchmark's `Ghost_Player(const Player&)` call (Supreme_Game.dll 0x10094fe6, bytes verified) and loads the file into the first ghost's `Player_Replay` (`Load` 0x1009f590), so the measured replay is the same every run, and starts the 2000-update live delay at 1880. Output: the `ShellExecuteA` import of Supreme_Game.dll keeps `benchmark-YYYYMMDD-HHMMSS.txt`, then ends the game (`TerminateProcess`: `ExitProcess` hangs in a game DLL's detach; the game itself stays in the race with "benchmark completed") unless `[General] Benchmark = notepad` (as stock). `--replay` is reserved for watching replays |
 | `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook. `Widescreen = pillarbox`: 4:3 planes kept, `srGERD::setViewPort` to a centred 4:3 rect and black bars, via HMG_3DE's imports of `srGERD::clear` / `flipFrame` (races and menus) |
-| `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off) |
+| `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off). `GameWinmmPad = 0` (default): hooks `HMG_Cetsup_Win32.dll`'s `joyGetPosEx` import to report no pad, because while that second pad reader (`Win32_Driver::Poll_Controllers`: winmm ids 0 and 1 every frame, axis event on any change > 0.01) sees the pad, the menus drop most pad presses (which part does it is not traced) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
 | `renderer` | `[Display] Renderer` (default DirectX7): creates a missing `rd_config.txt` (only Display_Config writes it; without it WinMain throws "Cant open config file"), pins api_name/card_id via `file_redirect`, hooks sr.dll LoadLibrary/GetProcAddress (other `srDD_*` refused, device list logged, out-of-range card_id warned) |
 | `game_config` | reads `key = value;` from the game's own text configs |
@@ -133,11 +133,16 @@ old name of `[CD] Redirect` and is still read.
   folders.
 - **Music:** `Data/MUSIC/music_config.txt` lists `data/music/*.adp` (relative to the CD root).
 - **Input (Supreme.exe):** `Structure::Joystick_Input` vtable 0x46d864, Update = 0x40e9c0 (we verify the
-  prologue before hooking). It reads only X/Y axes plus button 1 (sharpen/boost) and button 2 (jump AND
-  trick). Fields: +4/+5 lean, +6 jump, +7 trick, +8 boost, +0xc steer, +0x1c device table (+8 X axis,
-  +0xc Y axis, +0x10 ten button slots; Button::Down = vtable +0x14, Axis::Pos = +0x1c), +0x28/+0x2c x/y.
-  Cetsup inverts Y (up = +). Keyboard defaults (key table in exe, Cetsup key codes): Shift = jump/break
-  trick (hold + arrows = rotate/posture), Ctrl = sharpen/boost, Alt = trick, arrows. DualSense via
+  prologue before hooking). It reads only X/Y axes plus button 1 (= Ctrl, jump) and button 2 (= Shift AND
+  Alt). Fields: +4/+5 tuck (Y > 0.2), +6 Shift, +7 Alt (trick), +8 Ctrl (jump), +0xc steer, +0x1c device
+  table (+8 X axis, +0xc Y axis, +0x10 ten button slots; Button::Down = vtable +0x14, Axis::Pos = +0x1c),
+  +0x28/+0x2c x/y. Cetsup inverts Y (up = +). The keyboard reader (`Input_Keyboard`, 0x40e1f0) reads a key
+  table (app+0x14 -> +0x238: Shift, Ctrl, Alt, left, right, up, down; Cetsup key codes) into the same
+  fields, and agrees with the manual: **Ctrl = jump** (hold to charge, release to jump; steering 0 while
+  held, 0.3x with Shift), **Shift = sharper turns** (steering is halved without it) and, in the air with
+  the arrows, body position for landing, **Alt = trick** (with the arrows: grabs), up = tuck. The pad
+  has no sharpen button: steering = x * (1 + stick back) / 2, and with jump held only the outer 20% of
+  the stick steers. DualSense via
   DirectInput: 1 Square, 2 Cross, 3 Circle, 4 Triangle, 5 L1, 6 R1, 7 L2, 8 R2, 9 Create, 10 Options.
   D-pad is a POV hat the game never reads.
 - **Cameras:** `Data/General/ingamecamera.txt` (+ `_halfpipe`) ships with 4 views; F1 zooms in, F2 out, in

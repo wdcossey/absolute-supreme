@@ -73,6 +73,7 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.padDpad = ini.getBool("Controller", "DPad", true);
   config.padMenus = ini.getBool("Controller", "Menus", true);
   config.padRace = ini.getBool("Controller", "Race", false);
+  config.padGameWinmm = ini.getBool("Controller", "GameWinmmPad", false);
 
   const std::string filter = ini.get("DirectInput", "DeviceFilter", "joysticks");
   if (_stricmp(filter.c_str(), "all") == 0) {

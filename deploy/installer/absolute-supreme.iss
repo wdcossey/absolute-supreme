@@ -25,6 +25,9 @@ DefaultDirName={autopf32}\Supreme Snowboarding
 AppendDefaultDirName=no
 DirExistsWarning=no
 UsePreviousAppDir=yes
+; Always show the folder page, also on an update or re-run (the default, auto, hides it once a previous
+; install is found): the found folder is only a suggestion and the player can always change it.
+DisableDirPage=no
 DisableProgramGroupPage=yes
 ; The uninstaller's own files go in a folder of their own, so the game folder stays tidy.
 UninstallFilesDir={app}\Absolute-Supreme-Uninstall
@@ -51,6 +54,7 @@ Name: "custom"; Description: "Choose"; Flags: iscustom
 Name: "core"; Description: "Absolute Supreme: start-up crash fix, sharp picture, widescreen, gamepad in the menus, no CD needed"; Types: full core custom; Flags: fixed
 Name: "srvp"; Description: "Faster geometry code (srVP_Modern.dll): used automatically; helps most on a Mac or Linux"; Types: full
 Name: "vulkan"; Description: "Vulkan renderer (srDD_Vulkan.dll): off until chosen in Supreme.ini or below"; Types: full
+Name: "d3d9"; Description: "Direct3D 9 renderer (srDD_D3D9.dll): off until chosen in Supreme.ini (Renderer = D3D9)"; Types: full
 
 [Tasks]
 Name: "usevulkan"; Description: "Use the Vulkan renderer (Renderer = Vulkan in Supreme.ini; DirectX7 otherwise)"; Components: vulkan; Flags: unchecked
@@ -68,6 +72,7 @@ Source: "{#StageDir}\Absolute-Supreme-README.txt"; DestDir: "{app}"; Components:
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Components: core; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\srVP_Modern.dll"; DestDir: "{app}"; Components: srvp; Flags: ignoreversion
 Source: "{#StageDir}\srDD_Vulkan.dll"; DestDir: "{app}"; Components: vulkan; Flags: ignoreversion
+Source: "{#StageDir}\srDD_D3D9.dll"; DestDir: "{app}"; Components: d3d9; Flags: ignoreversion
 
 [INI]
 Filename: "{app}\Supreme.ini"; Section: "Display"; Key: "Renderer"; String: "Vulkan"; Tasks: usevulkan
@@ -76,12 +81,14 @@ Filename: "{app}\Supreme.ini"; Section: "Display"; Key: "Renderer"; String: "Vul
 ; An update that leaves a component out removes the copy an earlier install put there.
 Type: files; Name: "{app}\srVP_Modern.dll"; Components: not srvp
 Type: files; Name: "{app}\srDD_Vulkan.dll"; Components: not vulkan
+Type: files; Name: "{app}\srDD_D3D9.dll"; Components: not d3d9
 
 [UninstallDelete]
 ; Logs and screenshots our files wrote. The game's own files (rd_config.txt included) stay.
 Type: files; Name: "{app}\Supreme.log"
 Type: files; Name: "{app}\dxwrapper-supreme.log"
 Type: files; Name: "{app}\srDD_Vulkan.log"
+Type: files; Name: "{app}\srDD_D3D9.log"
 Type: files; Name: "{app}\srVP_Modern.log"
 
 [Code]
@@ -95,29 +102,18 @@ begin
   Result := not FileExists(ExpandConstant('{app}\') + Name);
 end;
 
-// The game's installer let players pick any folder; try the usual ones.
 // The game's installer and the 1.035 update record the game folder as SUPREME_IDIR under
-// "Housemarque\Installer" (no SOFTWARE\ in front; the Wise script's root byte says HKCU).
-// Tried under every root it could be in; the value is only used if it really holds Supreme.exe.
+// HKCU\Housemarque\Installer (no Software\ in front), next to SUPREME_INSTALLED = 1 and
+// SUPREME_VERSION = 11. Checked on a real install: nothing under HKLM, HKCR or Software\.
+// The value is only used if it really holds Supreme.exe, and only as the suggested folder.
+// (Elevated with another account's password, HKCU is that account's; the usual places and the
+// folder page are the fallback.)
 function GameFolderFromRegistry(var Dir: String): Boolean;
-var
-  Roots: array of Integer;
-  I: Integer;
 begin
-  Result := False;
-  SetArrayLength(Roots, 3);
-  Roots[0] := HKCU;
-  Roots[1] := HKLM;
-  Roots[2] := HKCR;
-  for I := 0 to GetArrayLength(Roots) - 1 do
-    if (RegQueryStringValue(Roots[I], 'Housemarque\Installer', 'SUPREME_IDIR', Dir) or
-        RegQueryStringValue(Roots[I], 'Software\Housemarque\Installer', 'SUPREME_IDIR', Dir)) and
-       IsGameFolder(RemoveBackslashUnlessRoot(Dir)) then
-    begin
-      Dir := RemoveBackslashUnlessRoot(Dir);
-      Result := True;
-      Exit;
-    end;
+  Result := RegQueryStringValue(HKCU, 'Housemarque\Installer', 'SUPREME_IDIR', Dir) and
+            IsGameFolder(RemoveBackslashUnlessRoot(Dir));
+  if Result then
+    Dir := RemoveBackslashUnlessRoot(Dir);
 end;
 
 procedure InitializeWizard();
@@ -133,7 +129,7 @@ begin
     WizardForm.DirEdit.Text := Dir;
     Exit;
   end;
-  // Otherwise, the usual places.
+  // Otherwise, the usual places (the game's installer let players pick any folder).
   SetArrayLength(Candidates, 8);
   Candidates[0] := 'C:\Games\Supreme';
   Candidates[1] := 'C:\Games\Supreme Snowboarding';

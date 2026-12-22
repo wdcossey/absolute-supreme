@@ -78,7 +78,7 @@ jobs:
           ctest --test-dir supreme-asi/build -C Release --output-on-failure
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Build srDD_Vulkan.dll
+      - name: Build srDD_Vulkan.dll and srDD_D3D9.dll
         shell: pwsh
         run: |
           cmake -S srdd -B srdd/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
@@ -88,8 +88,8 @@ jobs:
 
       - name: srDD harness
         shell: pwsh
-        # The interface test needs no GPU; the render test reports "Skipped" on runners without a
-        # Vulkan device. -V prints the harness output either way.
+        # The interface tests need no GPU; a render test reports "Skipped" on runners without a
+        # Vulkan / Direct3D 9 device. -V prints the harness output either way.
         run: |
           ctest --test-dir srdd/build -C Release -V
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

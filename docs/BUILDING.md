@@ -23,7 +23,7 @@ repository and build its Win32 Release configuration. `deploy\deploy.ps1` picks 
 `dxwrapper\bin\Release\stub.dll` and `dxwrapper.dll` from there (or pass `-DxWrapperBin <folder>`).
 CI builds it at the commit pinned in `.github/workflows/ci.yml` (`DXWRAPPER_REF`).
 
-## srDD_Vulkan.dll (renderer) and srVP_Modern.dll (geometry pipeline)
+## srDD_Vulkan.dll and srDD_D3D9.dll (renderers), srVP_Modern.dll (geometry pipeline)
 
 ```
 cmake -S srdd -B srdd/build -G "Visual Studio 18 2026" -A Win32
@@ -50,19 +50,19 @@ file does: [deploy/README.md](../deploy/README.md).
 ## The player zip
 
 `deploy\package.ps1 [-Version <label>] [-Installer]` builds the zip in `build\package` from the same
-files, plus `srDD_Vulkan.dll` and `srVP_Modern.dll` (build `srdd` and `srvp` first). It fails if any
+files, plus `srDD_Vulkan.dll`, `srDD_D3D9.dll` and `srVP_Modern.dll` (build `srdd` and `srvp` first). It fails if any
 binary imports a Visual C++, UCRT or D3DX runtime (`deploy\check-imports.ps1`). With `-Installer` it
 also builds `absolute-supreme-<label>-setup.exe` from the same files with
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`deploy\installer\absolute-supreme.iss`): it installs
-into an existing game folder (checks for `Supreme.exe`), lets the player tick the Vulkan renderer and
+into an existing game folder (checks for `Supreme.exe`), lets the player tick the renderers and
 `srVP_Modern.dll` (and switch to Vulkan), keeps an existing `Supreme.ini` / `dxwrapper.ini`, and its
 uninstaller removes only what it added.
 
 ## CI and releases
 
 `.github/workflows/ci.yml` runs on every push to `main` and on pull requests:
-- it builds dxwrapper at `DXWRAPPER_REF` (cached), then `Supreme.asi`, `srDD_Vulkan.dll` and
-  `srVP_Modern.dll`, all with warnings as errors;
+- it builds dxwrapper at `DXWRAPPER_REF` (cached), then `Supreme.asi`, `srDD_Vulkan.dll`,
+  `srDD_D3D9.dll` and `srVP_Modern.dll`, all with warnings as errors;
 - it runs their tests (GPU and game-file tests report "Skipped" on the runners);
 - it uploads the player zip and the installer as artifacts (`absolute-supreme-ci-<commit>`,
   `absolute-supreme-ci-<commit>-setup`).

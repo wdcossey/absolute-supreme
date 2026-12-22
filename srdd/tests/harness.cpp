@@ -42,6 +42,10 @@ bool setOption(const char* key, const char* value) {
   return g_setOption && g_setOption(key, value) == 0;
 }
 
+static bool g_softwareRenderer = false;
+
+bool softwareRenderer() { return g_softwareRenderer; }
+
 std::string query(const char* key) {
   char out[256] = {};
   if (!g_query || g_query(key, out, sizeof(out)) != 0) return std::string();
@@ -499,6 +503,7 @@ int renderTests(Driver& d, bool fullscreen) {
   check(true, "createContext(hwnd)");
   Info info = srDefaultInfo();
   device->getInfo(&info);
+  g_softwareRenderer = std::string(info.hardwareName).find("Basic Render") != std::string::npos;
   note("GPU: %s (%s), driver %s, id 0x%08lx, max buffer %lux%lu, texture memory %lu MB", info.hardwareName,
        info.hardwareVendor, info.driverVersion, info.hardwareId, info.maxWidth, info.maxHeight, info.textureMemory >> 20);
   PixelFormatList formats = {};
@@ -543,6 +548,17 @@ int renderTests(Driver& d, bool fullscreen) {
   }
   colourFrames(device, open, hwnd, "windowed 640x480");
   drawTests(device, open, hwnd);
+  // Again without MSAA: other render targets, and every back end can read this depth buffer.
+  if (setOption("AntiAliasing", "0")) {
+    device->closeWindow();
+    if (device->openWindow(&open, &result) == kOk) {
+      note("without MSAA (depth reads: %s)", query("depthReadback").c_str());
+      drawTests(device, open, hwnd);
+    }
+    setOption("AntiAliasing", "8");
+    device->closeWindow();
+    check(device->openWindow(&open, &result) == kOk, "reopened with 8x MSAA");
+  }
   textureTests(device, open, hwnd);
   featureTests(device, open, hwnd);
 
