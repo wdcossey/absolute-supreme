@@ -70,7 +70,7 @@ and `dxwrapper.ini` are kept by the installer; with the zip, keep your copies if
 
 **Uninstalling:** uninstall **Absolute Supreme** in Windows' *Installed apps*, or, with the zip, delete
 what it added: `dinput.dll`, `ddraw.dll`, `dxwrapper.dll`, `dxwrapper.ini`, `Supreme.asi`,
-`Supreme.ini`, `srDD_Vulkan.dll` and `srVP_Modern.dll`.
+`Supreme.ini`, `srDD_Vulkan.dll`, `srDD_D3D9.dll` and `srVP_Modern.dll`.
 
 ## Playing without the CD
 
@@ -125,18 +125,18 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[General] EngineLog` | The game engine's own debug log (`HMGEHLOG.TXT`) | `0` | `--engine-log` |
 | `[General] Profile` | Log where the game spends its time, every 10 s | `0` | `--profile` |
 | `[General] Benchmark` | When a benchmark is done: `exit` the game, or open `benchmark.txt` in `notepad` (as the original) | `exit` | |
-| `[Display] Renderer` | `DirectX7`, `Vulkan` (see `[Renderer]`), `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
+| `[Display] Renderer` | `DirectX7`, `Vulkan` or `D3D9` (see `[Renderer]`), `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
 | `[Display] Widescreen` | `auto`, `off`, `16:9`, `21:9`, ... or `pillarbox` | `auto` | |
 | `[Display] Overlays` | Race HUD: `keep` its shape or `stretch` it | `keep` | |
 | `[Display] Menus` | Menus: `stretch` (as the original) or `keep` | `stretch` | |
-| `[Renderer] AntiAliasing` | Vulkan: MSAA samples, `0` to `8` | `8` | |
-| `[Renderer] AnisotropicFiltering` | Vulkan: sharper ground in the distance, `0` to `16` | `16` | |
-| `[Renderer] VSync` | Vulkan: `on`, `mailbox`, `off` or `game` | `on` | |
-| `[Renderer] Overlay` | Vulkan: `off`, `fps`, `graph` or `stats` in the corner | `off` | `--fps`, `--overlay MODE` |
-| `[Renderer] Wireframe` | Vulkan debug view: `off`, `edges` or `wireframe` | `off` | |
-| `[Renderer] Foreground` | Vulkan: bring the game window to the front when it opens | `1` | |
-| `[Renderer] FpuPrecision` | Vulkan: the game's maths at `24`-bit precision as under DirectX 7, or `keep` | `24` | |
-| `[Renderer] Hotkeys` | Vulkan: F8 vsync, F9 frame rate, F11 wireframe, F12 screenshot | `1` | |
+| `[Renderer] AntiAliasing` | Vulkan, D3D9: MSAA samples, `0` to `8` | `8` | |
+| `[Renderer] AnisotropicFiltering` | Vulkan, D3D9: sharper ground in the distance, `0` to `16` | `16` | |
+| `[Renderer] VSync` | Vulkan, D3D9: `on`, `mailbox`, `off` or `game` | `on` | |
+| `[Renderer] Overlay` | Vulkan, D3D9: `off`, `fps`, `graph` or `stats` in the corner | `off` | `--fps`, `--overlay MODE` |
+| `[Renderer] Wireframe` | Vulkan, D3D9 debug view: `off`, `edges` or `wireframe` | `off` | |
+| `[Renderer] Foreground` | Vulkan, D3D9: bring the game window to the front when it opens | `1` | |
+| `[Renderer] FpuPrecision` | Vulkan, D3D9: the game's maths at `24`-bit precision as under DirectX 7, or `keep` | `24` | |
+| `[Renderer] Hotkeys` | Vulkan, D3D9: F8 vsync, F9 frame rate, F11 wireframe, F12 screenshot | `1` | |
 | `[Controller] Enabled` | Our gamepad support | `1` | |
 | `[Controller] Menus` | Gamepad in the menus | `1` | |
 | `[Controller] Jump`, `Trick`, `Menu` | Buttons for jump / select, trick / back, pause | `2`, `3`, `10` | |
@@ -209,7 +209,7 @@ issues: [deploy/WINE.md](deploy/WINE.md).
 - [supreme-asi/README.md](supreme-asi/README.md): the plugin with all the fixes (`Supreme.asi`) and
   its command line.
 - [deploy/README.md](deploy/README.md): what goes in the game folder and why, and the dxwrapper settings.
-- [srdd/README.md](srdd/README.md): our renderer drivers (Vulkan).
+- [srdd/README.md](srdd/README.md): our renderer drivers (Vulkan and Direct3D 9).
 - [srvp/README.md](srvp/README.md): `srVP_Modern.dll`, the SSE2 geometry pipeline.
 - [docs/research](docs/research/README.md): how the engine works and what its file formats look like.
 - Open work and known bugs are in [Issues](../../issues).

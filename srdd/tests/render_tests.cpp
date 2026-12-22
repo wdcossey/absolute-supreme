@@ -20,6 +20,8 @@ namespace harness {
 void drawTests(Device* device, const OpenInfo& open, HWND hwnd) {
   printf("geometry (phase 2)\n");
   Painter p(device, open, hwnd);
+  // Some back ends cannot read multisampled depth; renderTests runs these tests without MSAA too.
+  const bool depthReads = query("depthReadback") != "none";
 
   // 1. A coloured triangle through drawElements, identity projection: NDC y up, top-left buffer origin.
   {
@@ -71,7 +73,7 @@ void drawTests(Device* device, const OpenInfo& open, HWND hwnd) {
     const float z = p.depth(400, 240);
     check(matches(at, {255, 255, 0}) && matches(off, {0, 0, 0}), "perspective: eye (0.5, 0, -2) lands at pixel 400 (%s; 320: %s)",
           hex(at), hex(off));
-    check(std::fabs(z - 0.5556f) < 0.002f, "perspective: GL depth (z_ndc + 1) / 2 = 0.5556 in the depth buffer (read %.4f)", z);
+    if (depthReads) check(std::fabs(z - 0.5556f) < 0.002f, "perspective: GL depth (z_ndc + 1) / 2 = 0.5556 in the depth buffer (read %.4f)", z);
     p.end();
   }
 
@@ -117,11 +119,12 @@ void drawTests(Device* device, const OpenInfo& open, HWND hwnd) {
     p.shader(shaderWord(kDepthLess, true, true, 1, 0));
     p.fill(0.0f, kGreen);   // depth 0.5 vs 0.25: fails, so depth write was really off
     const K last = p.pixel(320, 240);
-    check(matches(first, {255, 0, 0}) && std::fabs(z - 0.25f) < 0.001f,
-          "depth less + write: the nearest of three quads wins (%s), depth buffer 0.25 (%.4f)", hex(first), z);
-    check(matches(always, {255, 255, 0}) && std::fabs(z2 - 0.25f) < 0.001f && matches(last, {255, 255, 0}),
-          "depth always without write: drawn over (%s), depth stays 0.25 (%.4f), a farther quad still fails (%s)",
-          hex(always), z2, hex(last));
+    check(matches(first, {255, 0, 0}) && (!depthReads || std::fabs(z - 0.25f) < 0.001f),
+          "depth less + write: the nearest of three quads wins (%s), depth buffer 0.25 (%.4f%s)", hex(first), z,
+          depthReads ? "" : ", not readable here");
+    check(matches(always, {255, 255, 0}) && (!depthReads || std::fabs(z2 - 0.25f) < 0.001f) && matches(last, {255, 255, 0}),
+          "depth always without write: drawn over (%s), depth stays 0.25 (%.4f%s), a farther quad still fails (%s)",
+          hex(always), z2, depthReads ? "" : ", not readable here", hex(last));
     p.end();
   }
 
@@ -150,12 +153,26 @@ void drawTests(Device* device, const OpenInfo& open, HWND hwnd) {
     const ViewPort quadrant = {320, 0, 320, 240, 0.0, 1.0};
     p.device()->setViewPort(&quadrant);
     p.fill(0.0f, kGreen);
-    const K in0 = p.pixel(320, 0), in1 = p.pixel(639, 239), in2 = p.pixel(480, 120);
+    // The software renderer clips at the viewport before D3D9's half-pixel shift, so with MSAA the
+    // viewport's first column and row are partly covered there; GPUs fill them.
+    const K inset = softwareRenderer() && query("samples") != "1" ? 1 : 0;
+    if (inset) note("software renderer with MSAA: corner pixel %s, checking one pixel further in", hex(p.pixel(320, 0)));
+    const K in0 = p.pixel(320 + inset, inset), in1 = p.pixel(639, 239), in2 = p.pixel(480, 120);
     const K outLeft = p.pixel(319, 120), outBelow = p.pixel(480, 240), outFar = p.pixel(160, 360);
     check(matches(in0, {0, 255, 0}) && matches(in1, {0, 255, 0}) && matches(in2, {0, 255, 0}),
           "viewport (320,0 320x240): fills the top-right quadrant (%s %s %s)", hex(in0), hex(in1), hex(in2));
     check(matches(outLeft, {0, 0, 0}) && matches(outBelow, {0, 0, 0}) && matches(outFar, {0, 0, 0}),
           "viewport: nothing outside it (%s %s %s)", hex(outLeft), hex(outBelow), hex(outFar));
+    p.end();
+
+    // One that runs past the right and bottom edges is cut, not squeezed into the buffer.
+    p.begin(0, 0, 0);
+    const ViewPort past = {320, 240, 640, 480, 0.0, 1.0};
+    p.device()->setViewPort(&past);
+    p.quad(-0.5f, -1, 1, 0.5f, 0, kRed);  // buffer x from 480, y from 360
+    const K inside = p.pixel(482, 362), left = p.pixel(477, 400), above = p.pixel(560, 357);
+    check(matches(inside, {255, 0, 0}) && matches(left, {0, 0, 0}) && matches(above, {0, 0, 0}),
+          "viewport past the buffer's edge: geometry keeps its place (%s | %s %s)", hex(inside), hex(left), hex(above));
     p.end();
   }
 
@@ -385,6 +402,62 @@ void textureTests(Device* device, const OpenInfo& open, HWND hwnd) {
     p.end();
     device->deleteTexture(&orange);
     device->deleteTexture(&cyan);
+  }
+
+  // 2b. Every stage-1 op, against the formulas of Direct3D's texture stage operations.
+  {
+    const float t0[4] = {200 / 255.0f, 100 / 255.0f, 40 / 255.0f, 160 / 255.0f};  // stage 0's texture = current
+    const float t1[4] = {60 / 255.0f, 180 / 255.0f, 90 / 255.0f, 64 / 255.0f};    // the detail texture
+    std::vector<K> pixels0(4, static_cast<K>(200 | 100 << 8 | 40 << 16) | 160ul << 24);
+    std::vector<K> pixels1(4, static_cast<K>(60 | 180 << 8 | 90 << 16) | 64ul << 24);
+    Texture current, detail;
+    makeTexture(current, 2, 2, 1);
+    makeTexture(detail, 2, 2, 1);
+    current.levels[0] = pixels0.data();
+    detail.levels[0] = pixels1.data();
+    auto colourOp = [&](K op, float d, float c) {
+      switch (op) {
+        case 1: return d;
+        case 2: return d * c;
+        case 3: return d + c - d * c;
+        case 4: return d + c;
+        case 5: return d - c;
+        case 6: return c - d;
+        case 7: return d * t1[3] + c * (1 - t1[3]);
+        default: return d * t0[3] + c * (1 - t0[3]);
+      }
+    };
+    auto to8 = [](float v) { return static_cast<int>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    p.begin(0, 0, 0);
+    device->bindTexture(0, &current);
+    device->bindTexture(1, &detail);
+    bool ok = true;
+    char seenOps[128] = {};
+    for (K op = 1; op <= 8; ++op) {
+      p.shader(replace | op << 25);
+      p.fill(0, white);
+      const K got = p.pixel(320, 240);
+      ok = ok && matches(got, {to8(colourOp(op, t1[0], t0[0])), to8(colourOp(op, t1[1], t0[1])), to8(colourOp(op, t1[2], t0[2]))});
+      snprintf(seenOps + strlen(seenOps), sizeof(seenOps) - strlen(seenOps), " %s", hex(got));
+    }
+    check(ok, "stage 1 colour ops 1-8 match Direct3D's formulas:%s", seenOps);
+    // The alpha op shows through a src alpha / zero blend: colour op 1 (detail) times the resulting alpha.
+    ok = true;
+    seenOps[0] = 0;
+    const K blended = ((shaderWord(kDepthAlways, false, true, 2, 0) & ~kEnvMask) | kTexture) | 1u << 25;
+    const float alphas[4] = {t0[3], t1[3], t1[3] * t0[3], t1[3] + t0[3] - t1[3] * t0[3]};
+    for (K op = 0; op < 4; ++op) {
+      p.shader(blended | op << 29);
+      p.fill(0, white);
+      const K got = p.pixel(320, 240);
+      ok = ok && matches(got, {to8(t1[0] * alphas[op]), to8(t1[1] * alphas[op]), to8(t1[2] * alphas[op])});
+      snprintf(seenOps + strlen(seenOps), sizeof(seenOps) - strlen(seenOps), " %s", hex(got));
+    }
+    check(ok, "stage 1 alpha ops 0-3 (seen through a src alpha blend):%s", seenOps);
+    device->bindTexture(1, nullptr);
+    p.end();
+    device->deleteTexture(&current);
+    device->deleteTexture(&detail);
   }
 
   // 3. A mip chain: 4x4, 2x2, 1x1, each level one colour; the level is picked by the minification.

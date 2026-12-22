@@ -30,6 +30,7 @@ $files = @(
   @{ From = "$DxWrapperBin\License.txt";                 To = 'licenses\dxwrapper-License.txt' },
   # Inert until chosen: sr.dll loads only the renderer [Display] Renderer names (DirectX7 by default).
   @{ From = "$VulkanBuild\srDD_Vulkan.dll";              To = 'srDD_Vulkan.dll' },
+  @{ From = "$VulkanBuild\srDD_D3D9.dll";                To = 'srDD_D3D9.dll' },
   # Active by default: sr.dll uses every srVP_*.dll next to Supreme.exe (delete it to go back).
   @{ From = "$VpBuild\srVP_Modern.dll";                  To = 'srVP_Modern.dll' },
   @{ From = "$VulkanBuild\..\_deps\vulkanheaders-src\LICENSES\MIT.txt"; To = 'licenses\Vulkan-Headers-MIT.txt' }
