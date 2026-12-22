@@ -19,6 +19,7 @@
 #include "log.hpp"
 #include "profiler.hpp"
 #include "renderer.hpp"
+#include "replay.hpp"
 #include "stock_fixes.hpp"
 #include "vulkan_window.hpp"
 #include "widescreen.hpp"
@@ -109,8 +110,10 @@ void start() {
 
   SLOG("==== Supreme.asi %s loaded (pid %lu)", SUPREME_VERSION, GetCurrentProcessId());
   checkTextureSets(dir);
+  supreme::replay::settleLast(dir, g_options);  // before play::prepare: it may name the track
   supreme::play::prepare(dir, g_options);  // still in DllMain: before Supreme.exe's CRT reads the command line
   supreme::benchmark::prepare(dir, g_options);  // after play::prepare: the track is settled
+  supreme::replay::prepare(dir, g_options);
   SLOG("Command line: %s", GetCommandLineA());
   for (const auto& line : options.applied) SLOG("  option: %s", line.c_str());
   for (const auto& line : options.warnings) SLOG("  WARNING: %s", line.c_str());
@@ -128,6 +131,7 @@ void start() {
   }
   supreme::benchmark::install(g_options);
   supreme::benchmark::installOutput(dir, g_config.benchmarkNotepad);
+  supreme::replay::install(dir, g_options, g_config.replayKeys, g_config.autoSaveReplays);
   const bool pillarbox = _stricmp(g_config.widescreen.c_str(), "pillarbox") == 0;
   supreme::widescreen::install(
       {pillarbox ? 0.0 : widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus, pillarbox});

@@ -30,6 +30,7 @@ struct LaunchOptions {
   PlayOptions play;
   bool benchmark = false;       // --benchmark: the game's benchmark mode (see benchmark.hpp)
   std::string benchmarkReplay;  // --benchmark WHAT: the replay to measure; empty: a live run
+  std::string replay;           // --replay WHAT: start in this replay (see replay.hpp)
   bool showConfigDialog = false;
   bool help = false;
   std::vector<std::string> applied;   // human-readable list of what was set, for the log

@@ -10,19 +10,6 @@ namespace supreme::benchmark {
 // the replayed run is a replay file instead (a top-five Replay_N.dat, a track's guide.dat, or any
 // saved replay), the same frames every time.
 
-// What --benchmark REPLAY names: "guide", a top-five slot "0".."4" (both from the --play track's
-// replays folder), or a path to a replay file (absolute or relative to the game folder).
-struct Spec {
-  enum class Kind { None, Guide, Slot, Path } kind = Kind::None;
-  int slot = -1;     // Kind::Slot
-  std::string path;  // Kind::Path, as given
-};
-Spec parseSpec(const std::string& value);  // Kind::None for a bad value
-
-// The track a replay path lies in: Data/Levels/ENV/TYPE/LEVEL/replays/FILE (any case, / or \).
-// False if the path is not inside a track's replays folder.
-bool trackFromPath(const std::string& path, std::string& env, std::string& type, std::string& level);
-
 // Resolves the replay file once instant play has settled the track (after play::prepare) and
 // checks it exists; warns and falls back to a live benchmark if it does not.
 void prepare(const std::wstring& gameDir, LaunchOptions& options);
