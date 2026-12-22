@@ -8,6 +8,7 @@
 #include <cstring>
 #include <vector>
 
+#include "iat.hpp"
 #include "log.hpp"
 
 namespace supreme::replay {
@@ -234,6 +235,56 @@ void install(const LaunchOptions& options) {
     SLOG("replay: benchmark delay counter not where expected; the live part keeps its 2000 updates");
   }
   SLOG("replay: installed; the benchmark will replay %s", g_shownName.c_str());
+}
+
+namespace {
+
+using ShellExecuteAFn = HINSTANCE(WINAPI*)(HWND, LPCSTR, LPCSTR, LPCSTR, LPCSTR, INT);
+ShellExecuteAFn g_shellExecute = nullptr;
+std::wstring g_gameDir;
+bool g_openViewer = false;
+
+bool endsWithBenchmarkTxt(const char* file) {
+  if (!file) return false;
+  const std::string name = lowerAscii(file);
+  const std::string tail = "benchmark.txt";
+  return name.size() >= tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0 &&
+         (name.size() == tail.size() || name[name.size() - tail.size() - 1] == '\\' ||
+          name[name.size() - tail.size() - 1] == '/');
+}
+
+HINSTANCE WINAPI shellExecuteHook(HWND window, LPCSTR verb, LPCSTR file, LPCSTR parameters, LPCSTR directory, INT show) {
+  if (!endsWithBenchmarkTxt(file)) return g_shellExecute(window, verb, file, parameters, directory, show);
+  SYSTEMTIME now = {};
+  GetLocalTime(&now);
+  wchar_t name[64];
+  swprintf_s(name, L"benchmark-%04u%02u%02u-%02u%02u%02u.txt", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
+             now.wSecond);
+  const std::wstring source = g_gameDir + L"benchmark.txt";
+  const std::wstring copy = g_gameDir + name;
+  if (CopyFileW(source.c_str(), copy.c_str(), FALSE)) {
+    SLOG("benchmark: result kept as %ls", name);
+  } else {
+    SLOG("benchmark: could not copy benchmark.txt to %ls (error %lu)", name, GetLastError());
+  }
+  if (g_openViewer) return g_shellExecute(window, verb, file, parameters, directory, show);
+  SLOG("benchmark: not opening benchmark.txt (OpenBenchmark = 0)");
+  return reinterpret_cast<HINSTANCE>(static_cast<INT_PTR>(33));  // > 32: success, as ShellExecute reports it
+}
+
+}  // namespace
+
+void installBenchmarkOutput(const std::wstring& gameDir, bool openViewer) {
+  HMODULE game = GetModuleHandleA("Supreme_Game.dll");
+  if (!game) return;
+  g_gameDir = gameDir;
+  g_openViewer = openViewer;
+  void* previous = patchImport(game, "SHELL32.dll", "ShellExecuteA", reinterpret_cast<void*>(&shellExecuteHook));
+  if (!previous) {
+    SLOG("benchmark: ShellExecuteA import not found in Supreme_Game.dll; benchmark output left as is");
+    return;
+  }
+  g_shellExecute = reinterpret_cast<ShellExecuteAFn>(previous);
 }
 
 }  // namespace supreme::replay

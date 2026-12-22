@@ -127,6 +127,7 @@ void start() {
     SLOG("rivals fallback: off (RivalsFallback = 0)");
   }
   supreme::replay::install(g_options);
+  supreme::replay::installBenchmarkOutput(dir, g_config.openBenchmark);
   const bool pillarbox = _stricmp(g_config.widescreen.c_str(), "pillarbox") == 0;
   supreme::widescreen::install(
       {pillarbox ? 0.0 : widescreenAspect(dir), g_config.widenOverlays, g_config.widenMenus, pillarbox});

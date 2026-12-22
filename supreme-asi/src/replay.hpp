@@ -31,4 +31,9 @@ void prepare(const std::wstring& gameDir, LaunchOptions& options);
 // live part. Supreme_Game.dll must be loaded; checks its bytes first.
 void install(const LaunchOptions& options);
 
+// The game ends a benchmark by writing benchmark.txt and opening it (ShellExecuteA "open", from
+// Supreme_Game.dll). This keeps a copy named benchmark-YYYYMMDD-HHMMSS.txt and, unless openViewer,
+// skips the viewer. Installed always (it does nothing outside benchmark mode).
+void installBenchmarkOutput(const std::wstring& gameDir, bool openViewer);
+
 }  // namespace supreme::replay

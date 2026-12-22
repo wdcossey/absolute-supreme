@@ -59,6 +59,7 @@ if(SUPREME_BUILD_TESTS)
     src/stock_fixes.cpp
     src/cmdline.cpp
     src/replay.cpp
+    src/iat.cpp
     src/log.cpp
   )
   target_include_directories(supreme_tests PRIVATE src)
