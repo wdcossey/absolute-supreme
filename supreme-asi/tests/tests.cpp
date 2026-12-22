@@ -6,13 +6,16 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
 #include "cmdline.hpp"
 #include "file_redirect.hpp"
-#include "benchmark.hpp"
+#include "replay.hpp"
 #include "joystick_format.hpp"
 #include "renderer.hpp"
 #include "stock_fixes.hpp"
@@ -476,30 +479,35 @@ TEST(cmdline_other_flags) {
   CHECK(o.warnings.size() == 1);
 }
 
-TEST(benchmark_spec_forms) {
-  using supreme::benchmark::Spec;
-  using supreme::benchmark::parseSpec;
+TEST(replay_spec_forms) {
+  using supreme::replay::Spec;
+  using supreme::replay::parseSpec;
   CHECK(parseSpec("guide").kind == Spec::Kind::Guide);
   CHECK(parseSpec("GUIDE").kind == Spec::Kind::Guide);
   CHECK(parseSpec("0").kind == Spec::Kind::Slot && parseSpec("0").slot == 0);
   CHECK(parseSpec("4").kind == Spec::Kind::Slot && parseSpec("4").slot == 4);
   CHECK(parseSpec("5").kind == Spec::Kind::Path);  // not a slot: taken as a file name (checked at start)
   CHECK(parseSpec("my.dat").kind == Spec::Kind::Path && parseSpec("my.dat").path == "my.dat");
+  CHECK(parseSpec("Last").kind == Spec::Kind::Last);
   CHECK(parseSpec("").kind == Spec::Kind::None);
 }
 
-TEST(benchmark_track_from_path) {
+TEST(replay_track_from_path) {
   std::string env, type, level;
-  CHECK(supreme::benchmark::trackFromPath("Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat", env, type, level));
+  CHECK(supreme::replay::trackFromPath("Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat", env, type, level));
   CHECK_EQ(env, "Village");
   CHECK_EQ(type, "Tracks");
   CHECK_EQ(level, "Easy");
-  CHECK(supreme::benchmark::trackFromPath("C:\\Games\\Supreme\\data\\levels\\Alpine\\HALFPIPE\\Easy\\REPLAYS\\guide.dat", env,
+  CHECK(supreme::replay::trackFromPath("C:\\Games\\Supreme\\data\\levels\\Alpine\\HALFPIPE\\Easy\\REPLAYS\\guide.dat", env,
                                        type, level));
   CHECK_EQ(env, "Alpine");
   CHECK_EQ(type, "HALFPIPE");
-  CHECK(!supreme::benchmark::trackFromPath("replays/Replay_0.dat", env, type, level));
-  CHECK(!supreme::benchmark::trackFromPath("Data/Levels/Village/Tracks/Easy/Replay_0.dat", env, type, level));
+  // Ours: Replays/ENV/TYPE/LEVEL/FILE.
+  CHECK(supreme::replay::trackFromPath("Replays\\Forest\\TRACKS\\Hard\\20261224-201500.dat", env, type, level));
+  CHECK_EQ(env, "Forest");
+  CHECK_EQ(level, "Hard");
+  CHECK(!supreme::replay::trackFromPath("replays/Replay_0.dat", env, type, level));
+  CHECK(!supreme::replay::trackFromPath("Data/Levels/Village/Tracks/Easy/Replay_0.dat", env, type, level));
 }
 
 TEST(benchmark_option_sets_play_and_replay) {
@@ -522,7 +530,48 @@ TEST(benchmark_option_sets_play_and_replay) {
   const LaunchOptions both =
       supreme::parseArguments({"--play", "alpine/easy", "--benchmark", "Data/Levels/Village/Tracks/Easy/replays/x.dat"});
   CHECK_EQ(both.play.env, "alpine");
-  CHECK(!supreme::parseArguments({"--replay", "0"}).warnings.empty());  // reserved for watching replays
+}
+
+TEST(replay_option_sets_play_and_track) {
+  const LaunchOptions o = supreme::parseArguments({"--replay", "Replays/Village/Tracks/Easy/20261224-201500.dat"});
+  CHECK(o.warnings.empty() && o.play.enabled && o.play.viaFlag && !o.benchmark);
+  CHECK_EQ(o.play.env, "Village");
+  CHECK_EQ(o.replay, "Replays/Village/Tracks/Easy/20261224-201500.dat");
+  CHECK(supreme::parseArguments({"--replay", "last"}).play.env.empty());  // settled from the file found
+  CHECK(!supreme::parseArguments({"--replay"}).warnings.empty());         // needs a value
+}
+
+TEST(replay_last_is_the_newest_saved_file) {
+  namespace fs = std::filesystem;
+  const fs::path game = fs::temp_directory_path() / ("supreme_tests_replay_" + std::to_string(GetCurrentProcessId()));
+  const std::wstring dir = game.wstring() + L"\\";
+  LaunchOptions none = supreme::parseArguments({"--replay", "last"});
+  supreme::replay::settleLast(dir, none);
+  CHECK_EQ(none.replay, "last");
+  supreme::replay::prepare(dir, none);
+  CHECK(none.replay.empty() && none.warnings.size() == 1);
+
+  auto save = [&](const char* track, const char* name, int minutesAgo) {
+    fs::create_directories(game / "Replays" / track);
+    const fs::path file = game / "Replays" / track / name;
+    std::ofstream(file) << "x";
+    fs::last_write_time(file, fs::file_time_type::clock::now() - std::chrono::minutes(minutesAgo));
+  };
+  save("Village/Tracks/Easy", "a.dat", 10);
+  save("Alpine/Tracks/Hard", "b.dat", 5);
+  save("Alpine/Tracks/Hard", "notes.txt", 1);
+
+  LaunchOptions any = supreme::parseArguments({"--replay", "last"});
+  supreme::replay::settleLast(dir, any);
+  CHECK_EQ(any.replay, "Replays\\Alpine\\Tracks\\Hard\\b.dat");
+  CHECK_EQ(any.play.env, "Alpine");
+  supreme::replay::prepare(dir, any);
+  CHECK(any.warnings.empty() && !any.replay.empty());
+
+  LaunchOptions village = supreme::parseArguments({"--play", "village/easy", "--replay", "last"});
+  supreme::replay::settleLast(dir, village);
+  CHECK(village.replay.size() > 5 && village.replay.substr(village.replay.size() - 5) == "a.dat");
+  fs::remove_all(game);
 }
 
 // ---------------------------------------------------------------------------------------------

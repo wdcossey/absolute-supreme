@@ -106,7 +106,9 @@ logos removed, labels added.</sub>
 | In the air: tricks (grabs) | Alt + arrows | Cross + stick |
 | Camera zoom in / out | F1 / F2 | L1 / R1 |
 | Screenshot (`.tga` in the game folder's `images`) | F4 | |
-| Restart the run | F5 | |
+| Restart the run. During a replay (seen in `--play` / `--replay` rides): ride against its ghost | F5 | |
+| Save a replay of the ride so far (finished runs are saved by themselves) | F6 | |
+| Watch the newest saved replay of this track | F7 | |
 | Replay speed | + / − | |
 | Pause | Esc | Options |
 | Menus: move / select / back | Arrows / Enter / Esc | Stick or D-pad / Cross / Circle |
@@ -138,6 +140,8 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[General] EngineLog` | The game engine's own debug log (`HMGEHLOG.TXT`) | `0` | `--engine-log` |
 | `[General] Profile` | Log where the game spends its time, every 10 s | `0` | `--profile` |
 | `[General] Benchmark` | When a benchmark is done: `exit` the game, or open `benchmark.txt` in `notepad` (as the original) | `exit` | |
+| `[General] ReplayKeys` | F6 saves a replay, F7 shows the newest one saved on this track | `1` | |
+| `[General] AutoSaveReplays` | Save every run as a replay when it is over, in `Replays\` in the game folder | `1` | |
 | `[Display] Renderer` | `DirectX7`, `Vulkan` or `D3D9` (also accepted as `DirectX9`; see `[Renderer]`), `OpenGL`, ... or `config` | `DirectX7` | `--renderer NAME` |
 | `[Display] Widescreen` | `auto`, `off`, `16:9`, `21:9`, ... or `pillarbox` | `auto` | |
 | `[Display] Overlays` | Race HUD: `keep` its shape or `stretch` it | `keep` | |
@@ -178,7 +182,8 @@ special way:
 | `--play [TRACK]` | Skip the menus and start riding (the game's developer mode). TRACK: `practice` (default), `alpine/easy`, `village/hard`, `forest/halfpipe/easy`, ... |
 | `--time T` | With `--play`: `day`, `cloudy`, `sunset` or `night` |
 | `--rivals N` | With `--play`: AI riders, `0` to `3` (default 0) |
-| `--benchmark [REPLAY]` | The game's benchmark: rides, measures 15 s and writes `benchmark.txt` (plus a dated copy). With REPLAY (`guide`, `0`-`4` from the `--play` track, or a replay file) it measures the same frames every run, for comparing renderers and settings |
+| `--benchmark [REPLAY]` | The game's benchmark: rides, measures 15 s and writes `benchmark.txt` (plus a dated copy). With REPLAY (`last`, `guide`, `0`-`4` from the `--play` track, or a replay file) it measures the same frames every run, for comparing renderers and settings |
+| `--replay WHAT` | Start in a replay: `last` (the newest one saved), `guide` or `0`-`4` (of the `--play` track), or a file such as `Replays\Village\Tracks\Easy\20261224-201500.dat`. It starts over when it ends; + / − change the speed |
 | `--file PATH:KEY=VALUE` | Change any key in any of the game's config files, e.g. `--file Data/Detail_Config.txt:player_shadow=0` |
 | `--set SECTION.KEY=VALUE` | Change any `Supreme.ini` setting (see above) |
 | `--help` | List all options |
@@ -191,6 +196,7 @@ Supreme.exe --play village/hard --time night            (straight onto a track)
 Supreme.exe --play alpine/easy --rivals 1 --renderer Vulkan --fps
 Supreme.exe --play alpine/hard --benchmark 3 --renderer Vulkan
                                                         (measure replay 3 of Alpine Hard)
+Supreme.exe --replay last                               (the newest saved replay)
 Supreme.exe --set Display.Widescreen=pillarbox          (the original 4:3 picture, black bars)
 Supreme.exe --lang German --intro off
 Supreme.exe --file Data/General/ingamecamera.txt:in_game_camera.min_height=1

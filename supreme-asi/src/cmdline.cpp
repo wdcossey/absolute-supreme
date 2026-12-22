@@ -8,7 +8,7 @@
 #include <functional>
 
 #include "file_redirect.hpp"
-#include "benchmark.hpp"
+#include "replay.hpp"
 
 namespace supreme {
 namespace {
@@ -163,7 +163,7 @@ const std::vector<Flag>& flags() {
        }},
       {"--benchmark", true, "--benchmark [REPLAY]   The game's benchmark (implies --play; writes benchmark.txt). Without\n"
                             "                       REPLAY it measures a live run (different every time); with one, the\n"
-                            "                       same frames every run: guide or 0-4 (the --play track's Guide.dat /\n"
+                            "                       same frames every run: last, guide or 0-4 (the --play track's Guide.dat /\n"
                             "                       Replay_N.dat) or a replay file, e.g.\n"
                             "                       Data/Levels/Village/Tracks/Easy/replays/Replay_0.dat (its track is used)",
        [](LaunchOptions& o, const std::string& v) {
@@ -171,15 +171,28 @@ const std::vector<Flag>& flags() {
          o.play.enabled = o.play.viaFlag = true;
          set(o, kDetailConfig, "benchmark_mode", "1");
          if (v.empty()) return true;
-         const benchmark::Spec spec = benchmark::parseSpec(v);
-         if (spec.kind == benchmark::Spec::Kind::None) return false;
+         const replay::Spec spec = replay::parseSpec(v);
+         if (spec.kind == replay::Spec::Kind::None) return false;
          o.benchmarkReplay = v;
-         if (spec.kind == benchmark::Spec::Kind::Path && o.play.env.empty()) {
-           benchmark::trackFromPath(spec.path, o.play.env, o.play.type, o.play.level);
+         if (spec.kind == replay::Spec::Kind::Path && o.play.env.empty()) {
+           replay::trackFromPath(spec.path, o.play.env, o.play.type, o.play.level);
          }
          return true;
        },
        true},
+      {"--replay", true, "--replay WHAT          Start in a replay (implies --play): last (the newest one saved),\n"
+                         "                       guide or 0-4 (of the --play track), or a replay file, e.g.\n"
+                         "                       Replays/Village/Tracks/Easy/20261224-201500.dat (its track is used)",
+       [](LaunchOptions& o, const std::string& v) {
+         const replay::Spec spec = replay::parseSpec(v);
+         if (spec.kind == replay::Spec::Kind::None) return false;
+         o.play.enabled = o.play.viaFlag = true;
+         o.replay = v;
+         if (spec.kind == replay::Spec::Kind::Path && o.play.env.empty()) {
+           replay::trackFromPath(spec.path, o.play.env, o.play.type, o.play.level);
+         }
+         return true;
+       }},
       {"--file", true, "--file PATH:KEY=VALUE  Override any key in any config file, e.g.\n"
                        "                       --file Data/Detail_Config.txt:player_shadow=0\n"
                        "                       KEY changes the key everywhere in the file; BLOCK.KEY only inside\n"

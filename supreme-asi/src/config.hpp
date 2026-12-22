@@ -14,6 +14,8 @@ struct Config {
   bool fixStockData = true;          // [Fixes] StockData: correct mistakes in the shipped data at load time
   bool profile = false;              // [General] Profile: sample the game thread, log where its time goes
   bool benchmarkNotepad = false;     // [General] Benchmark = notepad: open benchmark.txt and keep running, as stock; exit: end the game
+  bool replayKeys = true;            // [General] ReplayKeys: F6 saves a replay, F7 shows the newest saved one
+  bool autoSaveReplays = true;       // [General] AutoSaveReplays: save every run when it is over
   bool rivalsFallback = true;        // [Fixes] RivalsFallback: -p rivals take a random AI path, not assert
   DeviceFilter deviceFilter = DeviceFilter::Joysticks;
   std::string renderer = "DirectX7";  // [Display] Renderer: driver to use whatever rd_config.txt says, or "config"

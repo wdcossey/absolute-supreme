@@ -51,6 +51,8 @@ Config loadConfig(const std::wstring& iniPath, const std::map<std::string, std::
   config.engineLog = ini.getBool("General", "EngineLog", false);
   config.profile = ini.getBool("General", "Profile", false);
   config.benchmarkNotepad = _stricmp(ini.get("General", "Benchmark", "exit").c_str(), "notepad") == 0;
+  config.replayKeys = ini.getBool("General", "ReplayKeys", true);
+  config.autoSaveReplays = ini.getBool("General", "AutoSaveReplays", true);
   config.skipConfigDialog = ini.getBool("General", "SkipConfigDialog", true);
   // [CD] Redirect; [Music] FixPaths is the older name of the same switch.
   config.musicFixPaths = ini.getBool("CD", "Redirect", ini.getBool("Music", "FixPaths", true));
