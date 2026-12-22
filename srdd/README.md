@@ -7,7 +7,8 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 
 - `srDD_Vulkan.dll`: Vulkan, phases 1–3 of the spec, tested in game: it renders the same scene as the
   DirectX7 path.
-- `srDD_D3D9.dll` (#39): not written yet; the shared core is shaped for it (see "Back ends" below).
+- `srDD_D3D9.dll` (#39): Direct3D 9, without the DirectX 7 to dxwrapper step. It passes the same harness and
+  has had a first race in game (4K, 8x MSAA). See "The Direct3D 9 back end" below.
 
 ## Layout
 
@@ -23,6 +24,7 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
 | `core/texture_rules.cpp` | sr.dll's level sizes (0-byte tails), chain sizes, source format names |
 | `core/log.cpp` | `srDD_<name>.log` next to the DLL |
 | `vulkan/` | the Vulkan back end: `vulkan_backend.cpp` (context, swapchain, target, frames, present, read-back), `vulkan_draw.cpp` (pipelines, draws, clears), `vulkan_texture.cpp` (textures, samplers, descriptors), `vk.cpp` (loads `vulkan-1.dll`), `shaders/` (GLSL, embedded as SPIR-V) |
+| `d3d9/` | the Direct3D 9 back end: `d3d9_backend.cpp` (context, swap chain, target, present, overlay, read-back), `d3d9_draw.cpp` (state, draws, clears), `d3d9_texture.cpp`, `shaders/` (HLSL, compiled by the SDK's `fxc` at build time) |
 | `tests/` | the harness: loads any `srDD_<name>.dll` the way sr.dll does |
 
 ## What works
@@ -183,7 +185,9 @@ Win32 only, C++20, static CRT, `/W4 /permissive-`. The Vulkan headers are fetche
 Vulkan-Headers at a pinned release (no SDK needed). The shaders (`vulkan/shaders/`) are GLSL, compiled at
 build time by glslang, which CMake fetches as source at a pinned release (16.7.0, checked by hash) and
 builds; the SPIR-V is embedded in the DLL. The first configure and build take a minute longer for that.
-The DLL imports only `KERNEL32` and `USER32`. `-DSRDD_BACKEND_VULKAN=OFF` builds the core alone.
+The DLL imports only `KERNEL32` and `USER32`. `srDD_D3D9.dll` needs only the Windows SDK
+(`d3d9.h`, and `fxc.exe` for its two shaders). `-DSRDD_BACKEND_VULKAN=OFF` / `-DSRDD_BACKEND_D3D9=OFF` leave a
+back end out.
 
 `tests/core_tests.cpp` (`srdd_core_tests.exe`, ctest `srdd_core`) checks the core alone: settings parsing
 and loading (bad values, the ini and the environment), the overlay font and layout, and the PNG encoder
@@ -220,16 +224,32 @@ A back end is a `Backend` subclass (`core/backend.hpp`) plus `kBackendInfo` (nam
 id) and `createBackend()`, built with `srdd_add_backend(<name> <sources>)` in `CMakeLists.txt`. The core
 calls it with decoded state only; a back end never sees sr.dll's structs except `ViewPort`/`Scissor`.
 
-| Backend call | Vulkan (`vulkan/`) | Direct3D 9 (#39, sketch) |
+| Backend call | Vulkan (`vulkan/`) | Direct3D 9 (`d3d9/`) |
 |---|---|---|
-| `createContext(hwnd)` / `destroyContext` / `caps` | instance, surface, device on the best GPU that can present, depth format | `Direct3DCreate9` (or `9Ex`), `GetDeviceCaps`; the device itself needs a size, so it is created in `openWindow` |
-| `openWindow(params)` / `closeWindow` | off-screen RGBA8 + depth at the game's size, swapchain on the window | windowed device (the core already made fullscreen a borderless popup), back buffer at the window size, an `A8R8G8B8` render target + D24 depth surface at the game's size |
-| `beginFrame` / `present(dst, src, n)` | record into a frame slot; blit target → swapchain, submit, present | `BeginScene`; `StretchRect` target → back buffer (linear), `EndScene`, `Present` |
+| `createContext(hwnd)` / `destroyContext` / `caps` | instance, surface, device on the best GPU that can present, depth format | `Direct3DCreate9Ex` and a device on the adapter whose monitor has the window, with a 1x1 dummy back buffer |
+| `openWindow(params)` / `closeWindow` | off-screen RGBA8 + depth at the game's size, swapchain on the window | an additional swap chain at the client size; an `A8R8G8B8` target at the game's size (multisampled, plus a resolve copy, with MSAA) and an INTZ (no MSAA) or D24 depth buffer |
+| `beginFrame` / `present(dst, src, n)` | record into a frame slot; blit target → swapchain, submit, present | `BeginScene`; `StretchRect` target to back buffer (linear), overlay, `EndScene`, `Present` |
 | `clear(rect, rgba, depth)` | `vkCmdClearAttachments` on the rectangle | `Clear(1, &rect, TARGET \| ZBUFFER, …)` |
-| `beginDraw(state, nv, ni)` / `endDraw` | pipeline by key, dynamic viewport/scissor/bias, push constants, ring buffer | render states from `ShaderState` (`D3DRS_ZFUNC` = depthFunc + 1, blend, alpha test via `ALPHAREF`, cull, `FILLMODE`, `DEPTHBIAS`), `SetTextureStageState` for stage 0/1 ops, a dynamic VB/IB with `D3DLOCK_DISCARD`/`NOOVERWRITE`, then `DrawIndexedPrimitive`. A small vertex shader applies the row-major projection to the XYZW position (as in `srdd.vert`); viewport and scissor via `SetViewport` / `SetScissorRect` |
-| `readBack` | copy target and depth to a host buffer | `GetRenderTargetData` into a system-memory surface; depth needs a lockable format (`D3DFMT_D16_LOCKABLE` / `D32F_LOCKABLE`) or an INTZ texture |
-| `createTexture` / `updateTexture` / `destroyTexture` | image with all levels, staged copies; deferred delete by submit serial | `CreateTexture(A8B8G8R8 or A8R8G8B8 with a swizzle)`, `LockRect` per level; `Release` at once |
-| `pipelineCount` / `textureCount` | caches | state-block count (or 0) / live textures |
+| `beginDraw(state, nv, ni)` / `endDraw` | pipeline by key, dynamic viewport/scissor/bias, push constants, ring buffer | render and texture stage states through a cache, a dynamic vertex / index buffer (`NOOVERWRITE`, `DISCARD` on wrap), `DrawIndexedPrimitive`. Indexed points are expanded (D3D9 has none) |
+| `readBack` | copy target and depth to a host buffer | `GetRenderTargetData`; depth through a pixel shader into R32F. `readPixels` copies only a few pixels |
+| `createTexture` / `updateTexture` / `destroyTexture` | image with all levels, staged copies; deferred delete by submit serial | `A8R8G8B8`, filled in system memory (red and blue swapped) and copied with `UpdateTexture` / `UpdateSurface` |
+| `pipelineCount` / `textureCount` | caches | 0 (no pipeline objects) / live textures |
+
+## The Direct3D 9 back end
+
+- **Fixed function where DX7 is.** Stage 0 / 1 operations, specular, fog and alpha test are the same Direct3D
+  states `srDD_DirectX7` sets. Only the projection is a vertex shader (vs_2_0): sr.dll's positions are float4
+  and its matrix is GL's. The half-pixel offset of D3D9 is folded into the matrix.
+- **No device resets.** The window has its own (additional) swap chain, so a resize or a vsync change
+  replaces just that; textures live as long as the context. Needs Direct3D 9Ex (Windows Vista or later, Wine, DXVK).
+- **VSync:** `on` is interval ONE. `mailbox` and `off` are both interval IMMEDIATE: D3D9 has no separate
+  mailbox mode, and in a window the Windows compositor shows whole frames either way.
+- **Small colour reads** (the flare test in races, #42) copy only the pixels asked for (`readPixels`).
+- **Limit: depth cannot be read back with MSAA on** (reads return the far plane, 1.0); D3D9 has no standard way
+  to do it. The game only reads colour. The harness checks depth values without MSAA instead.
+- Microsoft's software renderer (Basic Render Driver, as on CI) covers the viewport's first column and row only
+  partly with MSAA on: it clips before D3D9's half-pixel shift. Seen in the harness, not on an RTX 5080.
+- `d3d9.dll` is loaded by name, so a DXVK `d3d9.dll` next to the game is used.
 
 ## Next
 

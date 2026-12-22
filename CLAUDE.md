@@ -44,7 +44,7 @@ cmake --build build --config Release      # post-build copies Supreme.asi into t
 - Post-build copies `Supreme.ini` only if missing. When you add ini keys, update `supreme-asi/Supreme.ini`
   *and* merge the new section into the deployed `<GAME_DIR>\Supreme.ini` (keep the owner's values).
 - `deploy/deploy.ps1 -GameDir <dir> [-Force]` sets up a fresh game folder (see `deploy/README.md`).
-- `deploy/package.ps1 [-Version x] [-Installer]` builds the player zip (srDD_Vulkan.dll and srVP_Modern.dll at
+- `deploy/package.ps1 [-Version x] [-Installer]` builds the player zip (srDD_Vulkan.dll, srDD_D3D9.dll and srVP_Modern.dll at
   the top level) and runs `deploy/check-imports.ps1` (no redistributable runtimes allowed: static CRT everywhere);
   `-Installer` also builds the Inno Setup installer (`deploy/installer/absolute-supreme.iss`, Inno Setup 6).
 - CI (`.github/workflows/ci.yml`): push to main / PRs build dxwrapper at the pinned `DXWRAPPER_REF`

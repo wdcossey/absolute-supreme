@@ -54,6 +54,7 @@ Name: "custom"; Description: "Choose"; Flags: iscustom
 Name: "core"; Description: "Absolute Supreme: start-up crash fix, sharp picture, widescreen, gamepad in the menus, no CD needed"; Types: full core custom; Flags: fixed
 Name: "srvp"; Description: "Faster geometry code (srVP_Modern.dll): used automatically; helps most on a Mac or Linux"; Types: full
 Name: "vulkan"; Description: "Vulkan renderer (srDD_Vulkan.dll): off until chosen in Supreme.ini or below"; Types: full
+Name: "d3d9"; Description: "Direct3D 9 renderer (srDD_D3D9.dll): off until chosen in Supreme.ini (Renderer = D3D9)"; Types: full
 
 [Tasks]
 Name: "usevulkan"; Description: "Use the Vulkan renderer (Renderer = Vulkan in Supreme.ini; DirectX7 otherwise)"; Components: vulkan; Flags: unchecked
@@ -71,6 +72,7 @@ Source: "{#StageDir}\Absolute-Supreme-README.txt"; DestDir: "{app}"; Components:
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Components: core; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\srVP_Modern.dll"; DestDir: "{app}"; Components: srvp; Flags: ignoreversion
 Source: "{#StageDir}\srDD_Vulkan.dll"; DestDir: "{app}"; Components: vulkan; Flags: ignoreversion
+Source: "{#StageDir}\srDD_D3D9.dll"; DestDir: "{app}"; Components: d3d9; Flags: ignoreversion
 
 [INI]
 Filename: "{app}\Supreme.ini"; Section: "Display"; Key: "Renderer"; String: "Vulkan"; Tasks: usevulkan
@@ -79,12 +81,14 @@ Filename: "{app}\Supreme.ini"; Section: "Display"; Key: "Renderer"; String: "Vul
 ; An update that leaves a component out removes the copy an earlier install put there.
 Type: files; Name: "{app}\srVP_Modern.dll"; Components: not srvp
 Type: files; Name: "{app}\srDD_Vulkan.dll"; Components: not vulkan
+Type: files; Name: "{app}\srDD_D3D9.dll"; Components: not d3d9
 
 [UninstallDelete]
 ; Logs and screenshots our files wrote. The game's own files (rd_config.txt included) stay.
 Type: files; Name: "{app}\Supreme.log"
 Type: files; Name: "{app}\dxwrapper-supreme.log"
 Type: files; Name: "{app}\srDD_Vulkan.log"
+Type: files; Name: "{app}\srDD_D3D9.log"
 Type: files; Name: "{app}\srVP_Modern.log"
 
 [Code]

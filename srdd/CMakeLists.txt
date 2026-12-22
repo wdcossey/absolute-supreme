@@ -14,6 +14,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 option(SRDD_BUILD_TESTS "Build the test harness (srdd_harness.exe, run with ctest)" ON)
 option(SRDD_BACKEND_VULKAN "Build srDD_Vulkan.dll" ON)
+option(SRDD_BACKEND_D3D9 "Build srDD_D3D9.dll" ON)
 
 set(SRDD_WARNINGS /W4 /permissive- /utf-8)
 set(SRDD_DEFINES WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -115,6 +116,40 @@ if(SRDD_BACKEND_VULKAN)
     ${SRDD_SHADER_SOURCES})
   target_include_directories(srDD_Vulkan PRIVATE vulkan ${SRDD_SHADER_DIR})
   target_link_libraries(srDD_Vulkan PRIVATE Vulkan::Headers)
+endif()
+
+# ---- Direct3D 9 ----
+if(SRDD_BACKEND_D3D9)
+  # d3d9.h comes with the Windows SDK and d3d9.dll is opened at run time. The two small shaders are
+  # compiled at build time by the SDK's fxc.exe, so nothing needs d3dcompiler_47.dll.
+  set(SRDD_PF86 "ProgramFiles(x86)")
+  file(GLOB SRDD_FXC_DIRS "$ENV{${SRDD_PF86}}/Windows Kits/10/bin/10.*/x64")
+  list(SORT SRDD_FXC_DIRS COMPARE NATURAL ORDER DESCENDING)
+  find_program(SRDD_FXC fxc HINTS ${SRDD_FXC_DIRS})
+  if(NOT SRDD_FXC)
+    message(FATAL_ERROR "fxc.exe not found: install the Windows 10/11 SDK, or configure with -DSRDD_BACKEND_D3D9=OFF")
+  endif()
+  set(SRDD_D3D9_DIR ${CMAKE_CURRENT_BINARY_DIR}/d3d9)
+  file(MAKE_DIRECTORY ${SRDD_D3D9_DIR})
+  function(srdd_hlsl file profile name out)
+    add_custom_command(
+      OUTPUT ${SRDD_D3D9_DIR}/${out}
+      COMMAND ${SRDD_FXC} /nologo /T ${profile} /E main /O3 /Vn ${name} /Fh ${SRDD_D3D9_DIR}/${out}
+              ${CMAKE_CURRENT_SOURCE_DIR}/d3d9/shaders/${file}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/d3d9/shaders/${file}
+      COMMENT "fxc: d3d9/shaders/${file}"
+      VERBATIM)
+  endfunction()
+  srdd_hlsl(scene.hlsl vs_2_0 kSceneVs scene_vs.h)
+  srdd_hlsl(depth.hlsl ps_2_0 kDepthPs depth_ps.h)
+
+  srdd_add_backend(D3D9
+    d3d9/d3d9_backend.cpp
+    d3d9/d3d9_draw.cpp
+    d3d9/d3d9_texture.cpp
+    ${SRDD_D3D9_DIR}/scene_vs.h
+    ${SRDD_D3D9_DIR}/depth_ps.h)
+  target_include_directories(srDD_D3D9 PRIVATE d3d9 ${SRDD_D3D9_DIR})
 endif()
 
 # ---- Tests ----

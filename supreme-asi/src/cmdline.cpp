@@ -94,7 +94,7 @@ const std::vector<Flag>& flags() {
          }
          return true;
        }},
-      {"--renderer", true, "--renderer NAME        DirectX7, DirectX6, OpenGL, Glide3x, Software2 or Vulkan",
+      {"--renderer", true, "--renderer NAME        DirectX7, DirectX6, OpenGL, Glide3x, Software2, Vulkan or D3D9",
        [](LaunchOptions& o, const std::string& v) { return set(o, kRdConfig, "api_name", "\"" + v + "\""), true; }},
       {"--card", true, "--card N               Render device number (card_id)",
        [](LaunchOptions& o, const std::string& v) { return isNumber(v) && (set(o, kRdConfig, "card_id", v), true); }},
@@ -214,14 +214,14 @@ const std::vector<Flag>& flags() {
          }
          return true;
        }},
-      {"--fps", false, "--fps                  Vulkan renderer: show the FPS counter (same as --overlay fps; F9 cycles it)",
+      {"--fps", false, "--fps                  Vulkan / D3D9 renderer: show the FPS counter (same as --overlay fps; F9 cycles it)",
        [](LaunchOptions& o, const std::string&) {
          o.ini["renderer.overlay"] = "fps";
          o.applied.push_back("Supreme.ini: Renderer.Overlay=fps");
          SetEnvironmentVariableA("SRDD_OVERLAY", "fps");
          return true;
        }},
-      {"--overlay", true, "--overlay MODE         Vulkan renderer overlay: off, fps, graph (fps + frame times) or stats",
+      {"--overlay", true, "--overlay MODE         Vulkan / D3D9 renderer overlay: off, fps, graph (fps + frame times) or stats",
        [](LaunchOptions& o, const std::string& v) {
          const std::string mode = lower(v);
          if (mode != "off" && mode != "fps" && mode != "graph" && mode != "stats") return false;

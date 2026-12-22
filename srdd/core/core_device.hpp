@@ -116,6 +116,10 @@ class CoreDevice final : public Device {
   void updateOverlay();             // before each present
   void pollHotkeys();               // each flip, while the game window has the focus
   bool readBack();
+  void invalidateRead() {  // the frame buffer changed
+    readValid_ = false;
+    smallReads_ = 0;
+  }
 
   CoreTexture* lookup(Texture* texture);  // the handle at +0x68, or nullptr (also for a stale one)
   CoreTexture* upload(Texture* texture);
@@ -154,6 +158,8 @@ class CoreDevice final : public Device {
   uint32_t samples_ = 1;  // MSAA samples of the open frame buffer
   SavedWindow saved_;
   bool readValid_ = false;
+  static constexpr int kMaxSmallReads = 64;  // Backend::readPixels calls per image, then the whole buffer is copied
+  int smallReads_ = 0;
   Readback readback_;
 
   // Textures
