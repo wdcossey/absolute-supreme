@@ -139,6 +139,7 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[Renderer] Hotkeys` | Vulkan: F8 vsync, F9 frame rate, F11 wireframe, F12 screenshot | `1` | |
 | `[Controller] Enabled` | Our gamepad support | `1` | |
 | `[Controller] Menus` | Gamepad in the menus | `1` | |
+| `[Controller] GameWinmmPad` | Let the game's own second pad reader see the pad (`1` = original; then most menu presses from the pad get lost) | `0` | |
 | `[Controller] Jump`, `Trick`, `Menu` | Buttons for jump / select, trick / back, pause | `2`, `3`, `10` | |
 | `[Controller] CameraF1`, `CameraF2` | Buttons held for camera zoom in / out | `5`, `6` | |
 | `[Controller] Race`, `Boost`, `JumpTricks`, `DPad` | Experimental race remapping (off) | `0`, ... | |
