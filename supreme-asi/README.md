@@ -11,8 +11,11 @@ loaded by our own `dinput.dll` ([loader](../loader/README.md)).
 | One renderer | `[Display] Renderer` / `--renderer` | Pins the renderer (default `Vulkan`) whatever `rd_config.txt` says, and stops `sr.dll` loading the other `srDD_*` drivers. Logs the device list and warns if `card_id` is not in it. `Vulkan` and `D3D9` are our own `srDD_Vulkan.dll` / `srDD_D3D9.dll` ([srdd](../srdd/README.md), card 0): the one from `Supreme.ini` is tested at start-up (`srDDProbe`) and falls back Vulkan, D3D9, DirectX7. `DirectX9` is another name for `D3D9`. |
 | Command-line settings | `--res`, `--lang`, `--intro`, ... (`--help`) | Per-launch overrides; config files on disk are never changed. |
 | Engine log | `[General] EngineLog` / `--engine-log` | Turns on Housemarque's own debug log (`HMGEHLOG.TXT`). |
-| Race music fix | `[Music] FixPaths` | Race music plays wherever the game is installed: the game's drive-by-drive search is answered on the first probe (after the 2003 community Supreme Music Fix). |
+| Playing without the CD | `[CD] Redirect` | Race music and the menu videos play from the game folder, wherever it is: the game's drive-by-drive search is answered on the first probe (after the 2003 community Supreme Music Fix). |
 | DirectInput device filter | `[DirectInput] DeviceFilter` | Fixes the start-up crash on PCs with many HID devices. Keeps gamepads working. |
+
+The other settings (widescreen, gamepad, replays, benchmark, fixes) are in the
+[main README](../README.md#settings-and-command-line).
 
 ## Command line
 

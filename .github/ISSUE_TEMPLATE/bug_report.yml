@@ -1,0 +1,35 @@
+name: Something doesn't work
+description: Report a problem with Absolute Supreme
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please don't attach any of the game's own files.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include what you did just before it (menus, race, track, command-line options).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Absolute Supreme
+      description: The first line of Supreme.log, or the name of the file you downloaded.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      description: Windows version (or Wine / Proton / CrossOver version) and graphics card.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        Drag in Supreme.log from the game folder, and srDD_Vulkan.log or srDD_D3D9.log if the picture is wrong.
+        They contain folder paths, which can show your Windows user name: replace it if you mind.
