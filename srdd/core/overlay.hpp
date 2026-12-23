@@ -19,6 +19,7 @@ constexpr uint32_t kAtlasWidth = 128, kAtlasHeight = 48;
 void overlayAtlas(std::vector<uint32_t>& rgba);
 
 struct OverlayStats {
+  const char* renderer = "";                            // "Vulkan", "D3D9": first on the top line, in every mode
   unsigned long draws = 0, triangles = 0, uploads = 0;  // in the last frame
   size_t pipelines = 0, newPipelines = 0;               // in total; made in the last frame
   uint32_t samples = 1, anisotropy = 1;

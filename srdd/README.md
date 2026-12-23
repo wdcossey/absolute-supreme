@@ -59,7 +59,7 @@ interface (six exports and one C++ object with 43 virtual methods, mapped in
   tear; `game`, the game's swap interval). The game asks for swap interval 0 (uncapped) before it opens
   its window, which is why the setting decides. A missing mode falls back (IMMEDIATE to MAILBOX to
   FIFO); a change takes effect at the next flip by rebuilding the swapchain.
-- **Overlay** (`Overlay`: `off`, the default; `fps`; `graph`, plus a frame-time graph of the last 120
+- **Overlay** (`Overlay`: `off`, the default; `fps`, the renderer's name and the frame rate; `graph`, plus a frame-time graph of the last 120
   frames with lines at 16.7 and 33.3 ms; `stats`, plus draws, triangles and texture uploads in the last
   frame, pipelines (total and new), MSAA/AF/present mode and the buffer and window sizes). It is drawn
   into the swapchain image after the game frame is scaled into it, so it is sharp at the window's own

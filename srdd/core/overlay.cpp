@@ -98,7 +98,7 @@ void Overlay::build(OverlayMode mode, const OverlayStats& s, uint32_t width, uin
     frameMs = total / count_;
     fps = frameMs > 0 ? 1000.0 / frameMs : 0;
   }
-  snprintf(lines[n++], sizeof(lines[0]), "%3.0f fps  %5.2f ms", fps, frameMs);
+  snprintf(lines[n++], sizeof(lines[0]), "%s%s%3.0f fps  %5.2f ms", s.renderer, *s.renderer ? "  " : "", fps, frameMs);
   if (mode == OverlayMode::Stats) {
     snprintf(lines[n++], sizeof(lines[0]), "draws %lu  triangles %lu", s.draws, s.triangles);
     snprintf(lines[n++], sizeof(lines[0]), "uploads %lu  pipelines %zu (+%zu)", s.uploads, s.pipelines, s.newPipelines);

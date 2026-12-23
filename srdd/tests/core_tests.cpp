@@ -170,6 +170,10 @@ void overlayTests() {
   for (const OverlayVertex& v : all) maxX = std::max(maxX, v.x), maxY = std::max(maxY, v.y);
   for (const OverlayVertex& v : big) bigX = std::max(bigX, v.x);
   check(off.empty() && !fps.empty() && all.size() > fps.size() && fps.size() % 3 == 0, "off draws nothing; stats draws more than fps");
+  std::vector<OverlayVertex> named;
+  stats.renderer = "Vulkan";
+  overlay.build(OverlayMode::Fps, stats, 1920, 1080, named);
+  check(named.size() == fps.size() + 6 * 6, "the renderer's name is on the fps line: six more glyphs");
   check(maxX < 960 && maxY < 540 && bigX > maxX * 1.9f, "the stats panel stays in the top-left quarter at 1080p and doubles at 2160p");
 }
 

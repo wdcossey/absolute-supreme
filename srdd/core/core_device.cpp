@@ -158,6 +158,7 @@ void CoreDevice::updateOverlay() {
   uint32_t width = 0, height = 0;
   if (c.overlay != OverlayMode::Off && backend_->windowExtent(width, height)) {
     OverlayStats s;
+    s.renderer = kBackendInfo.name;
     s.draws = draws_ - drawsAtFlip_;
     s.triangles = triangles_ - trianglesAtFlip_;
     s.uploads = uploads_ + subUploads_ - uploadsAtFlip_;
