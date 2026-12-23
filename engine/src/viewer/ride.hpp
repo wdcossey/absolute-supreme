@@ -47,6 +47,12 @@ class RideSession {
   physics::KeyboardDevice keyboard_;
   physics::Controller controller_;
   long long ticks_ = 0;
+  // The current flight, for the "in the air" line: ticks up, whether a jump started it, where.
+  long long lastJumpTick_ = -1;
+  int airTicks_ = 0;
+  bool airFromJump_ = false;
+  float airTop_ = 0.0f;
+  physics::Vec3 airFrom_;
 };
 
 }  // namespace supreme::viewer

@@ -1,5 +1,6 @@
 #include "viewer/ride.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -71,6 +72,11 @@ RideSession::RideSession(const GameFs& fs, const level::Level& level, RiderView&
 
 void RideSession::putOnFeet(float x, float z, physics::Vec3 direction) {
   rider_->resetOnGround(ground_, x, z, direction, 0.0f);
+  airTicks_ = 0;
+  lastJumpTick_ = -1;
+  airFromJump_ = false;
+  airTop_ = 0.0f;
+  airFrom_ = rider_->body().position();
   controller_.reset();
   keyboard_.reset();
   view_.setDriven(true);
@@ -102,8 +108,26 @@ void RideSession::tick(const physics::Keys& keys) {
   const physics::DeviceState device = keyboard_.update(keys);
   const float speed = length(rider_->body().velocity());
   const physics::RiderInput in = controller_.update(device, rider_->airborne(), speed, rider_->events());
+  const bool wasAirborne = rider_->airborne();
   rider_->step(in, &ground_);
   ++ticks_;
+  if (in.jump > 0.0f) lastJumpTick_ = ticks_;
+  // Flights of 0.1 s or more are reported on landing: where they took off, whether a jump started them
+  // (a take-off within 0.2 s of one) and the body's highest point over the snow (standing: about 1 m).
+  if (rider_->airborne()) {
+    if (!wasAirborne || airTicks_ == 0) {
+      airTicks_ = 0;
+      airFromJump_ = lastJumpTick_ >= 0 && ticks_ - lastJumpTick_ <= 20;
+      airTop_ = 0.0f;
+      airFrom_ = rider_->body().position();
+    }
+    ++airTicks_;
+    airTop_ = std::max(airTop_, rider_->clearance());
+  } else if (wasAirborne && airTicks_ >= 10) {
+    std::printf("ride %.2f s: in the air %.2f s from x %.1f z %.1f (%s), body up to %.2f m over the snow\n", seconds(),
+                static_cast<double>(airTicks_) * physics::kTickSeconds, static_cast<double>(airFrom_.x),
+                static_cast<double>(airFrom_.z), airFromJump_ ? "jump" : "no jump", static_cast<double>(airTop_));
+  }
   if (rider_->events().objectHit) {
     const physics::RiderPhysics::Events& e = rider_->events();
     char hit[128];
