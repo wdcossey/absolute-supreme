@@ -10,8 +10,9 @@ INSTALL
   (then textures fall back to the blurrier lores set; copy the missing *.tga / *.jpg files from
   the CD's Data folder into the game's Data folder without overwriting anything).
 
-  Updating: if you changed Supreme.ini or dxwrapper.ini, keep your copies and only replace
-  the .dll and .asi files.
+  Updating: if you changed Supreme.ini, keep your copy and only replace the .dll and .asi files.
+  Coming from a version with dxwrapper: delete ddraw.dll, dxwrapper.dll and dxwrapper.ini, and set
+  Renderer = Vulkan in Supreme.ini.
 
   Playing without the CD: copy these files from the disc into the same folders in the game
   folder (don't rename anything):
@@ -20,18 +21,15 @@ INSTALL
     data\MUSIC\*.adp                               race music (9 tracks)
 
 WHAT'S IN HERE
-  dinput.dll, ddraw.dll   dxwrapper loader stub (loads early; routes DirectX 7 rendering)
-  dxwrapper.dll           DirectX 7 -> Direct3D 9 conversion and plugin loader
-  dxwrapper.ini           its settings (fullscreen/borderless/windowed, anti-aliasing, vsync)
+  dinput.dll              loads Supreme.asi when the game starts; passes DirectInput on to Windows
   Supreme.asi             the fixes: startup crash, widescreen, controller, no-CD, ...
   Supreme.ini             settings for Supreme.asi (every option is explained inside)
-  srDD_Vulkan.dll         Vulkan renderer: draws the same scene as DirectX7, with MSAA, anisotropic
+  srDD_Vulkan.dll         Vulkan renderer (default): draws the game's scene with MSAA, anisotropic
                           filtering, vsync options and an FPS overlay ([Renderer] in Supreme.ini;
-                          F8 vsync, F9 overlay, F11 edges/wireframe, F12 screenshot). Off until you
-                          choose it: Renderer = Vulkan in Supreme.ini, or --renderer Vulkan.
-  srDD_D3D9.dll           the same renderer on Direct3D 9, with the same settings and keys, for
-                          graphics cards without Vulkan: Renderer = D3D9, or --renderer D3D9
-                          (DirectX9 works as the name too).
+                          F8 vsync, F9 overlay, F11 edges/wireframe, F12 screenshot).
+  srDD_D3D9.dll           the same renderer on Direct3D 9, with the same settings and keys, used
+                          by itself where Vulkan does not work. To choose it: Renderer = D3D9 in
+                          Supreme.ini, or --renderer D3D9 (DirectX9 works as the name too).
   srVP_Modern.dll         vertex pipeline in SSE2, replacing the game's 1999 x87 one (srVP_*.dll).
                           The game picks it up by itself, with any renderer; it helps most on
                           Apple silicon (Rosetta). srVP_Modern.log says what it did. Delete it to
@@ -43,7 +41,5 @@ WHAT'S IN HERE
 LICENCES
   Absolute Supreme is MIT licensed: see licenses\Absolute-Supreme-LICENSE.txt. It contains none of
   the game's files; Supreme Snowboarding belongs to its rights holders.
-  dxwrapper (c) Elisha Riedlinger and contributors, zlib licence plus third-party components:
-  see licenses\dxwrapper-License.txt.
   srDD_Vulkan.dll is built with the Khronos Vulkan headers (c) The Khronos Group Inc.,
   Apache-2.0 or MIT: see licenses\Vulkan-Headers-MIT.txt.

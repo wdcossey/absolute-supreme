@@ -15,8 +15,9 @@ namespace supreme::renderer {
 namespace {
 
 constexpr const char* kRdConfig = "rd_config.txt";
-// The five shipped drivers, plus our own srDD_Vulkan.dll and srDD_D3D9.dll (srdd/, opt-in).
+// The five shipped drivers, plus our own srDD_Vulkan.dll and srDD_D3D9.dll (srdd/; Vulkan is the default).
 constexpr const char* kDrivers[] = {"DirectX7", "DirectX6", "OpenGL", "Glide3x", "Software2", "Vulkan", "D3D9"};
+constexpr const char* kDefaultDriver = "Vulkan";
 
 // Other names we accept for a driver. The game loads srDD_<api_name>.dll, so it must never see these.
 struct Alias {
@@ -25,8 +26,7 @@ struct Alias {
 };
 constexpr Alias kAliases[] = {{"DirectX9", "D3D9"}};
 
-// Device number (card_id) Display_Config.exe picks for the hardware T&L device with dxwrapper's
-// device list; for OpenGL, Vulkan and D3D9 the only device is 0. Other drivers keep whatever rd_config.txt says.
+// Device number (card_id) Display_Config.exe picks for the hardware T&L device with one display; for OpenGL, Vulkan and D3D9 the only device is 0. Other drivers keep whatever rd_config.txt says.
 const char* defaultCard(const std::string& driver) {
   if (driver == "DirectX7") return "3";
   if (driver == "OpenGL") return "0";
@@ -77,6 +77,7 @@ using GetDeviceCountFn = int(__cdecl*)();
 using GetDeviceNameFn = const char*(__cdecl*)(int);
 using InitDeviceFn = void*(__cdecl*)(int);
 
+bool g_mayFallBack = false;  // the driver comes from Supreme.ini, so another one may stand in for it
 std::string g_driver;  // canonical driver name; empty: only log
 LoadLibraryAFn g_loadLibraryA = nullptr;
 LoadLibraryExAFn g_loadLibraryExA = nullptr;
@@ -264,9 +265,18 @@ std::string prepareDriver(const std::wstring& gameDir, const Options& options,
   std::string pinned = canonicalName(options.renderer);
   if (pinned.empty()) {
     SLOG("WARNING: [Display] Renderer = %s is not a renderer (DirectX7, DirectX6, OpenGL, Glide3x, Software2, "
-         "Vulkan, DirectX9 / D3D9 or config): using DirectX7",
-         options.renderer.c_str());
-    pinned = "DirectX7";
+         "Vulkan, DirectX9 / D3D9 or config): using %s",
+         options.renderer.c_str(), kDefaultDriver);
+    pinned = kDefaultDriver;
+  }
+  g_mayFallBack = isOurs(pinned);
+  pinned = firstUsable(gameDir, pinned, nullptr);  // the files; checkDriver tests the driver itself later
+  if (isOurs(pinned)) {
+    // Always through the override, also when rd_config.txt agrees, so that checkDriver can change it.
+    override.keys["api_name"] = "\"" + pinned + "\"";
+    if (!cardGiven) override.keys["card_id"] = defaultCard(pinned);
+    SLOG("Renderer: %s (rd_config.txt says '%s'; the file is not changed)", pinned.c_str(), configured.c_str());
+    return pinned;
   }
   if (_stricmp(configured.c_str(), pinned.c_str()) == 0) {
     if (override.keys.empty() && !override.replaceWhole) files.erase(kRdConfig);
@@ -297,9 +307,63 @@ std::string canonicalName(const std::string& name) {
   return {};
 }
 
+std::string firstUsable(const std::wstring& gameDir, std::string driver, const Probe& probe) {
+  while (isOurs(driver)) {
+    const std::string next = driver == "Vulkan" ? "D3D9" : "DirectX7";
+    const std::wstring dll = gameDir + L"srDD_" + std::wstring(driver.begin(), driver.end()) + L".dll";
+    std::string detail;
+    if (GetFileAttributesW(dll.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      detail = "srDD_" + driver + ".dll is not in the game folder";
+    } else if (!probe || probe(driver, detail)) {
+      if (probe) SLOG("Renderer: %s works here (%s)", driver.c_str(), detail.c_str());
+      return driver;
+    }
+    SLOG("WARNING: Renderer: %s can't be used (%s): trying %s", driver.c_str(), detail.c_str(), next.c_str());
+    driver = next;
+  }
+  return driver;
+}
+
+std::map<std::string, std::string> checkDriver(const std::wstring& gameDir) {
+  if (!g_mayFallBack || !isOurs(g_driver)) return {};
+  const std::string driver = firstUsable(gameDir, g_driver, [&](const std::string& name, std::string& detail) {
+    const std::wstring dll = gameDir + L"srDD_" + std::wstring(name.begin(), name.end()) + L".dll";
+    HMODULE module = LoadLibraryW(dll.c_str());
+    if (!module) {
+      detail = "it does not load, error " + std::to_string(GetLastError());
+      return false;
+    }
+    using ProbeFn = int(__cdecl*)(const char**);
+    const auto probe = reinterpret_cast<ProbeFn>(GetProcAddress(module, "srDDProbe"));
+    if (!probe) {  // an older build of the driver: nothing to ask
+      detail = "not tested";
+      return true;
+    }
+    const char* message = nullptr;
+    const bool usable = probe(&message) == 0;
+    detail = message ? message : "";
+    if (!usable) FreeLibrary(module);
+    return usable;  // else it stays loaded: sr.dll loads the same file next
+  });
+  if (driver == g_driver) return {};
+  g_driver = driver;
+  std::map<std::string, std::string> keys = {{"api_name", "\"" + driver + "\""}};
+  if (const char* card = defaultCard(driver)) {
+    keys["card_id"] = card;
+    g_card = atoi(card);
+  }
+  return keys;
+}
+
 std::string prepare(const std::wstring& gameDir, const Options& options,
                     std::map<RelativePath, FileOverride>& files) {
+  g_mayFallBack = false;
   std::string driver = prepareDriver(gameDir, options, files);
+  if ((driver == "DirectX7" || driver == "DirectX6") &&
+      GetFileAttributesW((gameDir + L"ddraw.dll").c_str()) == INVALID_FILE_ATTRIBUTES) {
+    SLOG("Renderer: %s runs on Windows' own DirectDraw (dxwrapper is no longer part of this package): exclusive "
+         "fullscreen, no anti-aliasing. Renderer = Vulkan or D3D9 is recommended", driver.c_str());
+  }
   std::string card = readGameConfigValue(gameDir, kRdConfig, "card_id");
   if (const auto f = files.find(kRdConfig); f != files.end()) {
     for (const auto& [key, value] : f->second.keys) {

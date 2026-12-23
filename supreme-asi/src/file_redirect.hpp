@@ -59,4 +59,7 @@ ScopedKey parseScopedKey(const std::string& name);
 std::string mergeConfig(const std::string& original, const FileOverride& override,
                         std::vector<std::string>* unmatched = nullptr);
 
+// After install(): changes one key of a file that already has overrides, for the reads that follow.
+void setKey(const RelativePath& file, const std::string& key, const std::string& value);
+
 }  // namespace supreme::files

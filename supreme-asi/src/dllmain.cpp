@@ -75,6 +75,9 @@ void onGameMain() {
     MessageBoxA(nullptr, text.c_str(), "Supreme Snowboarding - Supreme.asi", MB_OK | MB_ICONWARNING);
   }
   supreme::crash::install();
+  for (const auto& [key, value] : supreme::renderer::checkDriver(directoryOf(exePath()))) {
+    supreme::files::setKey("rd_config.txt", key, value);
+  }
   if (g_config.engineLog) {
     // The engine truncates HMGEHLOG.TXT at every start: keep the previous run's (a crash's) as .prev.
     MoveFileExW(L"HMGEHLOG.TXT", L"HMGEHLOG.prev.TXT", MOVEFILE_REPLACE_EXISTING);

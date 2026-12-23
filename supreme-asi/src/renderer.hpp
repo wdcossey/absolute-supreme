@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <map>
 #include <string>
 
@@ -13,6 +14,13 @@ std::string canonicalName(const std::string& name);
 
 // Our own drivers (srdd/): Vulkan and D3D9. Takes a canonical name.
 bool isOurs(const std::string& driver);
+
+// Can a driver of ours run on this PC? Fills `detail` with the GPU's name or the reason it can't.
+using Probe = std::function<bool(const std::string& driver, std::string& detail)>;
+
+// `driver` if it can be used, else the next one that can: Vulkan, D3D9, DirectX7. Our own drivers need their
+// srDD_*.dll in the game folder and, with a `probe`, to pass it; the game's own are taken as they are.
+std::string firstUsable(const std::wstring& gameDir, std::string driver, const Probe& probe);
 
 struct Options {
   std::string renderer;  // [Display] Renderer: a driver name, or "config" (use rd_config.txt as it is)
@@ -33,5 +41,10 @@ std::string prepare(const std::wstring& gameDir, const Options& options,
 // opened its device. A card_id beyond the end of the list (another PC or monitor setup, Wine) is reported
 // with the list, since the game then stops. An empty `driver` only logs.
 void install(const std::string& driver);
+
+// From WinMain, before the game reads rd_config.txt: tests the renderer Supreme.ini chose (srDDProbe creates a
+// real context on a hidden window) and falls back if it does not work here. Returns the rd_config.txt
+// keys to change, empty if none. A renderer named on the command line or by rd_config.txt is never replaced.
+std::map<std::string, std::string> checkDriver(const std::wstring& gameDir);
 
 }  // namespace supreme::renderer

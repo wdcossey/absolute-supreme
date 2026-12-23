@@ -13,6 +13,7 @@
 #include "backend.hpp"
 #include "config.hpp"
 #include "core_device.hpp"
+#include "fpu.hpp"
 #include "log.hpp"
 #include "srdd.hpp"
 #include "status.hpp"
@@ -82,6 +83,31 @@ srdd::Device* __cdecl srDDInitDevice(K index) {
 // srDD<name>GetLastError (srDDVulkanGetLastError), its earlier name.
 int __cdecl srDDGetLastStatus(const char** message) {
   return static_cast<int>(srdd::lastStatus(message));
+}
+
+// Not part of the srDD interface: can this back end run here? Creates a context on a hidden window, as the
+// game's createContext would, and releases it. Returns a Status (0 = usable). Supreme.asi asks at start-up
+// and falls back to another renderer.
+int __cdecl srDDProbe(const char** message) {
+  srdd::fpu::Guard fpuGuard;
+  HWND window = CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr);
+  if (!window) {
+    srdd::setStatus(srdd::kStatusFailed, "probe: no window (error %lu)", GetLastError());
+    return static_cast<int>(srdd::lastStatus(message));
+  }
+  srdd::loadConfig();
+  {
+    srdd::Diagnostics diagnostics;
+    const auto backend = srdd::createBackend(diagnostics);
+    if (backend->createContext(window)) {
+      srdd::setStatus(srdd::kStatusOk, "%s", backend->caps().deviceName);
+      backend->destroyContext();
+    }
+  }
+  DestroyWindow(window);
+  const srdd::Status status = srdd::lastStatus(message);
+  VLOG("srDDProbe: %s (status %d)", status == srdd::kStatusOk ? "usable" : "not usable", static_cast<int>(status));
+  return static_cast<int>(status);
 }
 
 // Not part of the srDD interface either: sets a [Renderer] setting as the ini or a hotkey would

@@ -81,7 +81,7 @@ void set(LaunchOptions& o, const char* file, const std::string& key, const std::
 
 const std::vector<Flag>& flags() {
   static const std::vector<Flag> table = {
-      {"--res", true, "--res WxH              Game resolution, e.g. --res 1920x1080 (dxwrapper scales it to your screen)",
+      {"--res", true, "--res WxH              Game resolution, e.g. --res 1920x1080 (scaled to your screen)",
        [](LaunchOptions& o, const std::string& v) {
          const auto x = lower(v).find('x');
          if (x == std::string::npos || x > 5 || v.size() - x - 1 > 5 || !isNumber(v.substr(0, x)) ||
@@ -94,7 +94,7 @@ const std::vector<Flag>& flags() {
          }
          return true;
        }},
-      {"--renderer", true, "--renderer NAME        DirectX7, DirectX6, OpenGL, Glide3x, Software2, Vulkan or DirectX9 (= D3D9)",
+      {"--renderer", true, "--renderer NAME        Vulkan, D3D9 (= DirectX9), DirectX7, DirectX6, OpenGL, Glide3x or Software2",
        [](LaunchOptions& o, const std::string& v) { return set(o, kRdConfig, "api_name", "\"" + v + "\""), true; }},
       {"--card", true, "--card N               Render device number (card_id)",
        [](LaunchOptions& o, const std::string& v) { return isNumber(v) && (set(o, kRdConfig, "card_id", v), true); }},
@@ -270,8 +270,7 @@ std::string usageText() {
   }
   text +=
       "\nValues can also be written as --flag=value.\n"
-      "Windowed / borderless mode: set EnableWindowMode / FullscreenWindowMode in dxwrapper.ini\n"
-      "(the game's DirectX 7 renderer always runs exclusive fullscreen).\n"
+      "Vulkan and D3D9 run as a borderless window over the whole screen, so Alt+Tab is instant.\n"
       "The game's own developer flag -p also works (it must come first); --play adds it for you.";
   return text;
 }
