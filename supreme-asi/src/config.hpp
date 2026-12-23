@@ -17,6 +17,8 @@ struct Config {
   bool replayKeys = true;            // [General] ReplayKeys: F6 saves a replay, F7 shows the newest saved one
   bool autoSaveReplays = true;       // [General] AutoSaveReplays: save every run when it is over
   bool rivalsFallback = true;        // [Fixes] RivalsFallback: -p rivals take a random AI path, not assert
+  bool keepScreenshots = true;       // [Fixes] KeepScreenshots: F4 numbering continues after the existing files
+  bool steadyClock = true;           // [Fixes] SteadyClock: sr.dll's clock readings never go backwards
   DeviceFilter deviceFilter = DeviceFilter::Joysticks;
   std::string renderer = "Vulkan";  // [Display] Renderer: driver to use whatever rd_config.txt says, or "config"
   std::string widescreen = "auto";  // auto (from the game resolution), off, pillarbox, or W:H such as 21:9

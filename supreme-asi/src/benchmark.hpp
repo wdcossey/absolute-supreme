@@ -24,4 +24,8 @@ void install(const LaunchOptions& options);
 // nothing outside benchmark mode).
 void installOutput(const std::wstring& gameDir, bool openViewer);
 
+// With --benchmark: restarting the race while it measures ends the game without a result (exit code 1),
+// instead of measuring a mix of riding and replay (#68). Not when openViewer: that is the original way.
+void installRestartGuard(const LaunchOptions& options, bool openViewer);
+
 }  // namespace supreme::benchmark
