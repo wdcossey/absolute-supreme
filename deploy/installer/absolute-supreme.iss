@@ -1,13 +1,16 @@
 ; Absolute Supreme installer (Inno Setup 6). Built by deploy\package.ps1 -Installer from the staged
-; player package (the same files as the zip); never contains any of the game's own files.
+; player package (the same files as the zip, except the readme); never contains any of the game's own files.
 ;
-;   ISCC.exe /DStageDir=<staged package folder> /DAppVersion=<version> /O<output folder> absolute-supreme.iss
+;   ISCC.exe /DStageDir=<staged package folder> /DReadme=<installer readme> /DAppVersion=<version> /O<output folder> absolute-supreme.iss
 ;
 ; It installs into an existing game folder (the one with Supreme.exe) and only adds files there; the
 ; uninstaller removes exactly what it added (an existing Supreme.ini is kept).
 
 #ifndef StageDir
   #error Pass /DStageDir=<staged package folder>
+#endif
+#ifndef Readme
+  #error Pass /DReadme=<installer readme>
 #endif
 #ifndef AppVersion
   #define AppVersion "dev"
@@ -40,7 +43,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x86compatible
-InfoBeforeFile={#StageDir}\Absolute-Supreme-README.txt
+InfoBeforeFile={#Readme}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -60,7 +63,7 @@ Source: "{#StageDir}\Supreme.asi"; DestDir: "{app}"; Components: core; Flags: ig
 ; The player's settings survive an update; a fresh install gets the defaults. A Check (not
 ; onlyifdoesntexist) so that a skipped file is never registered for uninstall either.
 Source: "{#StageDir}\Supreme.ini"; DestDir: "{app}"; Components: core; Check: NotInGameFolder('Supreme.ini')
-Source: "{#StageDir}\Absolute-Supreme-README.txt"; DestDir: "{app}"; Components: core; Flags: ignoreversion
+Source: "{#Readme}"; DestDir: "{app}"; DestName: "Absolute-Supreme-README.txt"; Components: core; Flags: ignoreversion
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Components: core; Flags: ignoreversion recursesubdirs
 Source: "{#StageDir}\srVP_Modern.dll"; DestDir: "{app}"; Components: srvp; Flags: ignoreversion
 Source: "{#StageDir}\srDD_Vulkan.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
