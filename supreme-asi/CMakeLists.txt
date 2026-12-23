@@ -32,6 +32,8 @@ add_library(Supreme SHARED
   src/instant_play.cpp
   src/benchmark.cpp
   src/replay.cpp
+  src/screenshots.cpp
+  src/timer_fix.cpp
   src/widescreen.cpp
   src/controller.cpp
   src/engine_log.cpp
@@ -66,6 +68,8 @@ if(SUPREME_BUILD_TESTS)
     src/cmdline.cpp
     src/benchmark.cpp
     src/replay.cpp
+    src/screenshots.cpp
+    src/timer_fix.cpp
     src/iat.cpp
     src/log.cpp
     src/file_versions.cpp

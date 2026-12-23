@@ -19,7 +19,9 @@
 #include "replay.hpp"
 #include "joystick_format.hpp"
 #include "renderer.hpp"
+#include "screenshots.hpp"
 #include "stock_fixes.hpp"
+#include "timer_fix.hpp"
 
 namespace {
 
@@ -724,6 +726,28 @@ TEST(joystick_offsets_sliders_and_overflow) {
   CHECK_EQ(hex(o[2]), hex(js::kUnmatched));
   CHECK_EQ(hex(o[3 + 31]), "0x4f");
   CHECK_EQ(hex(o[3 + 32]), hex(js::kUnmatched));
+}
+
+// F4 numbering continues after the highest existing file; other names don't count.
+TEST(screenshots_next_number) {
+  using supreme::screenshots::nextNumber;
+  CHECK(nextNumber({}, "pic") == 0);
+  CHECK(nextNumber({"housemarque.txt", "img00007.tga", "pic.tga", "picture.tga", "pic00001.png"}, "pic") == 0);
+  CHECK(nextNumber({"pic00000.tga"}, "pic") == 1);
+  CHECK(nextNumber({"pic00002.tga", "PIC00010.TGA", "pic00003.tga"}, "pic") == 11);
+  CHECK(nextNumber({"pic00002.tga", "img00007.tga"}, "img") == 8);
+  CHECK(nextNumber({"pic100000.tga"}, "pic") == 100001);
+  CHECK(nextNumber({"pic999999999999.tga", "pic-0001.tga"}, "pic") == 0);
+}
+
+// The engine clock's readings: higher ones pass, a lower one gives the highest so far.
+TEST(timer_never_backwards) {
+  using supreme::timer::neverBackwards;
+  CHECK(neverBackwards(1000) == 1000);
+  CHECK(neverBackwards(999) == 1000);
+  CHECK(neverBackwards(1000) == 1000);
+  CHECK(neverBackwards(0x100000000ull) == 0x100000000ull);
+  CHECK(neverBackwards(5) == 0x100000000ull);
 }
 
 }  // namespace

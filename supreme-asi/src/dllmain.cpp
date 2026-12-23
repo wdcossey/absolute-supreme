@@ -22,7 +22,9 @@
 #include "profiler.hpp"
 #include "renderer.hpp"
 #include "replay.hpp"
+#include "screenshots.hpp"
 #include "stock_fixes.hpp"
+#include "timer_fix.hpp"
 #include "vulkan_window.hpp"
 #include "widescreen.hpp"
 
@@ -134,6 +136,9 @@ void start() {
   }
   supreme::benchmark::install(g_options);
   supreme::benchmark::installOutput(dir, g_config.benchmarkNotepad);
+  supreme::benchmark::installRestartGuard(g_options, g_config.benchmarkNotepad);
+  if (g_config.keepScreenshots) supreme::screenshots::install(dir);
+  if (g_config.steadyClock) supreme::timer::install();
   supreme::replay::install(dir, g_options, g_config.replayKeys, g_config.autoSaveReplays);
   const bool pillarbox = _stricmp(g_config.widescreen.c_str(), "pillarbox") == 0;
   supreme::widescreen::install(

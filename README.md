@@ -164,6 +164,8 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[CD] Redirect` | Find the CD's music and videos in the game folder | `1` | |
 | `[Fixes] StockData` | Correct known mistakes in the game's data as it loads | `1` | |
 | `[Fixes] RivalsFallback` | Instant-play rivals take a random line instead of stopping | `1` | |
+| `[Fixes] KeepScreenshots` | F4 screenshots continue after the last number instead of overwriting the earlier ones | `1` | |
+| `[Fixes] SteadyClock` | Keep the engine's clock from jumping (benchmarks without results) | `1` | |
 
 ### Command-line only
 
