@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "depth_ps.h"
+#include "gamma_ps.h"
 #include "log.hpp"
 #include "overlay.hpp"
 #include "scene_vs.h"
@@ -192,7 +193,8 @@ bool D3D9Backend::createDeviceObjects() {
     return false;
   }
   if (depthTexture_ &&
-      !check("CreatePixelShader", device_->CreatePixelShader(reinterpret_cast<const DWORD*>(kDepthPs), &depthShader_))) {
+      !check("CreatePixelShader", device_->CreatePixelShader(reinterpret_cast<const DWORD*>(kDepthPs), &depthShader_)) ||
+      !check("CreatePixelShader (gamma)", device_->CreatePixelShader(reinterpret_cast<const DWORD*>(kGammaPs), &gammaShader_))) {
     depthTexture_ = false;
   }
   const uint32_t white = 0xffffffffu;
@@ -219,6 +221,7 @@ void D3D9Backend::destroyContext() {
   declaration_.Reset();
   vertexShader_.Reset();
   depthShader_.Reset();
+  gammaShader_.Reset();
   device_.Reset();
   d3d_.Reset();
   if (library_) FreeLibrary(library_);
@@ -291,6 +294,7 @@ void D3D9Backend::destroyTarget() {
   }
   colour_.Reset();
   resolve_.Reset();
+  gammaSource_.Reset();
   depth_.Reset();
   depthSource_.Reset();
   colourCopy_.Reset();
@@ -401,7 +405,11 @@ bool D3D9Backend::present(const Scissor* dst, const Scissor* src, K count) {
   IDirect3DSurface9* image = resolved();
   if (!image) return notShown();
   if (fullscreen_ || !dst || !src || count == 0) {
-    check("StretchRect", device_->StretchRect(image, nullptr, back.Get(), nullptr, D3DTEXF_LINEAR));
+    const RECT from = {0, 0, static_cast<LONG>(width_), static_cast<LONG>(height_)};
+    const RECT to = {0, 0, static_cast<LONG>(extentWidth_), static_cast<LONG>(extentHeight_)};
+    if (!drawCorrected(image, from, back.Get(), to)) {
+      check("StretchRect", device_->StretchRect(image, nullptr, back.Get(), nullptr, D3DTEXF_LINEAR));
+    }
   } else {
     // Window rectangles in client pixels (the swap chain's size) and buffer rectangles.
     device_->ColorFill(back.Get(), nullptr, D3DCOLOR_XRGB(0, 0, 0));
@@ -412,6 +420,7 @@ bool D3D9Backend::present(const Scissor* dst, const Scissor* src, K count) {
       };
       const RECT from = cut(src[i], width_, height_), to = cut(dst[i], extentWidth_, extentHeight_);
       if (from.right <= from.left || from.bottom <= from.top || to.right <= to.left || to.bottom <= to.top) continue;
+      if (drawCorrected(image, from, back.Get(), to)) continue;
       check("StretchRect", device_->StretchRect(image, &from, back.Get(), &to, D3DTEXF_LINEAR));
     }
   }
@@ -454,6 +463,39 @@ void D3D9Backend::fullScreenState() {
   device_->SetPixelShader(nullptr);
   device_->SetFVF(kScreenFvf);
   programDirty_ = true;  // the game's draws set their own again
+}
+
+bool D3D9Backend::drawCorrected(IDirect3DSurface9* image, const RECT& from, IDirect3DSurface9* backBuffer, const RECT& to) {
+  if (gammaExponent_ == 1.0f) return false;
+  // The frame buffer is a surface, which cannot be sampled: copy it into a texture of the same size.
+  if (!gammaSource_ && !check("CreateTexture (gamma)", device_->CreateTexture(width_, height_, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
+                                                                              D3DPOOL_DEFAULT, &gammaSource_, nullptr))) {
+    return false;
+  }
+  ComPtr<IDirect3DSurface9> copy;
+  if (!check("GetSurfaceLevel (gamma)", gammaSource_->GetSurfaceLevel(0, &copy)) ||
+      !check("StretchRect (gamma)", device_->StretchRect(image, nullptr, copy.Get(), nullptr, D3DTEXF_NONE))) {
+    return false;
+  }
+  device_->SetDepthStencilSurface(nullptr);
+  device_->SetRenderTarget(0, backBuffer);
+  fullScreenState();
+  setSampler(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+  setSampler(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+  setSampler(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+  setSampler(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+  setTexture(0, gammaSource_.Get());
+  device_->SetPixelShader(gammaShader_.Get());
+  const float constant[4] = {gammaExponent_, 0, 0, 0};
+  device_->SetPixelShaderConstantF(0, constant, 1);
+  const float x0 = to.left - 0.5f, y0 = to.top - 0.5f, x1 = to.right - 0.5f, y1 = to.bottom - 0.5f;
+  const float u0 = static_cast<float>(from.left) / width_, v0 = static_cast<float>(from.top) / height_;
+  const float u1 = static_cast<float>(from.right) / width_, v1 = static_cast<float>(from.bottom) / height_;
+  const ScreenVertex quad[4] = {{x0, y0, 0, 1, 0, u0, v0}, {x1, y0, 0, 1, 0, u1, v0}, {x0, y1, 0, 1, 0, u0, v1}, {x1, y1, 0, 1, 0, u1, v1}};
+  const bool drawn = check("DrawPrimitiveUP (gamma)", device_->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(ScreenVertex)));
+  setTexture(0, nullptr);  // it is a render target again next frame
+  bindTarget();
+  return drawn;
 }
 
 void D3D9Backend::setOverlay(const OverlayVertex* vertices, uint32_t count) {

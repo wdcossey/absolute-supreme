@@ -151,9 +151,11 @@ one launch with `--set Section.Key=Value`, e.g. `--set Display.Widescreen=21:9`.
 | `[Renderer] VSync` | Vulkan, D3D9: `on`, `mailbox`, `off` or `game` | `on` | |
 | `[Renderer] Overlay` | Vulkan, D3D9: `off`, `fps`, `graph` or `stats` in the corner | `off` | `--fps`, `--overlay MODE` |
 | `[Renderer] Wireframe` | Vulkan, D3D9 debug view: `off`, `edges` or `wireframe` | `off` | |
+| `[Renderer] DebugView` | Vulkan, D3D9 debug view: `off`, `mips` or `overdraw` | `off` | |
+| `[Renderer] Gamma` | Vulkan, D3D9: brightness, `0.5` to `3.0` (higher = brighter) | `1.0` | |
 | `[Renderer] Foreground` | Vulkan, D3D9: bring the game window to the front when it opens | `1` | |
 | `[Renderer] FpuPrecision` | Vulkan, D3D9: the game's maths at `24`-bit precision as under DirectX 7, or `keep` | `24` | |
-| `[Renderer] Hotkeys` | Vulkan, D3D9: F8 vsync, F9 frame rate, F11 wireframe, F12 screenshot | `1` | |
+| `[Renderer] Hotkeys` | Vulkan, D3D9: F8 vsync, F9 frame rate, F11 wireframe, Shift+F11 debug views, F12 screenshot | `1` | |
 | `[Controller] Enabled` | Our gamepad support | `1` | |
 | `[Controller] Menus` | Gamepad in the menus | `1` | |
 | `[Controller] GameWinmmPad` | Let the game's own second pad reader see the pad (`1` = original; then most menu presses from the pad get lost) | `0` | |

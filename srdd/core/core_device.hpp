@@ -79,7 +79,7 @@ class CoreDevice final : public Device {
   std::string query(const std::string& key) const;
   // srDDCaptureFrame: the last presented image if one was captured (true), else asks for the next.
   bool captureFrame(std::vector<uint32_t>& rgba, uint32_t& width, uint32_t& height);
-  // A hotkey's action ("F8", "F9", "F11", "F12"), as if pressed; false for another name.
+  // A hotkey's action ("F8", "F9", "F11", "Shift+F11", "F12"), as if pressed; false for another name.
   bool hotkey(const std::string& name);
 
  private:
@@ -110,6 +110,9 @@ class CoreDevice final : public Device {
 
   bool drawState(K primitive, DrawState& out);
   bool edgeState(const DrawState& fill, DrawState& out) const;  // Wireframe = edges: the second pass, if any
+  void overdrawState(DrawState& state);                       // DebugView = overdraw: changes the draw itself
+  bool mipState(const DrawState& fill, DrawState& out);       // DebugView = mips: the tint pass, if any
+  BackendTexture* mipTexture(uint32_t width, uint32_t height, uint32_t levels);
   static constexpr int32_t kEdgeDepthBias = 2;  // polygon offset units towards the eye
   static constexpr float kEdgeAlpha = 0.6f;
   PresentMode presentMode() const;  // from VSync and the game's swap interval
@@ -165,6 +168,8 @@ class CoreDevice final : public Device {
   // Textures
   std::unordered_set<CoreTexture*> textures_;
   CoreTexture* bound_[2] = {};
+  std::map<uint64_t, BackendTexture*> mipTextures_;  // DebugView = mips: one colour per level, by size
+  bool overdrawCleared_ = false;  // DebugView = overdraw: this frame started from black
 
   // Accounting
   unsigned long framesPresented_ = 0, framesSkipped_ = 0;

@@ -67,6 +67,13 @@ void configTests() {
             c.wireframe == WireMode::Edges && apply(c, "Wireframe", "wireframe") && c.wireframe == WireMode::Wireframe &&
             apply(c, "Wireframe", "off") && c.wireframe == WireMode::Off && apply(c, "Wireframe", "0") && !apply(c, "Wireframe", "2"),
         "Wireframe 1 / edges / wireframe / off / 0, 2 refused");
+  check(d.debugView == DebugView::Off && apply(c, "DebugView", "Mips") && c.debugView == DebugView::Mips &&
+            apply(c, "DebugView", "overdraw") && c.debugView == DebugView::Overdraw && !apply(c, "DebugView", "1") &&
+            apply(c, "DebugView", "0") && c.debugView == DebugView::Off,
+        "DebugView: default off, mips, overdraw, 0; 1 refused");
+  check(d.gamma == 1.0f && apply(c, "Gamma", "1.5 ; brighter") && c.gamma == 1.5f && !apply(c, "Gamma", "0") && !apply(c, "Gamma", "1,5") &&
+            !apply(c, "Gamma", "") && !apply(c, "Gamma", "nan") && !apply(c, "Gamma", "3.5") && c.gamma == 1.5f,
+        "Gamma: default 1, 1.5; 0, 1,5, empty, nan and 3.5 refused");
   std::string error;
   check(!applyConfigValue(c, "Brightness", "5", error) && error.find("Brightness") != std::string::npos,
         "an unknown key is refused and named");
@@ -163,6 +170,10 @@ void overlayTests() {
   for (const OverlayVertex& v : all) maxX = std::max(maxX, v.x), maxY = std::max(maxY, v.y);
   for (const OverlayVertex& v : big) bigX = std::max(bigX, v.x);
   check(off.empty() && !fps.empty() && all.size() > fps.size() && fps.size() % 3 == 0, "off draws nothing; stats draws more than fps");
+  std::vector<OverlayVertex> named;
+  stats.renderer = "Vulkan";
+  overlay.build(OverlayMode::Fps, stats, 1920, 1080, named);
+  check(named.size() == fps.size() + 6 * 6, "the renderer's name is on the fps line: six more glyphs");
   check(maxX < 960 && maxY < 540 && bigX > maxX * 1.9f, "the stats panel stays in the top-left quarter at 1080p and doubles at 2160p");
 }
 

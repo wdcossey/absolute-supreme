@@ -36,7 +36,7 @@ bool parseNumber(const std::string& s, long& out) {
 
 }  // namespace
 
-const char* const kConfigKeys[] = {"AntiAliasing", "AnisotropicFiltering", "VSync", "Overlay", "Wireframe", "Foreground", "Hotkeys", "FpuPrecision"};
+const char* const kConfigKeys[] = {"AntiAliasing", "AnisotropicFiltering", "VSync", "Overlay", "Wireframe", "DebugView", "Gamma", "Foreground", "Hotkeys", "FpuPrecision"};
 const size_t kConfigKeyCount = sizeof(kConfigKeys) / sizeof(kConfigKeys[0]);
 
 void loadConfigFrom(RendererConfig& c, const wchar_t* iniPath, bool useEnvironment, std::vector<std::string>& messages) {
@@ -148,6 +148,26 @@ bool applyConfigValue(RendererConfig& c, const std::string& keyIn, const std::st
     }
     return true;
   }
+  if (key == "debugview") {
+    if (v == "off" || v == "0" || v == "no" || v == "false") c.debugView = DebugView::Off;
+    else if (v == "mips") c.debugView = DebugView::Mips;
+    else if (v == "overdraw") c.debugView = DebugView::Overdraw;
+    else {
+      error = "DebugView = \"" + value + "\": use off, mips or overdraw";
+      return false;
+    }
+    return true;
+  }
+  if (key == "gamma") {
+    char* end = nullptr;
+    const double g = strtod(v.c_str(), &end);
+    if (v.empty() || *end || !(g >= 0.5 && g <= 3.0)) {  // the negated form also refuses "nan"
+      error = "Gamma = \"" + value + "\": use 0.5 to 3.0 (1.0 = unchanged, higher = brighter)";
+      return false;
+    }
+    c.gamma = static_cast<float>(g);
+    return true;
+  }
   if (key == "hotkeys") {
     if (v == "1" || v == "on" || v == "yes" || v == "true") c.hotkeys = true;
     else if (v == "0" || v == "off" || v == "no" || v == "false") c.hotkeys = false;
@@ -205,11 +225,19 @@ const char* wireName(WireMode m) {
   }
 }
 
+const char* debugViewName(DebugView view) {
+  switch (view) {
+    case DebugView::Mips: return "mips";
+    case DebugView::Overdraw: return "overdraw";
+    default: return "off";
+  }
+}
+
 std::string describeConfig(const RendererConfig& c) {
   char text[256];
-  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s, Overlay %s, Wireframe %s, FpuPrecision %s",
+  snprintf(text, sizeof(text), "AntiAliasing %u, AnisotropicFiltering %u, VSync %s, Overlay %s, Wireframe %s, DebugView %s, Gamma %.2f, FpuPrecision %s",
            c.antiAliasing, c.anisotropy, vsyncName(c.vsync), overlayName(c.overlay), wireName(c.wireframe),
-           c.fpu24 ? "24" : "keep");
+           debugViewName(c.debugView), c.gamma, c.fpu24 ? "24" : "keep");
   return text;
 }
 

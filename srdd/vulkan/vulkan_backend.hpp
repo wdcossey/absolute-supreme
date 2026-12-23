@@ -48,6 +48,7 @@ class VulkanBackend final : public Backend {
   void beginFrame() override;
   bool present(const Scissor* dst, const Scissor* src, K count) override;
   void setPresentMode(PresentMode mode) override;
+  void setGammaExponent(float exponent) override { gammaExponent_ = exponent; }
   bool windowExtent(uint32_t& width, uint32_t& height) const override;
   void setOverlay(const OverlayVertex* vertices, uint32_t count) override;
   void armCapture() override { captureArmed_ = true; }
@@ -169,7 +170,9 @@ class VulkanBackend final : public Backend {
   bool createOverlayTargets();     // views, pass, framebuffers, pipeline (swapchain lifetime)
   void destroyOverlayTargets();
   bool ensureFont();
-  bool recordOverlay(VkCommandBuffer cmd);  // swapchain image TRANSFER_DST -> PRESENT_SRC, overlay drawn
+  bool gammaReady();                        // a gamma correction is wanted and can be drawn
+  // Swapchain image TRANSFER_DST -> PRESENT_SRC, with the gamma pass (gammaBlits_) and the overlay drawn.
+  bool recordOverlay(VkCommandBuffer cmd);
   void recordCapture(VkCommandBuffer cmd);  // PRESENT_SRC image -> captureBuffer_
   void finishCapture();                     // after the submit
 
@@ -261,6 +264,14 @@ class VulkanBackend final : public Backend {
   TextureObject* font_ = nullptr;  // not in textures_ (not one of the game's)
   VkRenderPass overlayPass_ = VK_NULL_HANDLE;
   VkPipeline overlayPipeline_ = VK_NULL_HANDLE;
+  // The gamma pass: colour_ drawn into the window instead of blitted, only while the exponent is not 1
+  float gammaExponent_ = 1.0f;
+  VkShaderModule gammaFragment_ = VK_NULL_HANDLE;
+  VkSampler linearSampler_ = VK_NULL_HANDLE;
+  VkPipeline gammaPipeline_ = VK_NULL_HANDLE;
+  VkDescriptorSet gammaSet_ = VK_NULL_HANDLE;
+  VkImageView gammaView_ = VK_NULL_HANDLE;  // the view gammaSet_ refers to
+  std::vector<VkImageBlit> gammaBlits_;     // this frame's rectangles
   std::vector<VkImageView> swapViews_;
   std::vector<VkFramebuffer> swapFramebuffers_;
   bool swapCopySource_ = false;  // swapchain images have TRANSFER_SRC (capture)

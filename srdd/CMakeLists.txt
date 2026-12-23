@@ -93,7 +93,7 @@ if(SRDD_BACKEND_VULKAN)
   set(CMAKE_COMPILE_WARNING_AS_ERROR ${SRDD_SAVED_WERROR})
 
   set(SRDD_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
-  set(SRDD_SHADERS srdd.vert srdd.frag fullscreen.vert depth_copy.frag overlay.vert overlay.frag)
+  set(SRDD_SHADERS srdd.vert srdd.frag fullscreen.vert depth_copy.frag overlay.vert overlay.frag gamma.frag)
   set(SRDD_SHADER_HEADERS)
   set(SRDD_SHADER_SOURCES)
   foreach(shader ${SRDD_SHADERS})
@@ -126,7 +126,7 @@ endif()
 
 # ---- Direct3D 9 ----
 if(SRDD_BACKEND_D3D9)
-  # d3d9.h comes with the Windows SDK and d3d9.dll is opened at run time. The two small shaders are
+  # d3d9.h comes with the Windows SDK and d3d9.dll is opened at run time. The small shaders are
   # compiled at build time by the SDK's fxc.exe, so nothing needs d3dcompiler_47.dll.
   set(SRDD_PF86 "ProgramFiles(x86)")
   file(GLOB SRDD_FXC_DIRS "$ENV{${SRDD_PF86}}/Windows Kits/10/bin/10.*/x64")
@@ -148,13 +148,15 @@ if(SRDD_BACKEND_D3D9)
   endfunction()
   srdd_hlsl(scene.hlsl vs_2_0 kSceneVs scene_vs.h)
   srdd_hlsl(depth.hlsl ps_2_0 kDepthPs depth_ps.h)
+  srdd_hlsl(gamma.hlsl ps_2_0 kGammaPs gamma_ps.h)
 
   srdd_add_backend(D3D9
     d3d9/d3d9_backend.cpp
     d3d9/d3d9_draw.cpp
     d3d9/d3d9_texture.cpp
     ${SRDD_D3D9_DIR}/scene_vs.h
-    ${SRDD_D3D9_DIR}/depth_ps.h)
+    ${SRDD_D3D9_DIR}/depth_ps.h
+    ${SRDD_D3D9_DIR}/gamma_ps.h)
   target_include_directories(srDD_D3D9 PRIVATE d3d9 ${SRDD_D3D9_DIR})
 endif()
 
