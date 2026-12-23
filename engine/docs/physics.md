@@ -610,38 +610,63 @@ in the shipped game the guide must sink into the snow there too [I: the owner ca
 with the guide cheat]. Nothing to fix in the loader; `tests/test_physics_data.cpp` checks the clip, the
 guide's depth and the stale object heights.
 
-## Bumps: the rider leaves the snow where the game's stays down (#78, not solved)
+## Bumps: the game's riders leave the snow over crests too (#78)
 
-Reported in the viewer: a bump almost throws the rider into a jump. `tests/test_ground_data.cpp`
-measures it on the replays: 2809 windows of 1 s where the recorded rider stays on the snow (faster than
-8 m/s, no teleports), each simulated tick by tick from the recorded state, controls and board pose.
-After the first 10 ticks on the snow the simulated rider takes off (for more than 5 ticks) 123 times
-in 119 windows. The take-offs come at **crests**: along the recorded path, the normal acceleration it
-takes to follow the terrain (v^2 times the curvature along the path, where the slope steepens) is
-above the part of gravity along the normal in 334 windows (up to 7 times it), and the simulated rider
-takes off in 46 of those (14 %) against 29 of the 1626 gentle windows (1.8 %). A typical case
-(Alpine easy, Replay_1, frame 5070): a landing presses the body 0.13 m below its resting height, the
-slope then steepens by 12 degrees over 6 m at 30 m/s, the normal speed grows to +5.6 m/s and the body
-ends up 2 m over the snow, while the recorded pelvis stays 0.8 m above it the whole time. So the game
-holds its riders down over crests that a free body leaves, and the engine does so only most of the
-time.
+Reported in the viewer: a bump almost throws the rider into a jump. Measured on the replays, the game
+does the same, and the engine only a little more often.
 
-Ruled out, by comparing with the game:
+**The fair comparison** (`tests/test_ground_data.cpp`, "take-offs over crests at the replays' rate"):
+every crest a recorded rider rode over on the snow at more than 8 m/s with no jump in the animation
+(no push or ollie slot, before or after), graded by the ratio of the normal acceleration it takes to
+follow the terrain (v^2 times the curvature along the path, where the slope steepens) to the part of
+gravity along the normal. A ratio above 1 means a free body leaves the snow there. The simulated rider
+starts 0.3 s before the crest from the recorded state, with the recorded steering and board pose; a
+take-off is a flight of more than 5 ticks within 0.3 s after the crest, for both.
 
-- The surface: the ground is the game's B-spline over the height grid, not the triangles, and the
-  normal is its exact derivative (FUN_1009c3e0 reads the same height and normal, FUN_100ca9f0).
-- The push-out (FUN_1009c250): the same clamp to [0, 0.2], the 0.1 m skin, the in-skin correction
-  -(n . v) depth 10 dt only for a point moving inwards, and the same re-projection of the normal. The
-  velocity it tests is the body's (all four points get a copy of +0x208, at 0x10099e8a), as in the
-  engine.
-- The terrain under the replays: the recorded riders are on the snow by the airborne flag throughout
-  every window measured.
+| ratio | crests | recorded rider takes off | simulated rider takes off |
+|---|---|---|---|
+| 0 to 0.5 | 4920 | 12.8 % | 16.7 % |
+| 1 to 1.5 | 383 | 53.5 % | 62.1 % |
+| 1.5 to 2.5 | 146 | 99.3 % | 99.3 % |
+| above 2.5 | 45 | 93.3 % | 100 % |
 
-Not yet compared: the pose step after the push-out (FUN_10098360 step 10: the position target from the
-corrected points and the forward and down blending), and the repose's redirection of P; the 0.3 to
-0.35 m the simulated body settled below the recorded one in the windows traced (0.44 against 0.8 m
-over the terrain in the case above; not measured over all windows) suggests the board points sit at a different depth under the
-pelvis than in the game, which changes how long a point stays inside the skin over a crest.
+Where both leave the snow (904 crests) the flights agree: median 0.68 s recorded against 0.74 s
+simulated, the body's highest point over the snow median 1.46 against 1.58 m (p90 7.6 against 6.6 m).
+The ride shows the same: `--ride` straight down Alpine easy flies 0.86 s from z 113 and 1.22 s (body
+up to 6.0 m over the snow) from z 165; every replay of that course flies there too, 1.0 to 1.05 s and
+1.27 to 1.80 s up to 5.8 to 7.5 m. The ride log now prints every flight of 0.1 s or more (take-off
+point, whether a jump started it, the body's highest point) to compare with the replays.
+
+The earlier measurement (the "ground windows" test: 1 s windows where the recorded rider stays on the
+snow, 123 take-offs in 119 of 2809 windows) overstated the difference: over 1 s the simulated rider
+drifts off the recorded line (2 to 4 m sideways in the first failing window, Alpine easy Replay_1 frame
+5000, after starting 0.3 m above its resting depth) and meets crests the recorded rider never rode.
+Its bounds stay, as a guard.
+
+Compared with the game and found equal, so not the cause:
+
+- The surface: the game's B-spline over the height grid with its exact normal (0x1009c3e0,
+  0x100ca9f0); the height decoding (binary maps, delta file) fits the replays worse with every
+  variant tried (the delta shifted by a cell, scaled, added, left out).
+- The push-out (0x1009c250): the clamp to [0, 0.2], the 0.1 m skin, stiffness 10, the in-skin
+  correction only for a point moving inwards, the re-projection of the normal, the body velocity for
+  all points (0x10099e8a); the airborne flag cleared by any point in the snow.
+- The pose step after it (0x10098360): the position target from the average of the corrected points,
+  the 0.8 / 0.2 blend, forward from 3 (nose - tail) with the 0.2 / 0.8 blend, down 0.995 / 0.005; the
+  board points from the current slot of the double buffer (0.25 new + 0.75 old), in the order nose,
+  middle, tail, head; the repose (0x10015dc0) taking v from the displacement and keeping |P|.
+- The order in a tick: physics with the board frame of the previous tick's animation, then the
+  animation (0x1008d770), whose board frame comes from the feet before the leg IK, so no staleness.
+- The material's snow_depth and snow_solidity: not read by the snow contact.
+
+Left: the 4 to 9 points more take-offs over moderate crests. One lead not yet explained: the board
+depth the engine's poses give under the recorded pelvis varies with the canting and squat sequence time
+(about 0 near the middle, 0.2 to 0.37 m too high at the ends of the canting sweeps), but evaluating the
+poses with the sweeps held at the middle changes the take-off rates by less than a point, so it is not
+the cause of the remaining difference. Also not compared yet: the nose- and tail-only edge probe near
+a wall (0.21 m up, 0.1 m past the end) and the material `player_fall` impulse, which do not apply on
+open snow. If the owner still sees bumps throwing the rider where the game does not, the animation
+in the air (the morph machine's flight pose) is the next thing to compare, not the physics.
 
 ## Open questions
 
