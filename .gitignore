@@ -1,5 +1,5 @@
 build/
-dxwrapper/
+/dxwrapper/
 *.log
 
 CLAUDE.local.md

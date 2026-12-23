@@ -2,7 +2,7 @@
 
 Groundwork for a clean-room, cross-platform reimplementation of Supreme Snowboarding that loads the
 player's own game data. Everything here comes from static analysis of the shipped 1.035 binaries and
-data: no game code or assets are reproduced, and no third-party write-ups of the game were used.
+data: no game code or data files are reproduced (`img/` has a few screenshots and renders), and no third-party write-ups of the game were used.
 Claims are marked **confirmed** (seen in code and checked against the data) or **inferred**.
 
 | Document | Covers |
