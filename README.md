@@ -2,6 +2,12 @@
 
 ![Absolute Supreme: Supreme Snowboarding enhancement project](assets/banner.jpg)
 
+[![CI](https://github.com/wdcossey/absolute-supreme/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wdcossey/absolute-supreme/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wdcossey/absolute-supreme?include_prereleases&label=release)](https://github.com/wdcossey/absolute-supreme/releases)
+[![Issues](https://img.shields.io/github/issues/wdcossey/absolute-supreme)](https://github.com/wdcossey/absolute-supreme/issues)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+![Windows, macOS, Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+
 Play **Supreme Snowboarding** (Housemarque, 1999; called *Boarder Zone* in the US) on a modern PC, on
 Windows, macOS or Linux. You need your own copy of the game; nothing of the game's is included, changed
 or cracked (see [why](#why-it-stays-pure)).
