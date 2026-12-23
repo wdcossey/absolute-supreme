@@ -63,8 +63,5 @@ WHAT IT ADDS
 LICENCES
   Absolute Supreme is MIT licensed: see licenses\Absolute-Supreme-LICENSE.txt. It contains none of
   the game's files; Supreme Snowboarding belongs to its rights holders.
-  Passing these files on, also as part of something else? The licence requires the copyright notice
-  and licence text to go with every copy: keep the licenses folder. Please also credit Absolute
-  Supreme and link to https://github.com/wdcossey/absolute-supreme
   srDD_Vulkan.dll is built with the Khronos Vulkan headers (c) The Khronos Group Inc.,
   Apache-2.0 or MIT: see licenses\Vulkan-Headers-MIT.txt.

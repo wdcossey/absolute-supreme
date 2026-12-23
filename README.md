@@ -258,14 +258,7 @@ not been run under Wine yet.
 
 ## Licence
 
-[MIT](LICENSE). That covers this project's own code and docs.
-
-**Passing it on:** you may copy, change and share it, also as part of something else. The licence has one
-condition: every copy, the built files (`Supreme.asi`, the DLLs) included, must come with the copyright notice and
-the licence text. Keeping the `licenses` folder from the download does that. Please also credit **Absolute Supreme**
-with a link to https://github.com/wdcossey/absolute-supreme, and say so if you changed something.
-
-The game itself, its files and its name
+[MIT](LICENSE). That covers this project's own code and docs. The game itself, its files and its name
 belong to their rights holders; none of its files are included here. The screenshots and renders in `docs` show
 its artwork to explain fixes and file formats. The Vulkan headers keep their own
 licence (in the zip's `licenses` folder), and so does dxwrapper (in `archive/dxwrapper`). The controller drawings in `docs/images/gamepad-controls.svg`
