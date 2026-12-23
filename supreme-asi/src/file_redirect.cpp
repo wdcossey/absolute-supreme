@@ -222,4 +222,9 @@ void install(const std::wstring& gameDir, const std::map<RelativePath, FileOverr
        musicRedirect ? ", CD files served from the game folder" : "");
 }
 
+void setKey(const RelativePath& file, const std::string& key, const std::string& value) {
+  std::lock_guard lock(g_mutex);
+  g_overrides[file].keys[key] = value;
+}
+
 }  // namespace supreme::files

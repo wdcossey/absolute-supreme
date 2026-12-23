@@ -11,7 +11,6 @@ never in tracked files.
 | Name | Path |
 |---|---|
 | Repo | |
-| dxwrapper clone (built) | |
 | `<GAME_DIR>` play copy of the game | |
 | `<REFERENCE_DIR>` stock 1.035 install (read-only) | |
 | `<ADDON_DIR>` community add-on, unpacked (reference only) | |

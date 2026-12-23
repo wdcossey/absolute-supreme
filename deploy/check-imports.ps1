@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)] [string[]]$Files)
 # Fails if any of the given DLLs imports a runtime that players would have to install
 # (Visual C++ redistributable, Universal CRT forwarders, D3DX). Everything we ship must
-# depend on Windows system DLLs only: Supreme.asi and dxwrapper link the CRT statically (/MT).
+# depend on Windows system DLLs only: all our DLLs link the CRT statically (/MT).
 $ErrorActionPreference = 'Stop'
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"

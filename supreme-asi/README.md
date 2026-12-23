@@ -1,14 +1,14 @@
 # Supreme.asi
 
 Fixes for Supreme Snowboarding / Boarder Zone (Housemarque, 1999) on modern Windows,
-loaded as an ASI plugin by [dxwrapper](https://github.com/elishacloud/dxwrapper).
+loaded by our own `dinput.dll` ([loader](../loader/README.md)).
 
 ## Features
 
 | Feature | Setting | Notes |
 |---|---|---|
-| Skip startup dialog | `[General] SkipConfigDialog` | Hooks `_spawnl`; hold Shift at start-up to show `Display_Config.exe`. No game files replaced. A fresh install has no `rd_config.txt` (only the dialog writes it), so one is created with DirectX 7 at the desktop resolution. |
-| One renderer | `[Display] Renderer` / `--renderer` | Pins the renderer (default `DirectX7`, the tested path) whatever `rd_config.txt` says, and stops `sr.dll` loading the other `srDD_*` drivers. Logs the device list and warns if `card_id` is not in it. `Vulkan` and `D3D9` select our own `srDD_Vulkan.dll` / `srDD_D3D9.dll` ([srdd](../srdd/README.md), experimental, card 0). `DirectX9` is another name for `D3D9`. |
+| Skip startup dialog | `[General] SkipConfigDialog` | Hooks `_spawnl`; hold Shift at start-up to show `Display_Config.exe`. No game files replaced. A fresh install has no `rd_config.txt` (only the dialog writes it), so one is created at the desktop resolution (naming DirectX 7, so that the game still starts without this plugin). |
+| One renderer | `[Display] Renderer` / `--renderer` | Pins the renderer (default `Vulkan`) whatever `rd_config.txt` says, and stops `sr.dll` loading the other `srDD_*` drivers. Logs the device list and warns if `card_id` is not in it. `Vulkan` and `D3D9` are our own `srDD_Vulkan.dll` / `srDD_D3D9.dll` ([srdd](../srdd/README.md), card 0): the one from `Supreme.ini` is tested at start-up (`srDDProbe`) and falls back Vulkan, D3D9, DirectX7. `DirectX9` is another name for `D3D9`. |
 | Command-line settings | `--res`, `--lang`, `--intro`, ... (`--help`) | Per-launch overrides; config files on disk are never changed. |
 | Engine log | `[General] EngineLog` / `--engine-log` | Turns on Housemarque's own debug log (`HMGEHLOG.TXT`). |
 | Race music fix | `[Music] FixPaths` | Race music plays wherever the game is installed: the game's drive-by-drive search is answered on the first probe (after the 2003 community Supreme Music Fix). |
@@ -37,8 +37,9 @@ those files (it rewrites `Data/Sound_Config.txt` on every launch) go to the copy
 The game's own developer flag `-p` (start straight in a practice race, menus disabled) is the only thing
 `Supreme.exe` itself parses; it must come first on the command line. Our flags use `--` so they never clash.
 
-Windowed / borderless: the game's DirectX 7 renderer always takes exclusive fullscreen, so this is done by
-dxwrapper (`EnableWindowMode`, `FullscreenWindowMode` in `dxwrapper.ini`), not by a command-line flag.
+Our renderers run as a borderless window over the whole screen. The game's own DirectX 7 renderer always takes
+exclusive fullscreen.
+
 ## Build
 
 Requires Visual Studio 2022/2026 with the C++ workload and CMake 3.25+.
@@ -53,11 +54,6 @@ folder (and `Supreme.ini` if it is not there yet).
 
 ## Install
 
-1. Put dxwrapper in the game folder: `dxwrapper.dll`, `dxwrapper.ini`, and its `stub.dll` copied **twice**,
-   as `dinput.dll` and `ddraw.dll`.
-   - `dinput.dll` matters: `HMG_Cetsup_DI.dll` imports DINPUT.dll statically, so this stub loads at process
-     start and dxwrapper loads `Supreme.asi` before the game initialises DirectInput. The game only loads
-     `ddraw.dll` later, with its renderer, which is too late for the input fix.
-   - `ddraw.dll` routes rendering through dxwrapper (DirectX 7 -> Direct3D 9).
-2. In `dxwrapper.ini` set `Dd7to9 = 1` and `LoadPlugins = 1`.
-3. Copy `Supreme.asi` and `Supreme.ini` next to `Supreme.exe`.
+Copy `dinput.dll`, `Supreme.asi`, `Supreme.ini` and the renderers next to `Supreme.exe`, or run
+`deploy/deploy.ps1` ([deploy/README.md](../deploy/README.md)). `HMG_Cetsup_DI.dll` imports DINPUT.dll
+statically, so our `dinput.dll` loads `Supreme.asi` at process start, before the game initialises DirectInput.

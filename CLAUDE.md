@@ -15,7 +15,7 @@ personal details in tracked files, commit messages or code comments.** Use place
 If `CLAUDE.local.md` is missing or a location it should name isn't there, **ask the owner** for it, then
 create or update the file from `CLAUDE.local.example.md`. The locations you need:
 `<GAME_DIR>` (play copy of the game), `<REFERENCE_DIR>` (stock install, read-only), `<ADDON_DIR>`
-(community add-on, reference only), the CD image drive, the Ghidra MCP address and the dxwrapper clone.
+(community add-on, reference only), the CD image drive, the Ghidra MCP address.
 
 ## Ground rules (from the owner)
 
@@ -45,28 +45,27 @@ cmake --build build --config Release      # post-build copies Supreme.asi into t
 - The game must not be running when you build (the post-build copy fails on a locked `Supreme.asi`).
 - Post-build copies `Supreme.ini` only if missing. When you add ini keys, update `supreme-asi/Supreme.ini`
   *and* merge the new section into the deployed `<GAME_DIR>\Supreme.ini` (keep the owner's values).
-- `deploy/deploy.ps1 -GameDir <dir> [-Force]` sets up a fresh game folder (see `deploy/README.md`).
+- The loader (`loader/`, our `dinput.dll`) and the renderers (`srdd/`), `srvp/` are separate CMake projects (docs/BUILDING.md).
+- `deploy/deploy.ps1 -GameDir <dir> [-Force]` sets up a fresh game folder from all four builds (see `deploy/README.md`).
 - `deploy/package.ps1 [-Version x] [-Installer]` builds the player zip (srDD_Vulkan.dll, srDD_D3D9.dll and srVP_Modern.dll at
   the top level) and runs `deploy/check-imports.ps1` (no redistributable runtimes allowed: static CRT everywhere);
   `-Installer` also builds the Inno Setup installer (`deploy/installer/absolute-supreme.iss`, Inno Setup 6).
-- CI (`.github/workflows/ci.yml`): push to main / PRs build dxwrapper at the pinned `DXWRAPPER_REF`
-  plus `Supreme.asi` (warnings as errors) and upload the package and the installer; a `v*` tag publishes a release.
-  Bump `DXWRAPPER_REF` only together with an in-game test. Ask the owner before pushing a release tag.
+- CI (`.github/workflows/ci.yml`): push to main / PRs build and test the loader, `Supreme.asi`, srdd and
+  srvp (warnings as errors) and upload the package and the installer; a `v*` tag publishes a release.
+  Ask the owner before pushing a release tag.
 
 ## How it fits together
 
 ```
-Supreme.exe -> HMG_Cetsup_DI.dll -> DINPUT.dll  => our dinput.dll  (dxwrapper stub.dll)
-            -> renderer srDD_DirectX7 -> ddraw.dll => our ddraw.dll   (same stub)
-stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.asi (our code)
+Supreme.exe -> HMG_Cetsup_DI.dll -> DINPUT.dll => our dinput.dll (loader/) -> Supreme.asi (our code)
+            -> sr.dll -> srDD_Vulkan.dll (srdd/, default) or srDD_D3D9.dll (fallback)
 ```
-- The stub is deployed twice. `dinput.dll` makes it load at process start, before the CRT runs and
-  before DirectInput is created. `ddraw.dll` routes rendering.
+- `HMG_Cetsup_DI.dll` imports DINPUT statically, so the loader runs at process start, before the CRT and
+  before DirectInput is created. It loads `Supreme.asi` from DllMain and forwards DirectInput to Windows.
+- dxwrapper (elishacloud, zlib) did both jobs until 2026-12: DX7 -> D3D9 and loading plugins. Our side of it is in
+  `archive/dxwrapper/`, no longer built or shipped (#40). The game's own DirectX7 renderer now meets Windows' DirectDraw.
 - `Supreme.asi` runs `start()` from DllMain. It is idle unless the exe name starts with "Supreme".
-- dxwrapper reads `dxwrapper.ini` before plugins load, so its settings can't be per-launch flags.
-- Linux/macOS: the same stack under Wine/Proton/CrossOver with `WINEDLLOVERRIDES="ddraw,dinput=n,b"` (deploy/WINE.md).
-- `dxwrapper.ini` non-defaults: Dd7to9=1, DdrawUseNativeResolution=1, EnableVSync=1, LoadPlugins=1,
-  ExcludeProcess=Display_Config.exe, AntiAliasing=8, AnisotropicFiltering=16 (see deploy/README.md).
+- Linux/macOS: the same stack under Wine/Proton/CrossOver with `WINEDLLOVERRIDES="dinput=n,b"` (deploy/WINE.md).
 
 ### Supreme.asi modules (`supreme-asi/src`)
 
@@ -86,7 +85,7 @@ stub -> dxwrapper.dll (Dd7to9: DirectDraw/D3D7 -> D3D9; LoadPlugins) -> Supreme.
 | `widescreen` | Hor+: wraps `HMG_3DE!Scene::Set_Plane` in Supreme_Game.dll / Main_Menu.dll; scene names via a Scene ctor hook. `Widescreen = pillarbox`: 4:3 planes kept, `srGERD::setViewPort` to a centred 4:3 rect and black bars, via HMG_3DE's imports of `srGERD::clear` / `flipFrame` (races and menus) |
 | `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off). `GameWinmmPad = 0` (default): hooks `HMG_Cetsup_Win32.dll`'s `joyGetPosEx` import to report no pad, because while that second pad reader (`Win32_Driver::Poll_Controllers`: winmm ids 0 and 1 every frame, axis event on any change > 0.01) sees the pad, the menus drop most pad presses (which part does it is not traced) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
-| `renderer` | `[Display] Renderer` (default DirectX7): creates a missing `rd_config.txt` (only Display_Config writes it; without it WinMain throws "Cant open config file"), pins api_name/card_id via `file_redirect`, hooks sr.dll LoadLibrary/GetProcAddress (other `srDD_*` refused, device list logged, out-of-range card_id warned) |
+| `renderer` | `[Display] Renderer` (default Vulkan). `checkDriver` (from `onGameMain`, before rd_config.txt is read) calls the driver's `srDDProbe` and falls back Vulkan -> D3D9 -> DirectX7; `--renderer` is never replaced. Creates a missing `rd_config.txt` (only Display_Config writes it; without it WinMain throws "Cant open config file"), pins api_name/card_id via `file_redirect`, hooks sr.dll LoadLibrary/GetProcAddress (other `srDD_*` refused, device list logged, out-of-range card_id warned) |
 | `game_config` | reads `key = value;` from the game's own text configs |
 | `iat` / `config` / `log` | import patching, ini reader (with overrides), `Supreme.log` |
 
@@ -101,8 +100,7 @@ old name of `[CD] Redirect` and is still read.
   fullscreen). card_id is the engine's device id: DirectX7 hardware T&L = 3; **OpenGL = 0**.
 - **Display modes:** the game only opens modes the monitor lists, otherwise it drops to 640x480.
   `--res` warns about this.
-- **The D3D7 renderer always requests exclusive fullscreen.** Windowed/borderless only via dxwrapper ini
-  (documented in deploy/README.md; tested).
+- **The D3D7 renderer always requests exclusive fullscreen.** Ours use a borderless window.
 - **Projection:** all 8 race scenes (`1_background` … `6_snowflakes`, `image_scene`, `overlay_scene`) are
   created by `FUN_1013e460` (Supreme_Game.dll) from `Supreme::Supreme` @ 0x1013dae0 with hard-coded
   4:3 planes. `Scene::Set_Plane(left, bottom, right, top, distance)`: watch the argument order.
@@ -171,14 +169,14 @@ old name of `[CD] Redirect` and is still read.
   load times vary.
 - Screenshot via System.Drawing `CopyFromScreen` works for the D3D9 path. **OpenGL fullscreen can't be
   captured** (you get a stale frame), so ask the owner what they see.
-- Logs: `Supreme.log` (ours), `HMGEHLOG.TXT` (engine, needs `--engine-log`), `dxwrapper-supreme.log`.
+- Logs: `Supreme.log` (ours), `HMGEHLOG.TXT` (engine, needs `--engine-log`), `srDD_*.log` (renderer), `Supreme-loader.log` (only if `Supreme.asi` failed to load).
   Windows Application event 1000 = crash.
 - Per-launch overrides (`--file`, `--set`) are the way to try settings without touching files.
 - Static analysis without Ghidra: pefile + capstone in Python worked well (xrefs to strings, RTTI vtables).
 
 ## Where things stand
 
-Done and committed: startup crash fix, 4K via dxwrapper, config-dialog skip, CLI, race music, no-CD via
+Done and committed: startup crash fix, own loader and renderers (Vulkan default; 4K first came via dxwrapper), config-dialog skip, CLI, race music, no-CD via
 redirect (official exe, no disc), `-p`/`--play`, documented windowed/borderless, Hor+ widescreen (race),
 stretched menus, pad in menus + Options pause, pad camera zoom (L1/R1 hold F1/F2), 8x MSAA + 16x AF, `--res` mode warning.
 

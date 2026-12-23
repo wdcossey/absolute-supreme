@@ -1,0 +1,9 @@
+LIBRARY dinput
+EXPORTS
+  DirectInputCreateA=proxyDirectInputCreateA @1
+  DirectInputCreateEx=proxyDirectInputCreateEx @2
+  DirectInputCreateW=proxyDirectInputCreateW @3
+  DllCanUnloadNow=proxyDllCanUnloadNow PRIVATE
+  DllGetClassObject=proxyDllGetClassObject PRIVATE
+  DllRegisterServer=proxyDllRegisterServer PRIVATE
+  DllUnregisterServer=proxyDllUnregisterServer PRIVATE

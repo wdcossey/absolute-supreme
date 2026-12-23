@@ -790,7 +790,18 @@ int main(int argc, char** argv) {
   int renderResult = 0;
   if (runForeground) renderResult = foregroundTest(d);
   if (runInterface) interfaceTests(d);
+  // What Supreme.asi asks at start-up: it has to agree with a real createContext, and leave nothing behind.
+  int probed = 0;
+  const auto probe = reinterpret_cast<int(__cdecl*)(const char**)>(GetProcAddress(d.module, "srDDProbe"));
+  if (runInterface) check(probe != nullptr, "srDDProbe is exported");
+  if (runRender && probe) {
+    const char* message = nullptr;
+    const ULONGLONG start = GetTickCount64();
+    probed = probe(&message);
+    note("srDDProbe: status %d (%s), %lu ms", probed, message ? message : "", static_cast<unsigned long>(GetTickCount64() - start));
+  }
   if (runRender) renderResult = renderTests(d, fullscreen);
+  if (runRender && probe && renderResult == 0) check(probed == 0, "srDDProbe said the driver works here");
   const bool skipped = renderResult == kSkip;
   printf("%d passed, %d failed%s\n", g_passed, g_failed, skipped ? ", render part SKIPPED" : "");
   if (g_failed || (renderResult != 0 && !skipped)) return 1;

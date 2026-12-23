@@ -1,5 +1,5 @@
 param(
-  [string]$DxWrapperBin = "$PSScriptRoot\..\dxwrapper\bin\Release",
+  [string]$LoaderBuild = "$PSScriptRoot\..\loader\build\Release",
   [string]$AsiBuild = "$PSScriptRoot\..\supreme-asi\build\Release",
   [string]$VulkanBuild = "$PSScriptRoot\..\srdd\build\Release",
   [string]$VpBuild = "$PSScriptRoot\..\srvp\build\Release",
@@ -19,16 +19,12 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage, "$stage\licenses" | Out-Null
 
 $files = @(
-  @{ From = "$DxWrapperBin\stub.dll";                    To = 'dinput.dll' },
-  @{ From = "$DxWrapperBin\stub.dll";                    To = 'ddraw.dll' },
-  @{ From = "$DxWrapperBin\dxwrapper.dll";               To = 'dxwrapper.dll' },
+  @{ From = "$LoaderBuild\dinput.dll";                   To = 'dinput.dll' },
   @{ From = "$AsiBuild\Supreme.asi";                     To = 'Supreme.asi' },
-  @{ From = "$PSScriptRoot\dxwrapper.ini";               To = 'dxwrapper.ini' },
   @{ From = "$PSScriptRoot\..\supreme-asi\Supreme.ini";  To = 'Supreme.ini' },
   @{ From = "$PSScriptRoot\package-readme.txt";          To = 'Absolute-Supreme-README.txt' },
   @{ From = "$PSScriptRoot\..\LICENSE";                  To = 'licenses\Absolute-Supreme-LICENSE.txt' },
-  @{ From = "$DxWrapperBin\License.txt";                 To = 'licenses\dxwrapper-License.txt' },
-  # Inert until chosen: sr.dll loads only the renderer [Display] Renderer names (DirectX7 by default).
+  # sr.dll loads only the renderer [Display] Renderer names (Vulkan by default; D3D9 where that fails).
   @{ From = "$VulkanBuild\srDD_Vulkan.dll";              To = 'srDD_Vulkan.dll' },
   @{ From = "$VulkanBuild\srDD_D3D9.dll";                To = 'srDD_D3D9.dll' },
   # Active by default: sr.dll uses every srVP_*.dll next to Supreme.exe (delete it to go back).

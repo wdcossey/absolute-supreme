@@ -16,12 +16,14 @@ ctest --test-dir build -C Release --output-on-failure
 `SUPREME_GAME_DIR` is optional. With it, every build copies `Supreme.asi` into the game folder (and
 `Supreme.ini` if there isn't one yet). The game must not be running, or the copy fails.
 
-## dxwrapper
+## dinput.dll (the loader)
 
-dxwrapper is built from its own repository. Clone it into a `dxwrapper` folder at the root of this
-repository and build its Win32 Release configuration. `deploy\deploy.ps1` picks up
-`dxwrapper\bin\Release\stub.dll` and `dxwrapper.dll` from there (or pass `-DxWrapperBin <folder>`).
-CI builds it at the commit pinned in `.github/workflows/ci.yml` (`DXWRAPPER_REF`).
+```
+cmake -S loader -B loader/build -G "Visual Studio 18 2026" -A Win32
+cmake --build loader/build --config Release
+ctest --test-dir loader/build -C Release --output-on-failure
+```
+See [loader/README.md](../loader/README.md). It replaced dxwrapper ([archive/dxwrapper](../archive/dxwrapper/README.md)).
 
 ## srDD_Vulkan.dll and srDD_D3D9.dll (renderers), srVP_Modern.dll (geometry pipeline)
 
@@ -43,25 +45,23 @@ The srvp tests compare our pipeline with the game's original `srVP_*.dll`. They 
 ```powershell
 deploy\deploy.ps1 -GameDir "<GAME_DIR>"
 ```
-This copies `dinput.dll`, `ddraw.dll` (both the dxwrapper stub), `dxwrapper.dll`, `dxwrapper.ini`,
-`Supreme.asi` and `Supreme.ini`. Existing `.ini` files are kept unless you add `-Force`. What each
-file does: [deploy/README.md](../deploy/README.md).
+Build all four projects first. This copies `dinput.dll`, `Supreme.asi`, `srDD_Vulkan.dll`, `srDD_D3D9.dll`,
+`srVP_Modern.dll` and `Supreme.ini` (an existing one is kept unless you add `-Force`). What each file does: [deploy/README.md](../deploy/README.md).
 
 ## The player zip
 
 `deploy\package.ps1 [-Version <label>] [-Installer]` builds the zip in `build\package` from the same
-files, plus `srDD_Vulkan.dll`, `srDD_D3D9.dll` and `srVP_Modern.dll` (build `srdd` and `srvp` first). It fails if any
-binary imports a Visual C++, UCRT or D3DX runtime (`deploy\check-imports.ps1`). With `-Installer` it
+files. It fails if any binary imports a Visual C++, UCRT or D3DX runtime (`deploy\check-imports.ps1`). With `-Installer` it
 also builds `absolute-supreme-<label>-setup.exe` from the same files with
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`deploy\installer\absolute-supreme.iss`): it installs
-into an existing game folder (checks for `Supreme.exe`), lets the player tick the renderers and
-`srVP_Modern.dll` (and switch to Vulkan), keeps an existing `Supreme.ini` / `dxwrapper.ini`, and its
+into an existing game folder (checks for `Supreme.exe`), lets the player leave out
+`srVP_Modern.dll`, keeps an existing `Supreme.ini`, cleans up an earlier version's dxwrapper, and its
 uninstaller removes only what it added.
 
 ## CI and releases
 
 `.github/workflows/ci.yml` runs on every push to `main` and on pull requests:
-- it builds dxwrapper at `DXWRAPPER_REF` (cached), then `Supreme.asi`, `srDD_Vulkan.dll`,
+- it builds `dinput.dll`, `Supreme.asi`, `srDD_Vulkan.dll`,
   `srDD_D3D9.dll` and `srVP_Modern.dll`, all with warnings as errors;
 - it runs their tests (GPU and game-file tests report "Skipped" on the runners);
 - it uploads the player zip and the installer as artifacts (`absolute-supreme-ci-<commit>`,
