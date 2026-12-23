@@ -8,6 +8,7 @@ namespace {
 #include "depth_copy.frag.h"
 #include "overlay.vert.h"
 #include "overlay.frag.h"
+#include "gamma.frag.h"
 }  // namespace
 
 Code vertex() {
@@ -32,6 +33,10 @@ Code overlayVertex() {
 
 Code overlayFragment() {
   return {kSpirv_overlay_frag, sizeof(kSpirv_overlay_frag)};
+}
+
+Code gamma() {
+  return {kSpirv_gamma_frag, sizeof(kSpirv_gamma_frag)};
 }
 
 }  // namespace srdd::shaders

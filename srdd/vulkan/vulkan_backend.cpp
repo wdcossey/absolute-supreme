@@ -939,6 +939,7 @@ void VulkanBackend::destroyTarget() {
   framebuffer_ = VK_NULL_HANDLE;
   renderPass_ = VK_NULL_HANDLE;
   destroyImage(colour_);
+  gammaView_ = VK_NULL_HANDLE;  // a new view may get the same handle
   destroyImage(msColour_);
   destroyImage(depth_);
   targetFresh_ = false;
@@ -1359,10 +1360,14 @@ bool VulkanBackend::acquireAndBlit(const Scissor* dst, const Scissor* src, K cou
   imageBarrier(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                VK_PIPELINE_STAGE_TRANSFER_BIT);
-  imageBarrier(cmd, colour_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-               VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-  if (blitToSwapchain_) {
+  const bool corrected = gammaReady();  // drawn with the overlay's pass instead of blitted
+  const VkImageLayout readLayout = corrected ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+  const VkAccessFlags readAccess = corrected ? VK_ACCESS_SHADER_READ_BIT : VK_ACCESS_TRANSFER_READ_BIT;
+  const VkPipelineStageFlags readStage = corrected ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
+  imageBarrier(cmd, colour_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, readLayout, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+               readAccess, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, readStage);
+  gammaBlits_.clear();
+  if (blitToSwapchain_ || corrected) {
     // sr.dll passes window rectangles (client pixels) and buffer rectangles; fullscreen and the usual
     // windowed case are one pair covering both. The swapchain can differ from the client area (DPI
     // virtualisation), so window coordinates are scaled to it.
@@ -1394,18 +1399,20 @@ bool VulkanBackend::acquireAndBlit(const Scissor* dst, const Scissor* src, K cou
       }
       blits.push_back(b);
     }
-    if (!blits.empty()) {
+    if (corrected) {
+      gammaBlits_ = blits;
+    } else if (!blits.empty()) {
       vkCmdBlitImage(cmd, colour_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                      static_cast<uint32_t>(blits.size()), blits.data(), VK_FILTER_LINEAR);
     }
   }
-  imageBarrier(cmd, colour_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-               VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
   if (!recordOverlay(cmd)) {
     imageBarrier(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT,
                  0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
   }
+  imageBarrier(cmd, colour_.image, readLayout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, readAccess,
+               VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, readStage,
+               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
   recordCapture(cmd);
   return true;
 }
