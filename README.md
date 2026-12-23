@@ -61,6 +61,9 @@ converting it would mean replacing a game file.
    - the **installer** (`absolute-supreme-<version>-setup.exe`, Windows): run it, point it at the game
      folder (the one with `Supreme.exe`, e.g. `C:\Games\Supreme`) and tick what you want; or
    - the **zip**: copy everything in it into the game folder.
+
+   The files are not signed, so Windows may warn about an unknown publisher (*More info*, then *Run anyway*).
+   `SHA256SUMS.txt` on the same page has their checksums.
 3. Optional: [copy a few files off the CD](#playing-without-the-cd) to play without it.
 4. **Play:** start `Supreme.exe` as usual.
 
@@ -211,12 +214,13 @@ The game runs under [CrossOver](https://www.codeweavers.com/crossover) on macOS 
 silicon) and under Wine or Proton on Linux (tested with Lutris). Use the **zip** and copy its files into
 the game folder inside the bottle or prefix. With the Vulkan renderer (the default) races run at about 50–90 fps on an
 Apple-silicon Mac and at the screen's refresh rate (240 fps tested) on a Linux gaming PC. Setup and known
-issues: [deploy/WINE.md](deploy/WINE.md).
+issues: [deploy/WINE.md](deploy/WINE.md). These tests were done before the current loader (December 2026), which has
+not been run under Wine yet.
 
 ## If something goes wrong
 
 - **`Supreme.log`** in the game folder says what was loaded and what went wrong. If you report a
-  problem, include it.
+  problem in [Issues](../../issues), include it. It contains folder paths, which can show your Windows user name.
 - **It asks for the CD.** That's the game's start-up settings window (Shift, or `Display_Config.exe`
   started directly), which checks for the disc itself. Mount the disc image, or start without Shift.
 - **Textures look blurry.** The game was probably installed without all its texture sets. `Supreme.log`
@@ -249,6 +253,7 @@ issues: [deploy/WINE.md](deploy/WINE.md).
 ## Licence
 
 [MIT](LICENSE). That covers this project's own code and docs. The game itself, its files and its name
-belong to their rights holders; none of it is included here. The Vulkan headers keep their own
+belong to their rights holders; none of its files are included here. The screenshots and renders in `docs` show
+its artwork to explain fixes and file formats. The Vulkan headers keep their own
 licence (in the zip's `licenses` folder), and so does dxwrapper (in `archive/dxwrapper`). The controller drawings in `docs/images/gamepad-controls.svg`
 are by Tokyoship (Wikimedia Commons), CC BY 3.0, with our labels added.

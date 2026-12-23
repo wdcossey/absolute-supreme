@@ -2,7 +2,7 @@
 
 What changes for players, newest first. A release takes its notes from the section with its version.
 
-## Unreleased
+## 0.1.0
 
 The first public release. Absolute Supreme makes Supreme Snowboarding (1999) run well on a modern PC without
 changing any of the game's own files. You need your own copy of the game, updated to 1.035.
@@ -23,4 +23,5 @@ changing any of the game's own files. You need your own copy of the game, update
 - Instant play (`--play`) can crash when it goes back to the menus. This is a bug in the game's developer mode;
   normal play is not affected.
 - Alt+F4 does not close the game (it never did). Quit from the menu.
+- Linux and macOS were tested with an earlier version; the new `dinput.dll` has not been run under Wine yet.
 - The intro movie is not shown: Windows no longer plays its video format.

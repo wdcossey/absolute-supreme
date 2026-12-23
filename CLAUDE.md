@@ -23,6 +23,8 @@ create or update the file from `CLAUDE.local.example.md`. The locations you need
   game's exe/DLLs/data. Files *added* in the game folder are fine (our DLLs, files copied off the CD).
   The owner rejected converting the Indeo intro movie for exactly this reason.
 - **No copying from SS-Dat-Info** (github.com/domsleee/SS-Dat-Info): no licence. Reference only.
+- **Nothing of the game's in the repo:** no game files, CD content or copied game code, in commits or in issues.
+  The repo is written to be public.
 - **Ask before launching the game.** It takes over the owner's screen, and they may be away, playing
   something else or have the CD image mounted. Stop only processes you started.
 - Explain findings plainly; the owner enjoys the reverse-engineering detail.
@@ -51,8 +53,10 @@ cmake --build build --config Release      # post-build copies Supreme.asi into t
   the top level) and runs `deploy/check-imports.ps1` (no redistributable runtimes allowed: static CRT everywhere);
   `-Installer` also builds the Inno Setup installer (`deploy/installer/absolute-supreme.iss`, Inno Setup 6).
 - CI (`.github/workflows/ci.yml`): push to main / PRs build and test the loader, `Supreme.asi`, srdd and
-  srvp (warnings as errors) and upload the package and the installer; a `v*` tag publishes a release.
-  Ask the owner before pushing a release tag.
+  srvp (warnings as errors) and upload the package and the installer; a `v*` tag publishes a release
+  with its notes from `CHANGELOG.md` (a suffix such as `v0.1.0-rc1` makes a draft). Ask the owner before pushing a
+  release tag.
+- `main` only takes PRs: squash merge, up to date with `main`, `build` check green.
 
 ## How it fits together
 
@@ -74,7 +78,7 @@ Supreme.exe -> HMG_Cetsup_DI.dll -> DINPUT.dll => our dinput.dll (loader/) -> Su
 | `dllmain` | parse cmdline, load `Supreme.ini`, log, install the rest; `onGameMain` runs at WinMain (safe for MessageBox / HMG calls) |
 | `dinput_filter` | proxies IDirectInputA::EnumDevices: synthesises SysMouse/SysKeyboard and enumerates only joysticks. **Fixes the original startup crash** (DI5 enumerating raw HID devices corrupts the heap; a timing race at ntdll+0x5026a). Joysticks: sets `c_dfDIJoystick` at CreateDevice and wraps the device so `EnumObjects` reports data-format offsets (`joystick_format`; Wine reports its internal ones, so the game dropped stick Y and all buttons, #53) |
 | `dialog_skip` | hooks `_spawnl` in Supreme.exe: skips `Display_Config.exe` (Shift or `--config` shows it) |
-| `cmdline` | `--res --renderer --card --intro --sound --music --lang --render-distance --ground-detail --file PATH:KEY=VAL --set SEC.KEY=VAL --play --time --rivals --benchmark --replay --log --engine-log --config --help`; per launch only. `--file` KEY may be block-scoped (`Block.KEY`, see `file_redirect`) |
+| `cmdline` | `--res --renderer --card --intro --sound --music --lang --render-distance --ground-detail --file PATH:KEY=VAL --set SEC.KEY=VAL --play --time --rivals --benchmark --replay --fps --overlay --profile --log --engine-log --config --help`; per launch only. `--file` KEY may be block-scoped (`Block.KEY`, see `file_redirect`) |
 | `file_redirect` | CreateFileA/W import hooks (msvcrt + game modules): per-launch config overrides as merged temp copies (`%TEMP%\SupremeAsi\<pid>`); **CD redirect**: drive probes for `data\music\*.adp` / `data\anims\*.hms` answered from the game folder. Merging (`config_merge.cpp`, rules in `file_redirect.hpp`): `key` replaces the key everywhere (appended if missing); `Block.key` only directly inside blocks named `Block` (innermost block; `Outer.Inner.key` for nesting; all repeats; inserted before `};` if the block lacks it, skipped and logged if no block matches); most specific wins |
 | `stock_fixes` | `[Fixes] StockData`: built-in key overrides (plain or `Block.key`) for mistakes in the shipped data, fed to `file_redirect` (a `--file` override of the same key, or of its plain key, wins). Now: shadow-map paths (#1, #23) |
 | `instant_play` | makes the dev flag `-p` usable (see below); inserts `-p` into `msvcrt!_acmdln` for `--play`; `[Fixes] RivalsFallback`: `-p` rivals take a random AI path instead of asserting (#5) |
@@ -86,10 +90,13 @@ Supreme.exe -> HMG_Cetsup_DI.dll -> DINPUT.dll => our dinput.dll (loader/) -> Su
 | `controller` | menus: pad -> arrows/Enter/Esc (SendInput); Options -> Esc everywhere; L1/R1 hold F1/F2 (camera zoom in/out) in races; experimental race remap (off). `GameWinmmPad = 0` (default): hooks `HMG_Cetsup_Win32.dll`'s `joyGetPosEx` import to report no pad, because while that second pad reader (`Win32_Driver::Poll_Controllers`: winmm ids 0 and 1 every frame, axis event on any change > 0.01) sees the pad, the menus drop most pad presses (which part does it is not traced) |
 | `engine_log` | calls `HMG_Kernel!Kernel::Toggle_Logging(true)` -> `HMGEHLOG.TXT` |
 | `renderer` | `[Display] Renderer` (default Vulkan). `checkDriver` (from `onGameMain`, before rd_config.txt is read) calls the driver's `srDDProbe` and falls back Vulkan -> D3D9 -> DirectX7; `--renderer` is never replaced. Creates a missing `rd_config.txt` (only Display_Config writes it; without it WinMain throws "Cant open config file"), pins api_name/card_id via `file_redirect`, hooks sr.dll LoadLibrary/GetProcAddress (other `srDD_*` refused, device list logged, out-of-range card_id warned) |
+| `vulkan_window` | for both our renderers: makes the process DPI aware, and ends it when the window is closed from outside (`WM_CLOSE`, e.g. the taskbar). Alt+F4 never gets that far: the game takes every key pressed with Alt. Left as it is (#58) |
+| `crash_report` / `profiler` / `file_versions` | message boxes and serious exceptions in the log; `--profile`; the `version:` lines |
 | `game_config` | reads `key = value;` from the game's own text configs |
 | `iat` / `config` / `log` | import patching, ini reader (with overrides), `Supreme.log` |
 
-`Supreme.ini` sections: `[General] [Display] [Controller] [DirectInput] [CD] [Fixes]`. `[Music] FixPaths` is the
+`Supreme.ini` sections: `[General] [Display] [Renderer] [Controller] [DirectInput] [CD] [Fixes]` (our renderers
+read `[Renderer]` themselves). `[Music] FixPaths` is the
 old name of `[CD] Redirect` and is still read.
 
 ## Game internals we've worked out
@@ -167,7 +174,7 @@ old name of `[CD] Redirect` and is still read.
 - Fast loop: `Supreme.exe -p` (practice slope, no menus) or `--play village/easy --time night`.
   Same-frame comparisons: launch, `Start-Sleep 40`, capture. Take a second frame 3 s later as a spare;
   load times vary.
-- Screenshot via System.Drawing `CopyFromScreen` works for the D3D9 path. **OpenGL fullscreen can't be
+- F12 saves a PNG with our renderers (F4 is the game's own `.tga`). `CopyFromScreen` worked for the old dxwrapper path. **OpenGL fullscreen can't be
   captured** (you get a stale frame), so ask the owner what they see.
 - Logs: `Supreme.log` (ours), `HMGEHLOG.TXT` (engine, needs `--engine-log`), `srDD_*.log` (renderer), `Supreme-loader.log` (only if `Supreme.asi` failed to load).
   Windows Application event 1000 = crash.
@@ -176,11 +183,9 @@ old name of `[CD] Redirect` and is still read.
 
 ## Where things stand
 
-Done and committed: startup crash fix, own loader and renderers (Vulkan default; 4K first came via dxwrapper), config-dialog skip, CLI, race music, no-CD via
-redirect (official exe, no disc), `-p`/`--play`, documented windowed/borderless, Hor+ widescreen (race),
-stretched menus, pad in menus + Options pause, pad camera zoom (L1/R1 hold F1/F2), 8x MSAA + 16x AF, `--res` mode warning.
+What works is in `README.md`, what changed in `CHANGELOG.md`.
 
-Open work lives in **GitHub Issues** (`gh issue list`; the repo is private). `TODO.md` is retired. Labels:
+Open work lives in **GitHub Issues** (`gh issue list`). Labels:
 - Priority `P0` (critical) … `P5` (someday/parked). Pick the lowest number first.
 - `self-drive`: Claude can do and verify it alone (code, static analysis, D3D9 screenshots; still ask
   before launching the game). `hands-on`: needs the owner (eyes on screen, pad, audio, OpenGL, taste).

@@ -28,12 +28,7 @@ Supreme.exe -> sr.dll -> srDD_DirectX7.dll (Direct3D 7)
                -> on macOS: MoltenVK, or CrossOver's D3DMetal
 ```
 
-So the game still "sees" DirectX 7 (the path all our fixes are built and tested on), while the real work is done
-by Direct3D 9 underneath. Only one renderer is used: `Supreme.asi` pins it (`[Display] Renderer`, default
-`DirectX7`), so the OpenGL, Glide and software drivers never load, even if `rd_config.txt` names one.
-
-With `Renderer = Vulkan` the chain is much shorter: `sr.dll -> srDD_Vulkan.dll -> winevulkan -> the driver`
-(MoltenVK on macOS). Direct3D, dxwrapper's conversion and DXVK then play no part in the picture.
+What is said below about dxwrapper or DirectX7 is about that older setup.
 
 ## Setup (Wine)
 
@@ -70,9 +65,9 @@ umu / wine-ge-8-26 runner. Plain Fedora Wine 11.23 never got as far as the game:
 
 1. **Add the game:** Add Game > Add locally installed game, runner **Wine**, executable `Supreme.exe`, working
    directory the game folder. Options such as `--play village/medium --fps` go in Arguments.
-2. **Overrides:** Runner options > DLL overrides: `ddraw` = `n,b` and `dinput` = `n,b`.
-3. **Renderer:** set `Renderer = Vulkan` in `Supreme.ini` (`[Display]`), or add `--renderer Vulkan`.
-4. **DXVK:** leave it on (Lutris's default) if you stay with DirectX7. It makes no difference to Vulkan.
+2. **Overrides:** Runner options > DLL overrides: `dinput` = `n,b`.
+3. **Renderer:** Vulkan, the default. A `Supreme.ini` from an older version may still say `Renderer = DirectX7`.
+4. **DXVK:** leave it on (Lutris's default). It makes no difference to Vulkan.
 
 | Setup (night race, 3840x2160) | Race fps |
 |---|---|
@@ -107,8 +102,7 @@ Tested 2026-12-20: Apple M6 (12 cores), macOS 27.2, CrossOver 26.3, Rosetta 2 in
    ```
    "$CXWINE" --bottle Supreme --cx-app 'Y:\<path>\Supreme\Supreme.exe' --play
    ```
-4. **Leave D3DMetal and DXVK at their defaults.** They handle Direct3D 10-12; this chain ends in Direct3D 9,
-   which goes through CrossOver's wined3d either way.
+4. **Leave D3DMetal and DXVK at their defaults.** They are for Direct3D; the Vulkan renderer uses neither.
 
 **What worked** (all from `Supreme.log`):
 
@@ -123,7 +117,7 @@ Tested 2026-12-20: Apple M6 (12 cores), macOS 27.2, CrossOver 26.3, Rosetta 2 in
 | Keyboard | `DirectInput filter (joysticks)`: system mouse + `Wine Keyboard`. |
 | Display modes | 2560x1440 and 1920x1080 both opened fullscreen. |
 
-**Race speed: use the Vulkan renderer and srVP_Modern.** With the default chain (Direct3D 7 -> dxwrapper ->
+**Race speed: use the Vulkan renderer and srVP_Modern.** With the old default chain (Direct3D 7 -> dxwrapper ->
 Direct3D 9 -> wined3d -> OpenGL on Metal), menus run at about 50 fps but races at only 8-10 fps. The
 2026-12-21 tests found why: `--profile` showed the game thread spending about half its time in the game's 1999
 x87 geometry code (`srVP_PentiumII.dll`), which runs slowly under CrossOver's x86 translation. The cause was not
@@ -131,12 +125,11 @@ the frame-buffer lock first suspected (#42).
 
 | Setup | Race fps (Apple M6, 2560x1440) |
 |---|---|
-| DirectX7 via dxwrapper (default) | 8-10 |
+| DirectX7 via dxwrapper (the old default) | 8-10 |
 | `srDD_Vulkan.dll` (`Renderer = Vulkan`) | 25-35 |
 | `srDD_Vulkan.dll` + `srVP_Modern.dll` | 47-60, 90+ in places |
 
-Both come with the zip (next to `Supreme.exe`); set `Renderer = Vulkan` in
-`Supreme.ini` (`[Display]`), or start with `--renderer Vulkan` for one launch. `--fps` shows the frame rate.
+Both come with the zip and are used by default. `--fps` shows the frame rate.
 On a Mac the F-keys (F9 overlay, F12 screenshot) need **fn**.
 
 **Known issues on macOS:**
@@ -155,8 +148,8 @@ On a Mac the F-keys (F9 overlay, F12 screenshot) need **fn**.
 |---|---|
 | `==== Supreme.asi ... loaded` | the overrides work: our DLLs loaded |
 | `rd_config.txt was missing ...: created it` | fresh install: settings written (`Display_Config.exe` never ran) |
-| `Renderer: DirectX7 device 3 of 4` + the device list | the renderer opened its device |
-| `WARNING: card_id N is not in DirectX7's device list` | set `card_id` in `rd_config.txt` (or `--card N`) to a listed T&L HAL device |
+| `Renderer: Vulkan device 0 of 1` + the device list | the renderer opened its device |
+| `WARNING: card_id N is not in DirectX7's device list` | only with `Renderer = DirectX7`: set `card_id` in `rd_config.txt` (or `--card N`) to a listed T&L HAL device |
 | `File redirect: N imports patched` | per-launch overrides, stock-data fixes and no-CD redirect are active |
 | `cd ... -> ...snow.hms` | the menu video was found (no-CD redirect works) |
 | `DirectInput filter (joysticks): installed` and the device list | keyboard and pad were found |
@@ -172,7 +165,7 @@ From the imports of every module a race actually loads (26 of the 45 binaries), 
 |---|---|---|
 | Rendering | `srDD_DirectX7.dll` loads `ddraw.dll` at run time (no static import). One device list per display: `Direct3D HAL`, `Direct3D T&L HAL`; `card_id` indexes it. dxwrapper builds that list itself, so it matches Windows unless the number of displays differs. | Our dxwrapper chain, as above. `card_id` is checked and logged. **Tested (macOS):** same 4-device list as Windows; works, but races are slow (8-10 FPS, see the macOS section). **Tested (Linux):** works at 3840x2160; fast only with DXVK. |
 | Display modes | The game only opens modes the monitor lists, otherwise drops to 640x480 ("Cant open required display mode" in `HMGEHLOG.TXT`). | Wine on Wayland/XWayland and macOS list fewer modes. Use `--res` with a listed mode, or a Wine virtual desktop. `DdrawUseNativeResolution` keeps the output sharp. **Tested (Linux):** 3840x2160 opens. |
-| Fullscreen | The D3D7 renderer always asks for exclusive fullscreen. | Usually fine; dxwrapper's windowed/borderless settings (deploy/README.md) are the fallback. |
+| Fullscreen | The D3D7 renderer always asks for exclusive fullscreen. | Our renderers open a borderless window instead. |
 | Sound | `HMG_Sound.dll` is the MIDAS Digital Audio System (Housemarque's own, 1998). It can use DirectSound (loads `dsound.dll` at run time) but on Windows today it plays through **waveOut** (`winmm`): `dsound.dll` is never loaded. | waveOut is well supported (PulseAudio/PipeWire, CoreAudio). **Tested (macOS, Linux): works.** |
 | Keyboard / pad | DirectInput 5 (`HMG_Cetsup_DI.dll`, one import: `DirectInputCreateA`) and `joyGetPosEx`. Our controller code uses `joyGetPosEx` + `SendInput`. | Wine's dinput/winmm sit on SDL, hidraw or evdev. Button numbers can differ from Windows: check the device list in the log and the `[Controller]` numbers. Wine also reports the pad's axes and buttons in its own order, which `Supreme.asi` corrects (#53). **Tested (Linux): DualSense works.** |
 | CD / music | `Main_Menu.dll` and `Supreme_Game.dll` walk `GetLogicalDriveStringsA` and `fopen` each drive for the music and `snow.hms`. | Our redirect answers those probes from the game folder (`[CD] Redirect`). Wine's drive letters (`C:`, `Z:`) are probed like any other. **Tested (macOS, Linux): works.** |
