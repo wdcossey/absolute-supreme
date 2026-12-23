@@ -33,10 +33,26 @@ constexpr int32_t kLiveFrames = 120;
 
 replay::File g_file;  // --benchmark REPLAY
 
+int32_t* g_counter = nullptr;  // the delay counter; only the race loop moves it, and nothing resets it
+int32_t g_counterStart = 0;    // its value before the race loop first runs
+
 bool inImage(HMODULE module, uintptr_t offset, size_t size) {
   const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(module);
   const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(reinterpret_cast<const char*>(module) + dos->e_lfanew);
   return offset + size <= nt->OptionalHeader.SizeOfImage;
+}
+
+// The delay counter lives in .data (writable); the check names it with its relocated address.
+int32_t* findCounter(HMODULE game) {
+  auto* base = reinterpret_cast<unsigned char*>(game);
+  if (!inImage(game, kDelayCheck, 10) || base[kDelayCheck] != 0xA1 || base[kDelayCheck + 5] != 0x3D ||
+      memcmp(base + kDelayCheck + 6, &kDelayFrames, sizeof(kDelayFrames)) != 0) {
+    return nullptr;
+  }
+  int32_t* counter = nullptr;
+  memcpy(&counter, base + kDelayCheck + 1, sizeof(counter));
+  auto* at = reinterpret_cast<unsigned char*>(counter);
+  return at > base && inImage(game, at - base, sizeof(*counter)) ? counter : nullptr;
 }
 
 std::string lowerAscii(std::string s) {
@@ -64,22 +80,16 @@ void install(const LaunchOptions& options) {
     SLOG("benchmark: Supreme_Game.dll is not loaded; the replay is not installed (a live run is measured)");
     return;
   }
-  auto* base = reinterpret_cast<unsigned char*>(game);
-  const bool expected = inImage(game, kDelayCheck, 10) && base[kDelayCheck] == 0xA1 && base[kDelayCheck + 5] == 0x3D &&
-                        memcmp(base + kDelayCheck + 6, &kDelayFrames, sizeof(kDelayFrames)) == 0;
-  if (!expected || !replay::playInNextReplay(g_file)) {
+  int32_t* counter = findCounter(game);
+  if (!counter || !replay::playInNextReplay(g_file)) {
     SLOG("benchmark: Supreme_Game.dll is not the expected build; the replay is not installed (a live run is measured)");
     return;
   }
 
-  // The delay counter lives in .data (writable); the check names it with its relocated address.
-  int32_t* counter = nullptr;
-  memcpy(&counter, base + kDelayCheck + 1, sizeof(counter));
-  if (reinterpret_cast<unsigned char*>(counter) > base && inImage(game, reinterpret_cast<unsigned char*>(counter) - base, 4) &&
-      *counter == 0) {
+  if (*counter == 0) {
     *counter = kDelayFrames - kLiveFrames;
     SLOG("benchmark: benchmark's live part shortened to %d updates (counter at +0x%X)", kLiveFrames,
-         static_cast<unsigned>(reinterpret_cast<unsigned char*>(counter) - base));
+         static_cast<unsigned>(reinterpret_cast<unsigned char*>(counter) - reinterpret_cast<unsigned char*>(game)));
   } else {
     SLOG("benchmark: benchmark delay counter not where expected; the live part keeps its 2000 updates");
   }
@@ -92,6 +102,7 @@ using ShellExecuteAFn = HINSTANCE(WINAPI*)(HWND, LPCSTR, LPCSTR, LPCSTR, LPCSTR,
 ShellExecuteAFn g_shellExecute = nullptr;
 std::wstring g_gameDir;
 bool g_openViewer = false;
+bool g_done = false;  // the result is written
 constexpr DWORD kExitDelayMs = 2000;  // after the result: the banner stays up this long
 
 bool endsWithBenchmarkTxt(const char* file) {
@@ -105,6 +116,7 @@ bool endsWithBenchmarkTxt(const char* file) {
 
 HINSTANCE WINAPI shellExecuteHook(HWND window, LPCSTR verb, LPCSTR file, LPCSTR parameters, LPCSTR directory, INT show) {
   if (!endsWithBenchmarkTxt(file)) return g_shellExecute(window, verb, file, parameters, directory, show);
+  g_done = true;
   SYSTEMTIME now = {};
   GetLocalTime(&now);
   wchar_t name[64];
@@ -144,7 +156,37 @@ HINSTANCE WINAPI shellExecuteHook(HWND window, LPCSTR verb, LPCSTR file, LPCSTR 
   return reinterpret_cast<HINSTANCE>(static_cast<INT_PTR>(33));  // > 32: success, as ShellExecute reports it
 }
 
+// Supreme::Set_Game_Mode, imported by Supreme.exe. F5 is its In_Game_Restart command (0x408c40), which calls
+// this and not Supreme::Restart (that one is for choosing the same track again in the menus). It brings the
+// live rider back while the benchmark goes on measuring, so the result would mix riding and replay (#68).
+// The start of the race calls it too (0x425bb1), before the race loop has moved the delay counter.
+constexpr const char* kSetGameModeName = "?Set_Game_Mode@Supreme@Supreme_Snowboarding@Housemarque@@QAIXXZ";
+using SetGameModeFn = void(__fastcall*)(void* supreme);
+SetGameModeFn g_setGameMode = nullptr;
+
+void __fastcall setGameModeHook(void* supreme) {
+  if (g_done || *g_counter == g_counterStart) {
+    g_setGameMode(supreme);
+    return;
+  }
+  SLOG("benchmark: the race was restarted, so there is no result; ending the game");
+  TerminateProcess(GetCurrentProcess(), 1);  // not ExitProcess: see shellExecuteHook
+}
+
 }  // namespace
+
+void installRestartGuard(const LaunchOptions& options, bool openViewer) {
+  if (!options.benchmark || openViewer) return;  // notepad: everything as in the original game
+  HMODULE game = GetModuleHandleA("Supreme_Game.dll");
+  g_counter = game ? findCounter(game) : nullptr;
+  if (g_counter) {
+    g_counterStart = *g_counter;  // after install(), which shortens the delay
+    g_setGameMode = reinterpret_cast<SetGameModeFn>(patchImport(GetModuleHandleW(nullptr), "Supreme_Game.dll",
+                                                                kSetGameModeName, reinterpret_cast<void*>(&setGameModeHook)));
+  }
+  SLOG(g_setGameMode ? "benchmark: restart guard installed (F5 ends the benchmark without a result)"
+                     : "benchmark: restart guard not installed; don't restart the race while it measures");
+}
 
 void installOutput(const std::wstring& gameDir, bool openViewer) {
   HMODULE game = GetModuleHandleA("Supreme_Game.dll");
