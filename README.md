@@ -2,6 +2,12 @@
 
 ![Absolute Supreme: Supreme Snowboarding enhancement project](assets/banner.jpg)
 
+[![CI](https://github.com/wdcossey/absolute-supreme/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wdcossey/absolute-supreme/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wdcossey/absolute-supreme?include_prereleases&label=release)](https://github.com/wdcossey/absolute-supreme/releases)
+[![Issues](https://img.shields.io/github/issues/wdcossey/absolute-supreme)](https://github.com/wdcossey/absolute-supreme/issues)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+![Windows, macOS, Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+
 Play **Supreme Snowboarding** (Housemarque, 1999; called *Boarder Zone* in the US) on a modern PC, on
 Windows, macOS or Linux. You need your own copy of the game; nothing of the game's is included, changed
 or cracked (see [why](#why-it-stays-pure)).
@@ -252,7 +258,14 @@ not been run under Wine yet.
 
 ## Licence
 
-[MIT](LICENSE). That covers this project's own code and docs. The game itself, its files and its name
+[MIT](LICENSE). That covers this project's own code and docs.
+
+**Passing it on:** you may copy, change and share it, also as part of something else. The licence has one
+condition: every copy, the built files (`Supreme.asi`, the DLLs) included, must come with the copyright notice and
+the licence text. Keeping the `licenses` folder from the download does that. Please also credit **Absolute Supreme**
+with a link to https://github.com/wdcossey/absolute-supreme, and say so if you changed something.
+
+The game itself, its files and its name
 belong to their rights holders; none of its files are included here. The screenshots and renders in `docs` show
 its artwork to explain fixes and file formats. The Vulkan headers keep their own
 licence (in the zip's `licenses` folder), and so does dxwrapper (in `archive/dxwrapper`). The controller drawings in `docs/images/gamepad-controls.svg`
