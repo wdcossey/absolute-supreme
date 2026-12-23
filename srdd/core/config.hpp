@@ -14,6 +14,10 @@ enum class OverlayMode { Off, Fps, Graph, Stats };  // what the overlay shows (s
 // top; Wireframe draws the lines only.
 enum class WireMode { Off, Edges, Wireframe };
 
+// Debug views: Mips tints every texture by the mipmap level it is drawn with; Overdraw shows how often each
+// pixel is drawn (brighter = more).
+enum class DebugView { Off, Mips, Overdraw };
+
 enum class VSync { On, Off, Mailbox, Game };  // FIFO, IMMEDIATE, MAILBOX, the game's swap interval
 
 struct RendererConfig {
@@ -24,6 +28,8 @@ struct RendererConfig {
   bool foreground = true;     // openWindow activates the game window (DirectInput and the hotkeys need it)
   bool hotkeys = true;        // F8 / F9 / F11 / F12 while the game window has the focus
   WireMode wireframe = WireMode::Off;  // debug views (need the GPU's non-solid fill modes)
+  DebugView debugView = DebugView::Off;
+  float gamma = 1.0f;         // brightness of the presented image: colour ^ (1 / gamma); 1 = as the game drew it
   bool fpu24 = true;          // createContext sets the x87 to 24-bit precision, as Direct3D 7 does (#56); false = keep
 };
 
@@ -49,7 +55,8 @@ void loadConfigFrom(RendererConfig& config, const wchar_t* iniPath, bool useEnvi
 void loadConfig();
 
 const char* vsyncName(VSync vsync);  // "on", "off", "mailbox", "game"
-const char* overlayName(OverlayMode mode);
-const char* wireName(WireMode mode);  // "off", "edges", "wireframe"  // "off", "fps", "graph", "stats"
+const char* overlayName(OverlayMode mode);  // "off", "fps", "graph", "stats"
+const char* wireName(WireMode mode);        // "off", "edges", "wireframe"
+const char* debugViewName(DebugView view);  // "off", "mips", "overdraw"
 
 }  // namespace srdd
