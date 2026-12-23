@@ -13,9 +13,13 @@ set(SUPREME_VERSION "dev" CACHE STRING "Build label written to Supreme.log (CI p
 set(SUPREME_GAME_DIR "" CACHE PATH "Optional: copy Supreme.asi and a default Supreme.ini here after each build")
 option(SUPREME_BUILD_TESTS "Build the unit tests (supreme_tests.exe, run with ctest); not part of the package" ON)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/Version.cmake)
+supreme_version_setup("${SUPREME_VERSION}")
+
 add_library(Supreme SHARED
   src/dllmain.cpp
   src/log.cpp
+  src/file_versions.cpp
   src/config.cpp
   src/iat.cpp
   src/dinput_filter.cpp
@@ -40,9 +44,9 @@ add_library(Supreme SHARED
   src/crash_report.cpp
 )
 set_target_properties(Supreme PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "Supreme")
-target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500
-                                           SUPREME_VERSION="${SUPREME_VERSION}")
-target_link_libraries(Supreme PRIVATE dxguid shell32 psapi)
+target_compile_definitions(Supreme PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500)
+target_link_libraries(Supreme PRIVATE dxguid shell32 psapi version)
+supreme_version_resource(Supreme Supreme.asi "Absolute Supreme: fixes for Supreme Snowboarding")
 target_compile_options(Supreme PRIVATE /W4 /permissive- /utf-8)
 
 if(SUPREME_GAME_DIR)
@@ -68,13 +72,14 @@ if(SUPREME_BUILD_TESTS)
     src/timer_fix.cpp
     src/iat.cpp
     src/log.cpp
+    src/file_versions.cpp
     src/joystick_format.cpp
     src/game_config.cpp
     src/renderer.cpp
   )
   target_include_directories(supreme_tests PRIVATE src)
   target_compile_definitions(supreme_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX DIRECTINPUT_VERSION=0x0500)
-  target_link_libraries(supreme_tests PRIVATE shell32 dxguid)
+  target_link_libraries(supreme_tests PRIVATE shell32 dxguid version)
   target_compile_options(supreme_tests PRIVATE /W4 /permissive- /utf-8)
   add_test(NAME supreme_tests COMMAND supreme_tests)
 endif()

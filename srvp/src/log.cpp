@@ -1,5 +1,7 @@
 #include "log.hpp"
 
+#include "supreme_version.h"
+
 #include <windows.h>
 
 #include <cstdarg>
@@ -22,6 +24,7 @@ FILE* open() {
   while (len > 0 && path[len - 1] != '\\' && path[len - 1] != '/') --len;
   snprintf(path + len, MAX_PATH - len, "srVP_Modern.log");
   if (fopen_s(&g_file, path, "w") != 0) g_file = nullptr;
+  if (g_file) fprintf(g_file, "==== srVP_Modern.dll %s\n", SUPREME_BUILD_VERSION);
   return g_file;
 }
 

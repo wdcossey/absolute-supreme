@@ -13,6 +13,8 @@
 #include "dinput_filter.hpp"
 #include "engine_log.hpp"
 #include "file_redirect.hpp"
+#include "file_versions.hpp"
+#include "supreme_version.h"
 #include "game_config.hpp"
 #include "instant_play.hpp"
 #include "benchmark.hpp"
@@ -68,6 +70,7 @@ void onGameMain() {
     MessageBoxA(nullptr, supreme::usageText().c_str(), "Supreme Snowboarding - Supreme.asi", MB_OK | MB_ICONINFORMATION);
     ExitProcess(0);
   }
+  supreme::versions::logAll(directoryOf(exePath()));
   if (!g_options.warnings.empty()) {
     std::string text = "Some command-line options were not understood:\n\n";
     for (const auto& w : g_options.warnings) text += "  " + w + "\n";
@@ -113,7 +116,7 @@ void start() {
     return;
   }
 
-  SLOG("==== Supreme.asi %s loaded (pid %lu)", SUPREME_VERSION, GetCurrentProcessId());
+  SLOG("==== Supreme.asi %s loaded (pid %lu)", SUPREME_BUILD_VERSION, GetCurrentProcessId());
   checkTextureSets(dir);
   supreme::replay::settleLast(dir, g_options);  // before play::prepare: it may name the track
   supreme::play::prepare(dir, g_options);  // still in DllMain: before Supreme.exe's CRT reads the command line

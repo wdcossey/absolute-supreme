@@ -41,6 +41,14 @@ foreach ($f in $files) {
 $binaries = @((Get-ChildItem $stage -Filter *.dll -Recurse).FullName) + "$stage\Supreme.asi"
 & "$PSScriptRoot\check-imports.ps1" -Files $binaries
 
+# Every binary of ours must come from the same build (cmake/Version.cmake), or bug reports mislead.
+$ours = @($binaries | ForEach-Object { (Get-Item $_).VersionInfo } | Where-Object ProductName -eq 'Absolute Supreme')
+$versions = @($ours.FileVersion | Sort-Object -Unique)
+if ($Version -match '^(v\d|ci-)' -and ($versions.Count -ne 1 -or $versions[0] -ne $Version)) {
+  throw "The binaries say $($versions -join ', ') but the package is $Version"
+}
+"Versions: $($versions -join ', ')"
+
 $zip = Join-Path $OutDir "$name.zip"
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
 $zip

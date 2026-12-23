@@ -61,8 +61,10 @@ jobs:
 
       - name: Build srDD_Vulkan.dll and srDD_D3D9.dll
         shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
         run: |
-          cmake -S srdd -B srdd/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake -S srdd -B srdd/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DSRDD_VERSION=$env:VERSION"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build srdd/build --config Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -79,8 +81,10 @@ jobs:
         shell: pwsh
         # The comparison with the original srVP_*.dll needs the game's files, which CI does not have:
         # those tests report "Skipped"; the build itself (warnings as errors) is what CI checks.
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
         run: |
-          cmake -S srvp -B srvp/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake -S srvp -B srvp/build -A Win32 -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DSRVP_VERSION=$env:VERSION"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build srvp/build --config Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -125,6 +129,8 @@ jobs:
       NAME: absolute-supreme-${{ needs.build.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           name: ${{ env.NAME }}
@@ -135,8 +141,17 @@ jobs:
           name: ${{ env.NAME }}-setup
           path: .
 
+      # v0.x and tags with a suffix (v0.1.0-rc1) are pre-releases. A suffix also makes it a draft: only
+      # people with write access see it until it is published by hand.
       - name: Create release
         run: |
+          sh deploy/release-notes.sh "$GITHUB_REF_NAME" > notes.md
           (cd "$NAME" && zip -r "../$NAME.zip" .)
-          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME-setup.exe" --repo "$GITHUB_REPOSITORY" \
-            --title "Absolute Supreme $GITHUB_REF_NAME" --generate-notes
+          sha256sum "$NAME.zip" "$NAME-setup.exe" | tee SHA256SUMS.txt
+          flags=""
+          case "$GITHUB_REF_NAME" in
+            *-*) flags="--prerelease --draft" ;;
+            v0.*) flags="--prerelease" ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME-setup.exe" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --title "Absolute Supreme $GITHUB_REF_NAME" --notes-file notes.md $flags

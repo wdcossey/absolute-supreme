@@ -67,5 +67,12 @@ uninstaller removes only what it added.
 - it uploads the player zip and the installer as artifacts (`absolute-supreme-ci-<commit>`,
   `absolute-supreme-ci-<commit>-setup`).
 
-Pushing a `v*` tag also publishes a GitHub release with the zip and the installer. `Supreme.log` names the build
-(`==== Supreme.asi <tag or ci-commit> loaded`); local builds say `dev`.
+Pushing a `v*` tag also makes a GitHub release with the zip, the installer and `SHA256SUMS.txt`. Its notes are the
+version's section in [CHANGELOG.md](../CHANGELOG.md) (`deploy/release-notes.sh`): rename "Unreleased" to the version
+first. `v0.x` tags are marked as pre-releases; a tag with a suffix (`v0.1.0-rc1`) becomes a draft, for a dry run.
+
+The logs name the build in their first line (`==== Supreme.asi <tag or ci-commit> loaded`, and the same in
+`srDD_*.log` and `srVP_Modern.log`), and so do the files' properties in Explorer (Details). Local builds say
+`dev-<commit>`, with `-dirty` if files were changed. `Supreme.log` also lists the version of every file of ours in
+the game folder (`version:` lines). This comes from `cmake/Version.cmake`; a new DLL needs a
+`supreme_version_resource` line.
